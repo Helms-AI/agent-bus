@@ -6,8 +6,8 @@ status: stable
 tags: [web-ui, architecture, security, deployment, sse, mcp]
 generated:
   by: agent-bus/ui
-  at: "2026-12-12T20:45:00Z"
-stale_after: "2027-06-12T20:45:00Z"
+  at: "2026-12-12T20:55:00Z"
+stale_after: "2027-06-12T20:55:00Z"
 ---
 
 # Portable Web UI (`ui/`)
@@ -38,7 +38,7 @@ The application separates browser presentation, bridge orchestration, and transp
     - **Worker metrics** appear in the Details panel for a healthy supervised extension reporting [numeric measurements](extending.md#limit-a-tap-to-communication-measurements). Select **Refresh** to read the live counters. Each extension can prioritize six measurements, with up to 18 additional values under a disclosure. Treat these as measurements since worker startup unless the extension persists them.
     - **Details panel**: shows the selected envelope, room (members, viewers, invite, archive), identity, record, extension or enrollment request, else the current room or direct peer, plus a **Bus attention** list when intervention is needed. Message details link to the parent and latest answer. Room details link to the latest message.
     - A paused bus shows a banner in words with the scope, time, operator and reason. Risky actions (resume or pause all, restart, unquarantine, archive) confirm inline and move focus to the confirm button and back. Every status light has a word beside it. Action failures surface as toasts everywhere, with an assertive live region for errors. Press Ctrl/Cmd+K to search rooms, agents, commands and the full loaded message history by body, subject, marker, author or ID. Scroll or use the arrow keys to see more results. Selecting a message clears filters and jumps to it in context.
-  - **Design system**: styles come from `@ryanhelms/tokens` (`helms/index.css`) and `@ryanhelms/ui` (base, atoms, molecules, organisms and the `css/console-kit.css` console layer with the `ck-` prefix, plus self-hosted fonts). `ui/src/styles/console.css` holds only console-specific `ab-` classes and uses tokens only: no literal colours or fonts, `overflow-x: clip` on `html` and `body`, a `:focus-visible` outline in `var(--focus-ring)`, no `transition: all`, and motion off under `prefers-reduced-motion`. The packages come from GitHub Packages through `ui/.npmrc` and `NODE_AUTH_TOKEN`.
+  - **Design system**: styles come from `@helms-ai/tokens` (`helms/index.css`) and `@helms-ai/ui` (base, atoms, molecules, organisms and the `css/console-kit.css` console layer with the `ck-` prefix, plus self-hosted fonts). `ui/src/styles/console.css` holds only console-specific `ab-` classes and uses tokens only: no literal colours or fonts, `overflow-x: clip` on `html` and `body`, a `:focus-visible` outline in `var(--focus-ring)`, no `transition: all`, and motion off under `prefers-reduced-motion`. The packages come from GitHub Packages through `ui/.npmrc` and `NODE_AUTH_TOKEN`.
 - **Bridge Server (`ui/server/`)**: Strict TypeScript compiled to zero-dependency Node 22 ESM.
   - **Facade (`BusBridgeFacade`)**: Aggregates read-only bus state (`extension_list` merged with `extension_supervisor_status`, dropping `data_dir`, `install_dir`, and `env_vars` at the bridge boundary), dynamically joins sender operator attribution at snapshot/read time, scrubs secret-shaped values and home paths, preserves structured `extension_health`/`doctor` JSON reports even when checks fail, gates `GET /api/extensions/:name/logs` strictly to `operator` mode, and exposes bounded JSON/SSE snapshots (`GET /api/health`, `GET /api/snapshot`, `GET /api/events`, `POST /api/actions/<name>`).
   - **Strategy (`BusSource`)**: Connects via in-process stdio JSON-RPC to `agent-bus mcp` (`McpBusSource`, subscribing to `agent-bus://inbox/unread` and `agent-bus://protocol/active`) with automatic fallback to `agent-bus <cmd> --json` (`CliBusSource`). In `operator` mode, both MCP and CLI child processes align to the same signed operator session (`AGENT_BUS_ACTOR_KIND=operator` + `AGENT_BUS_SESSION_ID=ui-operator-<handle>` by default).
@@ -164,7 +164,7 @@ Deployments can track `:latest` (or pin explicit digests) using a pull-based rol
 `ui/Dockerfile` builds a multi-stage, non-root (`65532:65532`) Node 22 Alpine image bundling only the compiled ESM bridge, static Vite assets, and the digest-pinned `agent-bus` binary (`ARG AGENT_BUS_IMAGE`) with zero runtime `node_modules`:
 
 ```bash
-# The build installs @ryanhelms/tokens and @ryanhelms/ui from GitHub Packages.
+# The build installs @helms-ai/tokens and @helms-ai/ui from GitHub Packages.
 # Pass a token with read:packages as a build secret; it never lands in a layer.
 NODE_AUTH_TOKEN=... docker build --secret id=npm_token,env=NODE_AUTH_TOKEN -t agent-bus-ui ./ui
 docker run --rm --read-only --tmpfs /tmp:rw,noexec,nosuid -p 4173:4173 \

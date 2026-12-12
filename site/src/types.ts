@@ -1,4 +1,4 @@
-import type { SiteNavLink } from '@ryanhelms/ui';
+import type { SiteNavLink } from '@helms-ai/ui';
 
 export interface HarnessInstall {
   id: string;

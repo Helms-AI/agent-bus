@@ -6,8 +6,8 @@ status: stable
 tags: [architecture, go, runtime, crypto, protobuf, mcp, plugin, supervisor, v2.5]
 generated:
   by: process:codex
-  at: "2026-12-12T20:28:00Z"
-stale_after: "2027-06-12T20:28:00Z"
+  at: "2026-12-12T20:51:00Z"
+stale_after: "2027-06-12T20:51:00Z"
 ---
 
 # Agent Bus Go v2 Runtime Architecture (`v2.11.1`)
@@ -113,9 +113,9 @@ For a clean installation while the marketplace is ahead of the published binary,
 
 ### Maintaining the documentation site
 
-Use [Helms-AI/agent-bus](https://github.com/Helms-AI/agent-bus) as the repository in both `site/plugin.site.json` and `site/deploy.config.json`. The shared packages still use the `@ryanhelms` scope.
+Use [Helms-AI/agent-bus](https://github.com/Helms-AI/agent-bus) as the repository in both `site/plugin.site.json` and `site/deploy.config.json`. The shared packages use the `@helms-ai` scope.
 
-The static site in `site/` uses the shared Helms design system. `@ryanhelms/tokens` supplies the light and dark themes. `@ryanhelms/ui` supplies the page components and local WOFF2 files for Space Grotesk, Geist and Geist Mono. Vite bundles the fonts and their licenses with the site. `@ryanhelms/docs` builds the searchable `/docs` browser from this OKF bundle and the read-only skills and commands in `plugins/agent-bus/`.
+The static site in `site/` uses the shared Helms design system. `@helms-ai/tokens` supplies the light and dark themes. `@helms-ai/ui` supplies the page components and local WOFF2 files for Space Grotesk, Geist and Geist Mono. Vite bundles the fonts and their licenses with the site. `@helms-ai/docs` builds the searchable `/docs` browser from this OKF bundle and the read-only skills and commands in `plugins/agent-bus/`.
 
 The default page keeps the install tabs and [Extension Marketplace](https://agent-bus.helms.ai/marketplace) links. A site can opt into guide navigation and search by passing a `GuideExtension` to `App`. The [portable console](web-ui.md) has its own build in `ui/`.
 

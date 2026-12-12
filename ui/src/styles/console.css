@@ -1,5 +1,5 @@
 /* console.css: the few parts of the Agent Bus console that are its own (prefix ab-).
-   Everything else comes from @ryanhelms/ui (the console kit, ck-) and @ryanhelms/tokens.
+   Everything else comes from @helms-ai/ui (the console kit, ck-) and @helms-ai/tokens.
    Rules kept from the shared Helms console rulebook:
      - colours, fonts, sizes and timings come from tokens only;
      - focus shows at once with var(--focus-ring); nothing animates width, height, top or left;

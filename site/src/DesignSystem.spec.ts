@@ -8,10 +8,10 @@ const packages = createRequire(import.meta.url);
 const entry = readFileSync(resolve(import.meta.dirname, 'main.tsx'), 'utf8');
 const styles = readFileSync(resolve(import.meta.dirname, 'styles/site.css'), 'utf8');
 const cascade = [
-  '@ryanhelms/ui/css/fonts.css',
-  '@ryanhelms/tokens/index.css',
-  '@ryanhelms/ui/css/index.css',
-  '@ryanhelms/docs/styles.css',
+  '@helms-ai/ui/css/fonts.css',
+  '@helms-ai/tokens/index.css',
+  '@helms-ai/ui/css/index.css',
+  '@helms-ai/docs/styles.css',
   './styles/site.css',
 ];
 
@@ -19,7 +19,7 @@ describe('Helms site design system', () => {
   it('loads the published styles in cascade order before local additions', () => {
     const imports = Array.from(entry.matchAll(/^import\s+['"]([^'"]+\.css)['"]/gm), (hit) => hit[1]);
     expect(imports.slice(0, cascade.length)).toEqual(cascade);
-    for (const name of ['@ryanhelms/tokens', '@ryanhelms/ui', '@ryanhelms/docs']) {
+    for (const name of ['@helms-ai/tokens', '@helms-ai/ui', '@helms-ai/docs']) {
       expect(Object.hasOwn(site.dependencies, name), name).toBe(true);
     }
     for (const sheet of cascade.filter((name) => name.startsWith('@'))) {
@@ -44,7 +44,7 @@ describe('Helms site design system', () => {
   });
 
   it('resolves local WOFF2 assets and includes their open font licenses', () => {
-    const sheet = packages.resolve('@ryanhelms/ui/css/fonts.css');
+    const sheet = packages.resolve('@helms-ai/ui/css/fonts.css');
     const fonts = readFileSync(sheet, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
     expect(fonts).not.toMatch(/@import|https?:|url\(\s*['"]?\/\//i);
     const files = Array.from(fonts.matchAll(/url\(\s*['"]?([^'")\s]+)['"]?\s*\)/g), (hit) => hit[1]);
@@ -56,7 +56,7 @@ describe('Helms site design system', () => {
     }
     for (const family of ['geist', 'geist-mono', 'space-grotesk']) {
       expect(files.some((file) => file?.includes(family + '-latin.woff2'))).toBe(true);
-      const license = '@ryanhelms/ui/css/fonts/OFL-' + family + '.txt';
+      const license = '@helms-ai/ui/css/fonts/OFL-' + family + '.txt';
       expect(readFileSync(packages.resolve(license), 'utf8')).toMatch(/SIL OPEN FONT LICENSE/i);
       expect(entry).toContain(license);
     }

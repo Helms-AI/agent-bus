@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Local GitHub deployment secret bootstrapper built into the plugin website template.
 // Automatically provisions missing GitHub Actions & Dependabot secrets for this repo from the
-// private AES-256-GCM encrypted vault (ryanhelms/plugin-deploy-vault), either by dispatching
+// private AES-256-GCM encrypted vault (Helms-AI/plugin-deploy-vault), either by dispatching
 // its GitHub Actions provisioner (requires zero local secret files or keys!) or by decrypting
 // strictly in memory when FORGE_VAULT_KEY is provided.
 
@@ -13,7 +13,7 @@ import { decryptVault, validateVaultEnvelope } from './vault-crypto.mjs';
 import { resolveRepoSlug, validateDeployConfig } from './validate-deploy-config.mjs';
 
 const DEFAULT_VAULT = {
-  repository: 'ryanhelms/plugin-deploy-vault',
+  repository: 'Helms-AI/plugin-deploy-vault',
   file: 'vault/deploy-secrets.enc.json',
   workflow: 'provision-repo.yml',
 };

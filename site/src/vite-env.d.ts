@@ -1,5 +1,5 @@
 /// <reference types="vite/client" />
-/// <reference types="@ryanhelms/docs/virtual" />
+/// <reference types="@helms-ai/docs/virtual" />
 import type { PluginVersionMeta } from './types';
 
 declare global {

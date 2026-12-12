@@ -4,8 +4,8 @@ import {
   docsHref,
   type DocsSearchIndexData,
   type DocsVirtualModule,
-} from '@ryanhelms/docs';
-import { Dialog, TextField } from '@ryanhelms/ui';
+} from '@helms-ai/docs';
+import { Dialog, TextField } from '@helms-ai/ui';
 
 export interface SearchEntry {
   readonly title: string;

@@ -40,12 +40,12 @@ jobs:
         run: |
           if [ -f package-lock.json ]; then
             npm ci --no-audit --no-fund || {
-              echo "::error::npm ci failed. If @ryanhelms/* returned 403 read_package, provision PACKAGES_READ_TOKEN from ryanhelms/plugin-deploy-vault (run: npm run setup:github) or grant Actions read access on the package."
+              echo "::error::npm ci failed. If @helms-ai/* returned 403 read_package, provision PACKAGES_READ_TOKEN from Helms-AI/plugin-deploy-vault (run: npm run setup:github) or grant Actions read access on the package."
               exit 1
             }
           else
             npm install --no-audit --no-fund || {
-              echo "::error::npm install failed. If @ryanhelms/* returned 403 read_package, provision PACKAGES_READ_TOKEN from ryanhelms/plugin-deploy-vault (run: npm run setup:github) or grant Actions read access on the package."
+              echo "::error::npm install failed. If @helms-ai/* returned 403 read_package, provision PACKAGES_READ_TOKEN from Helms-AI/plugin-deploy-vault (run: npm run setup:github) or grant Actions read access on the package."
               exit 1
             }
           fi
@@ -135,7 +135,7 @@ jobs:
           [ -z "$CF_TOKEN" ] && MISSING+=("CLOUDFLARE_API_TOKEN")
           [ -z "$CF_ACCOUNT" ] && MISSING+=("CLOUDFLARE_ACCOUNT_ID")
           if [ "${#MISSING[@]}" -gt 0 ]; then
-            echo "::error::Missing Cloudflare secret(s): ${MISSING[*]}. Run 'npm run setup:github' locally or dispatch 'provision-repo.yml' in ryanhelms/plugin-deploy-vault for $GITHUB_REPOSITORY."
+            echo "::error::Missing Cloudflare secret(s): ${MISSING[*]}. Run 'npm run setup:github' locally or dispatch 'provision-repo.yml' in Helms-AI/plugin-deploy-vault for $GITHUB_REPOSITORY."
             exit 1
           fi
 

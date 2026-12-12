@@ -2,6 +2,8 @@
 
 ## 2026-12-12
 
+- Updated [package setup](architecture/go-runtime-rfc.md) to use the `@helms-ai` scope on GitHub Packages. Other dependencies continue to install from npm. Website provisioning now uses `Helms-AI/plugin-deploy-vault`.
+
 - Aligned the version shown in [console health and snapshots](architecture/web-ui.md#how-live-conversations-recover) so an idle signed build no longer alternates between its release number and sender commit.
 
 - Serialized [concurrent MCP session writes](architecture/go-runtime-rfc.md#concurrent-session-writes) by key and decoupled [room navigation](architecture/web-ui.md#how-live-conversations-recover) from extension inventory reads.

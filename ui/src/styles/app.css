@@ -1,37 +1,37 @@
 /* Agent Bus console styles.
-   Everything comes from the Helms design system: the tokens from @ryanhelms/tokens and the
-   atoms, molecules, organisms and the console kit (ck-) from @ryanhelms/ui. Order matters:
+   Everything comes from the Helms design system: the tokens from @helms-ai/tokens and the
+   atoms, molecules, organisms and the console kit (ck-) from @helms-ai/ui. Order matters:
    fonts, tokens, the ui base, then the layers, then the console kit, then the few parts that
    belong to Agent Bus alone (console.css, ab-). Change shared parts in ryanhelms/ui, not here. */
-@import "@ryanhelms/ui/css/fonts.css";
+@import "@helms-ai/ui/css/fonts.css";
 @import "@fontsource-variable/ibm-plex-sans/index.css";
-@import "@ryanhelms/tokens/helms/index.css";
+@import "@helms-ai/tokens/helms/index.css";
 @import "./typography.css";
 
-@import "@ryanhelms/ui/css/base/reset.css";
-@import "@ryanhelms/ui/css/base/keyframes.css";
-@import "@ryanhelms/ui/css/base/reduced-motion.css";
+@import "@helms-ai/ui/css/base/reset.css";
+@import "@helms-ai/ui/css/base/keyframes.css";
+@import "@helms-ai/ui/css/base/reduced-motion.css";
 
-@import "@ryanhelms/ui/css/atoms/skip-link.css";
-@import "@ryanhelms/ui/css/atoms/text.css";
-@import "@ryanhelms/ui/css/atoms/button.css";
-@import "@ryanhelms/ui/css/atoms/tag.css";
-@import "@ryanhelms/ui/css/atoms/kind.css";
-@import "@ryanhelms/ui/css/atoms/field.css";
-@import "@ryanhelms/ui/css/atoms/led.css";
-@import "@ryanhelms/ui/css/atoms/product-mark.css";
+@import "@helms-ai/ui/css/atoms/skip-link.css";
+@import "@helms-ai/ui/css/atoms/text.css";
+@import "@helms-ai/ui/css/atoms/button.css";
+@import "@helms-ai/ui/css/atoms/tag.css";
+@import "@helms-ai/ui/css/atoms/kind.css";
+@import "@helms-ai/ui/css/atoms/field.css";
+@import "@helms-ai/ui/css/atoms/led.css";
+@import "@helms-ai/ui/css/atoms/product-mark.css";
 
-@import "@ryanhelms/ui/css/molecules/button-group.css";
-@import "@ryanhelms/ui/css/molecules/panel.css";
-@import "@ryanhelms/ui/css/molecules/install-command.css";
-@import "@ryanhelms/ui/css/molecules/data-table.css";
+@import "@helms-ai/ui/css/molecules/button-group.css";
+@import "@helms-ai/ui/css/molecules/panel.css";
+@import "@helms-ai/ui/css/molecules/install-command.css";
+@import "@helms-ai/ui/css/molecules/data-table.css";
 
-@import "@ryanhelms/ui/css/templates/band.css";
+@import "@helms-ai/ui/css/templates/band.css";
 
-@import "@ryanhelms/ui/css/organisms/site-header.css";
-@import "@ryanhelms/ui/css/organisms/status-bar.css";
-@import "@ryanhelms/ui/css/organisms/command-palette.css";
+@import "@helms-ai/ui/css/organisms/site-header.css";
+@import "@helms-ai/ui/css/organisms/status-bar.css";
+@import "@helms-ai/ui/css/organisms/command-palette.css";
 
-@import "@ryanhelms/ui/css/console-kit.css";
+@import "@helms-ai/ui/css/console-kit.css";
 
 @import "./console.css";

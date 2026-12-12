@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactElement, type ReactNode } from 'react';
-import { SiteFooter, SiteHeader, type SiteFooterLink, type SiteNavLink } from '@ryanhelms/ui';
+import { SiteFooter, SiteHeader, type SiteFooterLink, type SiteNavLink } from '@helms-ai/ui';
 import type { PluginSiteConfig, PluginVersionMeta } from '../types';
 
 export interface ShellProps {

@@ -14,9 +14,9 @@ updates:
       interval: weekly
     open-pull-requests-limit: 3
     groups:
-      ryanhelms-packages:
+      helms-ai-packages:
         patterns:
-          - "@ryanhelms/*"
+          - "@helms-ai/*"
       dev-toolchain:
         dependency-type: development
         update-types:
@@ -47,9 +47,9 @@ updates:
       interval: weekly
     open-pull-requests-limit: 3
     groups:
-      ryanhelms-packages:
+      helms-ai-packages:
         patterns:
-          - "@ryanhelms/*"
+          - "@helms-ai/*"
       dev-toolchain:
         dependency-type: development
         update-types:

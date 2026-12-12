@@ -23,11 +23,11 @@
     "deploy": "npm run validate:deploy && npm run build && wrangler deploy"
   },
   "dependencies": {
-    "@ryanhelms/tokens": "^0.15.0",
-    "@ryanhelms/ui": "^0.19.0",
+    "@helms-ai/tokens": "^0.15.2",
+    "@helms-ai/ui": "^0.19.2",
     "react": "^19.2.0",
     "react-dom": "^19.2.0",
-    "@ryanhelms/docs": "^0.3.1"
+    "@helms-ai/docs": "^0.3.3"
   },
   "devDependencies": {
     "@testing-library/jest-dom": "^6.6.3",

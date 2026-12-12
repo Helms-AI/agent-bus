@@ -1,12 +1,12 @@
-import '@ryanhelms/ui/css/fonts.css';
-import '@ryanhelms/tokens/index.css';
-import '@ryanhelms/ui/css/index.css';
-import '@ryanhelms/docs/styles.css';
+import '@helms-ai/ui/css/fonts.css';
+import '@helms-ai/tokens/index.css';
+import '@helms-ai/ui/css/index.css';
+import '@helms-ai/docs/styles.css';
 import './styles/site.css';
 
-import geist from '@ryanhelms/ui/css/fonts/OFL-geist.txt?url&no-inline';
-import geistMono from '@ryanhelms/ui/css/fonts/OFL-geist-mono.txt?url&no-inline';
-import spaceGrotesk from '@ryanhelms/ui/css/fonts/OFL-space-grotesk.txt?url&no-inline';
+import geist from '@helms-ai/ui/css/fonts/OFL-geist.txt?url&no-inline';
+import geistMono from '@helms-ai/ui/css/fonts/OFL-geist-mono.txt?url&no-inline';
+import spaceGrotesk from '@helms-ai/ui/css/fonts/OFL-space-grotesk.txt?url&no-inline';
 import { StrictMode, useLayoutEffect, type ReactElement } from 'react';
 import { createRoot } from 'react-dom/client';
 import { App } from './App';

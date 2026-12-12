@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import react from '@vitejs/plugin-react';
-import { pluginDocs } from '@ryanhelms/docs/vite';
+import { pluginDocs } from '@helms-ai/docs/vite';
 import { defineConfig } from 'vitest/config';
 import { resolveVersionMeta } from './scripts/resolve-version.mjs';
 

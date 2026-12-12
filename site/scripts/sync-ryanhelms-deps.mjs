@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // @ts-check
-// Local self-contained @ryanhelms/* org dependency synchronizer built directly into the site template.
-// Updates @ryanhelms/* packages (tokens, ui, okf, mcp-kit, etc.) to their latest GitHub Packages versions.
+// Local self-contained @helms-ai/* org dependency synchronizer built directly into the site template.
+// Updates @helms-ai/* packages (tokens, ui, okf, mcp-kit, etc.) to their latest GitHub Packages versions.
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -18,7 +18,7 @@ function parseArgs(argv) {
   /** @type {Options} */
   const out = {
     dirs: null,
-    scope: '@ryanhelms',
+    scope: '@helms-ai',
     registry: 'https://npm.pkg.github.com',
     dryRun: false,
     githubOutput: null,
@@ -167,7 +167,7 @@ function main() {
   const updated = changes.length > 0;
   const summary = updated
     ? changes.map((c) => `${c.pkg} ${c.from} -> ${c.to} (${c.dir})`).join('; ')
-    : 'All @ryanhelms dependencies are up to date.';
+    : 'All @helms-ai dependencies are up to date.';
 
   console.log(JSON.stringify({ updated, dryRun: opts.dryRun, touchedDirs, changes, summary }, null, 2));
 

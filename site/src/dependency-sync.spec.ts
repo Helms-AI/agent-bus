@@ -18,13 +18,18 @@ it.skipIf(!deploy.configured && !fs.existsSync(workflow))('keeps the sync workfl
   const yaml = fs.readFileSync(workflow, 'utf8');
   const dirs = /^[ \t]*SYNC_DIRS:[ \t]*["']?([^"'\s#]+)["']?[ \t]*(?:#.*)?$/m.exec(yaml)?.[1];
   const mode = /^[ \t]*COMMIT_MODE:[ \t]*["']?([^"'\s#]+)["']?[ \t]*(?:#.*)?$/m.exec(yaml)?.[1];
+  expect(deploy.orgDeps.scope).toBe('@helms-ai');
+  const npmrc = fs.readFileSync(path.join(siteDir, '.npmrc'), 'utf8');
+  expect(npmrc).toContain('@helms-ai:registry=https://npm.pkg.github.com');
+  expect(npmrc).not.toMatch(/^\s*registry\s*=/m);
+  expect(yaml).toContain('--scope "@helms-ai"');
   expect(dirs).toBe(deploy.orgDeps.dirs.join(','));
   expect(mode).toBe(deploy.orgDeps.commitMode);
 });
 
 const manifest = JSON.stringify({
   name: 'fixture', version: '1.0.0',
-  dependencies: { '@ryanhelms/tokens': '^1.0.0', '@ryanhelms/local': 'workspace:*', react: '^19.0.0' },
+  dependencies: { '@helms-ai/tokens': '^1.0.0', '@helms-ai/local': 'workspace:*', '@ryanhelms/other': '^1.0.0', react: '^19.0.0' },
 });
 
 // Replace npm only in the child process. Never use the host registry, credentials, or workspace.
@@ -33,8 +38,8 @@ const registryStub = `
   import { syncBuiltinESMExports } from 'node:module';
   childProcess.execFileSync = (command, args) => {
     if (command !== 'npm' || args[0] !== 'view') throw new Error('Unexpected command');
-    if (args[1] === '@ryanhelms/tokens') return '1.2.3';
-    if (args[1] === '@ryanhelms/ui') return '1.2.3 invalid registry output';
+    if (args[1] === '@helms-ai/tokens') return '1.2.3';
+    if (args[1] === '@helms-ai/ui') return '1.2.3 invalid registry output';
     throw new Error('Simulated npm error with ' + process.env.NODE_AUTH_TOKEN);
   };
   syncBuiltinESMExports();
@@ -69,13 +74,13 @@ describe('Shared package sync', () => {
     expect(result.status, result.stderr).toBe(0);
     expect(JSON.parse(result.stdout)).toMatchObject({
       updated: true, dryRun: true,
-      changes: [{ pkg: '@ryanhelms/tokens', from: '^1.0.0', to: '^1.2.3' }],
+      changes: [{ pkg: '@helms-ai/tokens', from: '^1.0.0', to: '^1.2.3' }],
     });
     expect(fs.readFileSync(output, 'utf8')).toContain('updated=true');
     expect(fs.readFileSync(path.join(site, 'package.json'), 'utf8')).toBe(manifest);
   });
 
-  it.each(['@ryanhelms/docs', '@ryanhelms/ui'])('fails before writing any manifest if %s cannot resolve', (name) => {
+  it.each(['@helms-ai/docs', '@helms-ai/ui'])('fails before writing any manifest if %s cannot resolve', (name) => {
     const second = JSON.stringify({ devDependencies: { [name]: '~1.0.0' } });
     fs.writeFileSync(path.join(root, 'package.json'), second);
     const result = run(root, '--dirs', 'site,.');

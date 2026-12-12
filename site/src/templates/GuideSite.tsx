@@ -5,13 +5,13 @@ import {
   useDocsRouter,
   type DocsVirtualModule,
   type FleetPluginLink,
-} from '@ryanhelms/docs';
+} from '@helms-ai/docs';
 import {
   PluginSiteTemplate,
   type PluginSiteHeroAction,
   type SiteFooterLink,
   type SiteNavLink,
-} from '@ryanhelms/ui';
+} from '@helms-ai/ui';
 import { GuideSearch, type SearchEntry } from '../organisms/GuideSearch';
 import type { PluginSiteConfig, PluginVersionMeta } from '../types';
 import { matchesSection, Shell } from './Shell';
