@@ -104,7 +104,7 @@ function parseFsmState(raw: unknown): ExtensionState | null {
 export class BusBridgeFacade {
   private readonly config: UiConfig;
   private readonly source: BusSource;
-  private readonly hub = new SseEventHub(1000);
+  private readonly hub = new SseEventHub<UiSnapshot>();
   private readonly wiretap: WiretapTailer | null;
   private readonly bootedAt = new Date().toISOString();
 
@@ -153,7 +153,7 @@ export class BusBridgeFacade {
   private lastDoctorAt = 0;
 
   private pollTimer: ReturnType<typeof setInterval> | null = null;
-  private wiretapTimer: ReturnType<typeof setInterval> | null = null;
+  private stopWiretap: (() => void) | null = null;
   private heartbeatTimer: ReturnType<typeof setInterval> | null = null;
   private unsubResource: (() => void) | null = null;
   private refreshInFlight: Promise<void> | null = null;
@@ -168,39 +168,46 @@ export class BusBridgeFacade {
     await this.source.start();
     this.unsubResource = this.source.onResourceUpdated(() => {
       void this.refreshAll().then(() => {
-        this.hub.emit('snapshot', this.getSnapshot());
+        this.hub.emitSnapshot(this.getSnapshot(null));
       });
     });
 
     await this.refreshAll();
     this.pollWiretap();
-    this.hub.emit('snapshot', this.getSnapshot());
+    this.hub.emitSnapshot(this.getSnapshot(null));
 
     this.heartbeatTimer = setInterval(() => this.hub.heartbeat(), 4000);
     if (this.wiretap) {
-      this.wiretapTimer = setInterval(() => {
+      this.stopWiretap = this.wiretap.follow(() => {
         if (this.pollWiretap()) {
-          this.hub.emit('snapshot', this.getSnapshot());
+          this.hub.emitSnapshot(this.getSnapshot(null));
         }
       }, this.config.wiretapPollMs);
     }
     this.pollTimer = setInterval(() => {
       void this.refreshAll().then(() => {
-        this.hub.emit('snapshot', this.getSnapshot());
+        this.hub.emitSnapshot(this.getSnapshot(null));
       });
     }, this.config.pollIntervalMs);
   }
 
   async stop(): Promise<void> {
     if (this.heartbeatTimer) clearInterval(this.heartbeatTimer);
-    if (this.wiretapTimer) clearInterval(this.wiretapTimer);
+    this.stopWiretap?.();
     if (this.pollTimer) clearInterval(this.pollTimer);
     if (this.unsubResource) this.unsubResource();
     await this.source.stop();
   }
 
-  subscribeEvents(sink: SseSink, lastEventId: number): () => void {
-    return this.hub.subscribe(sink, lastEventId);
+  subscribeEvents(
+    sink: SseSink,
+    lastEventId: number,
+    operator: OperatorAttribution | null = this.config.configuredOperator,
+  ): () => void {
+    const project = this.config.mode === 'operator' && operator
+      ? (snapshot: UiSnapshot): UiSnapshot => ({ ...snapshot, actingOperator: operator })
+      : undefined;
+    return this.hub.subscribe(sink, lastEventId, () => this.getSnapshot(null), project);
   }
 
   getHealth(): HealthPayload {
@@ -465,7 +472,7 @@ export class BusBridgeFacade {
       const report = this.normalizeDoctor(raw);
       this.doctorReport = report;
       this.lastDoctorAt = Date.now();
-      this.hub.emit('snapshot', this.getSnapshot());
+      this.hub.emitSnapshot(this.getSnapshot(null));
       return report;
     })();
     try {
@@ -484,7 +491,7 @@ export class BusBridgeFacade {
       .filter((r) => r.state === 'archived')
       .sort((a, b) => a.name.localeCompare(b.name));
     this.archivedRoomsCount = Math.max(this.archivedRoomsCount, archived.length);
-    this.hub.emit('snapshot', this.getSnapshot());
+    this.hub.emitSnapshot(this.getSnapshot(null));
     return archived;
   }
 
@@ -650,7 +657,7 @@ export class BusBridgeFacade {
     if (def.refreshAfter) {
       this.pollWiretap();
       await this.refreshAll();
-      this.hub.emit('snapshot', this.getSnapshot(operator));
+      this.hub.emitSnapshot(this.getSnapshot(null));
     }
 
     return scrubValue(result);

@@ -1,4 +1,9 @@
 import fs from 'node:fs';
+import { basename, dirname } from 'node:path';
+import { StringDecoder } from 'node:string_decoder';
+
+const readBytes = 1024 * 1024;
+const refreshMs = 25;
 
 /**
  * EIP Wire Tap + Idempotent Receiver:
@@ -58,6 +63,8 @@ export class WiretapTailer {
   private lastByteOffset = 0;
   private lastInode = -1;
   private remainder = '';
+  private decoder = new StringDecoder('utf8');
+  private more = false;
 
   constructor(filePath: string) {
     this.filePath = filePath;
@@ -67,33 +74,65 @@ export class WiretapTailer {
     return this.lastSeq;
   }
 
-  poll(): WiretapEvent[] {
-    if (!fs.existsSync(this.filePath)) return [];
-    let stat: fs.Stats;
+  /** The directory survives a rename during log rotation. Notifications can
+   * disappear on network and container mounts, so keep a polling fallback. */
+  follow(onChange: () => void, intervalMs: number): () => void {
+    const file = basename(this.filePath);
+    let watcher: fs.FSWatcher | undefined;
+    let pending: ReturnType<typeof setTimeout> | undefined;
+    let closed = false;
+    const schedule = (): void => {
+      if (closed || pending) return;
+      pending = setTimeout(() => {
+        pending = undefined;
+        onChange();
+        if (this.more) schedule();
+      }, refreshMs);
+    };
     try {
-      stat = fs.statSync(this.filePath);
+      watcher = fs.watch(dirname(this.filePath), { persistent: false }, (_, name) => {
+        if (!name || name === file) schedule();
+      });
+      watcher.on('error', () => watcher?.close());
     } catch {
-      return [];
+      // The log directory may first appear after startup.
     }
+    const fallback = setInterval(schedule, intervalMs);
+    schedule();
+    return () => {
+      closed = true;
+      watcher?.close();
+      clearInterval(fallback);
+      if (pending) clearTimeout(pending);
+    };
+  }
 
-    if (stat.ino !== this.lastInode || stat.size < this.lastByteOffset) {
-      this.lastInode = stat.ino;
-      this.lastByteOffset = 0;
-      this.remainder = '';
-    }
-
-    if (stat.size === this.lastByteOffset) return [];
-
-    let chunk = '';
-    const fd = fs.openSync(this.filePath, 'r');
+  poll(): WiretapEvent[] {
+    this.more = false;
+    let chunk: string;
+    let fd: number | undefined;
     try {
-      const length = stat.size - this.lastByteOffset;
+      fd = fs.openSync(this.filePath, fs.constants.O_RDONLY | fs.constants.O_NONBLOCK);
+      const stat = fs.fstatSync(fd);
+      if (!stat.isFile()) return [];
+      if (stat.ino !== this.lastInode || stat.size < this.lastByteOffset) {
+        this.lastInode = stat.ino;
+        this.lastByteOffset = 0;
+        this.remainder = '';
+        this.decoder = new StringDecoder('utf8');
+      }
+      if (stat.size === this.lastByteOffset) return [];
+      // Yield between chunks so a large backlog cannot monopolize the server.
+      const length = Math.min(readBytes, stat.size - this.lastByteOffset);
       const buf = Buffer.allocUnsafe(length);
       const read = fs.readSync(fd, buf, 0, length, this.lastByteOffset);
       this.lastByteOffset += read;
-      chunk = buf.subarray(0, read).toString('utf8');
+      this.more = read > 0 && this.lastByteOffset < stat.size;
+      chunk = this.decoder.write(buf.subarray(0, read));
+    } catch {
+      return [];
     } finally {
-      fs.closeSync(fd);
+      if (fd !== undefined) fs.closeSync(fd);
     }
 
     const combined = this.remainder + chunk;

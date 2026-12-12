@@ -104,7 +104,7 @@
     {
       "version": "2.10.0",
       "date": "2026-12-12",
-      "summary": "Checks signed release compatibility before marketplace updates. Adds isolated profile enrollment, listener recovery, remote invitations, live scrolling, threaded replies, sender filters and search across loaded messages. The console shows numeric metrics from supervised workers. Harness SPI messaging 1.2.0 brings session binding, resumable inboxes, durable deferral and metadata notifications. Operators can customize guidance, context detail and scanner reuse. Extension authors can package a single worker offline and opt into a metrics-only event stream."
+      "summary": "Checks signed release compatibility before marketplace updates. Adds isolated profile enrollment, listener recovery, remote invitations, live scrolling, threaded replies, sender filters and search across loaded messages. The console follows wiretap changes, restores the latest snapshot per operator and shows numeric metrics from supervised workers. Harness SPI messaging 1.2.0 brings session binding, resumable inboxes, durable deferral and metadata notifications. Operators can customize guidance, context detail and scanner reuse. Extension authors can package a single worker offline and opt into a metrics-only event stream."
     },
     {
       "version": "2.9.0",

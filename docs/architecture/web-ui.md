@@ -6,8 +6,8 @@ status: stable
 tags: [web-ui, architecture, security, deployment, sse, mcp]
 generated:
   by: agent-bus/ui
-  at: "2026-12-12T17:09:00Z"
-stale_after: "2027-06-13T00:00:00Z"
+  at: "2026-12-12T17:52:00Z"
+stale_after: "2027-06-13T17:52:00Z"
 ---
 
 # Portable Web UI (`ui/`)
@@ -40,8 +40,8 @@ The application separates browser presentation, bridge orchestration, and transp
 - **Bridge Server (`ui/server/`)**: Strict TypeScript compiled to zero-dependency Node 22 ESM.
   - **Facade (`BusBridgeFacade`)**: Aggregates read-only bus state (`extension_list` merged with `extension_supervisor_status`, dropping `data_dir`, `install_dir`, and `env_vars` at the bridge boundary), dynamically joins sender operator attribution at snapshot/read time, scrubs secret-shaped values and home paths, preserves structured `extension_health`/`doctor` JSON reports even when checks fail, gates `GET /api/extensions/:name/logs` strictly to `operator` mode, and exposes bounded JSON/SSE snapshots (`GET /api/health`, `GET /api/snapshot`, `GET /api/events`, `POST /api/actions/<name>`).
   - **Strategy (`BusSource`)**: Connects via in-process stdio JSON-RPC to `agent-bus mcp` (`McpBusSource`, subscribing to `agent-bus://inbox/unread` and `agent-bus://protocol/active`) with automatic fallback to `agent-bus <cmd> --json` (`CliBusSource`). In `operator` mode, both MCP and CLI child processes align to the same signed operator session (`AGENT_BUS_ACTOR_KIND=operator` + `AGENT_BUS_SESSION_ID=ui-operator-<handle>`).
-  - **Messaging Bridge / Wire Tap (`WiretapTailer`)**: Optional NDJSON tailer (`AGENT_BUS_UI_WIRETAP`) for shared backbone wiretap logs.
-  - **Event Hub (`EventHub`)**: Monotonic SSE stream with `Last-Event-ID` ring-buffer replay and heartbeat frames.
+  - **Messaging Bridge / Wire Tap (`WiretapTailer`)**: The optional NDJSON tailer (`AGENT_BUS_UI_WIRETAP`) watches the containing directory and groups file changes within 25 ms. It processes up to 1 MiB per read, preserves split UTF-8 characters and checks the log periodically on mounts that miss file notifications.
+  - **Event Hub (`EventHub`)**: Every SSE snapshot contains the current view. On reconnect, the console sends one current snapshot, including when the client supplies `Last-Event-ID`. A slow connection receives the latest update after its buffer drains. Each connection uses its own operator identity for initial, live and resumed snapshots.
   - **Network Boundary**: Only `ui/server/http.ts` imports `node:http`.
 
 ---
@@ -86,7 +86,7 @@ Configure the portable bridge purely through standard `agent-bus` configuration 
 | `AGENT_BUS_UI_WIRETAP` | *(unset)* | Optional path to a `WiretapExtension` NDJSON log for live backbone observation. |
 | `AGENT_BUS_UI_PUBLIC_DIR` | `dist/public` | Override path to built static frontend assets. |
 | `AGENT_BUS_UI_POLL_MS` | `5000` | Snapshot reconciliation interval in milliseconds (minimum `1500`). |
-| `AGENT_BUS_UI_WIRETAP_POLL_MS` | `800` | Wiretap file tail interval in milliseconds (minimum `300`). |
+| `AGENT_BUS_UI_WIRETAP_POLL_MS` | `800` | Fallback check interval in milliseconds (minimum `300`) for missed file changes. |
 | `AGENT_BUS_UI_DOCTOR_THROTTLE_MS` | `5000` | Minimum interval between operator-triggered `doctor` runs (minimum `2000`). |
 
 ---

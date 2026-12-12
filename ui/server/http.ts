@@ -152,9 +152,7 @@ export function createUiHttpServer(config: UiConfig, facade: BusBridgeFacade): h
           'X-Accel-Buffering': 'no',
         });
         res.write('retry: 1500\n\n');
-        const unsub = facade.subscribeEvents(res, lastId);
-        const snap = facade.getSnapshot(operator);
-        res.write(`event: snapshot\ndata: ${JSON.stringify(snap)}\n\n`);
+        const unsub = facade.subscribeEvents(res, lastId, operator);
         req.on('close', unsub);
         return;
       }

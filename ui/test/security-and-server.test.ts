@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { supervisorMetrics } from '../server/extension-metrics.js';
 import { resolveAction } from '../server/actions.js';
 import type { BusSource } from '../server/bus-source.js';
-import { buildBusChildEnv, unwrapMcpToolResult } from '../server/bus-source.js';
+import { HybridBusSource, buildBusChildEnv, unwrapMcpToolResult } from '../server/bus-source.js';
 import { loadConfig, resolveRequestOperator } from '../server/config.js';
 import { BusBridgeFacade } from '../server/facade.js';
 import { scrubLogLine, scrubText } from '../server/scrub.js';
@@ -940,5 +940,30 @@ describe('worker measurement validation', () => {
       { name: 'nested.first', value: 1 }, { name: 'messages', value: 0 }, { name: 'gauge_0', value: 0 },
     ]);
     expect(supervisorMetrics(null)).toEqual([]);
+  });
+});
+
+describe('operator event isolation', () => {
+  it('keeps a second connection and a reconnect bound to their own operator after an action', async () => {
+    const config = loadConfig({ AGENT_BUS_UI_MODE: 'operator', AGENT_BUS_OPERATOR_HANDLE: 'default' });
+    const source = new HybridBusSource(config);
+    vi.spyOn(source, 'callTool').mockResolvedValue([]);
+    vi.spyOn(source, 'runCli').mockResolvedValue({});
+    const facade = new BusBridgeFacade(config, source);
+    const actor = { handle: 'sender', name: 'Sender', email: 'sender@example.test' };
+    const viewer = { handle: 'second', name: 'Second' };
+    const frames: string[] = [];
+    const sink = { write(frame: string): boolean { frames.push(frame); return true; } };
+    const close = facade.subscribeEvents(sink, 0, viewer);
+    await facade.executeAction('adapter_resume', { adapter: 'ALL' }, actor);
+    await facade.executeAction('adapter_resume', { adapter: 'ALL' }, actor);
+    close();
+    const closeReplay = facade.subscribeEvents(sink, 1, viewer);
+    closeReplay();
+    expect(frames).toHaveLength(4);
+    for (const frame of frames) {
+      expect(frame).toContain('"actingOperator":{"handle":"second"');
+      expect(frame).not.toContain('sender@example.test');
+    }
   });
 });

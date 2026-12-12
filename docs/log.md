@@ -2,6 +2,8 @@
 
 ## 2026-12-12
 
+- Made the [console wiretap](architecture/web-ui.md) respond to file changes. Slow clients resume at the latest snapshot and each connection keeps its own operator identity.
+
 - Added [listener recovery and a distributed messaging test](architecture/session-messaging.md#run-the-distributed-messaging-test). Made [profile creation and enrollment](reference/cli-and-mcp.md) respect named configurations. Reduced repeated mailbox work on exact replies.
 
 - Added [release and installation checks](architecture/go-runtime-rfc.md#match-the-marketplace-launcher-to-a-signed-release) before copying the plugin into the marketplace.
