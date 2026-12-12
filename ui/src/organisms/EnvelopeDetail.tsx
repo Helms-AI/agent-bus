@@ -1,10 +1,11 @@
 import { isTransportRef, roomAudience } from '../../server/attention';
+import { QuestionStatus } from '../molecules/QuestionStatus';
 import { MentionText } from '../molecules/MentionText';
 import type { JSX } from 'preact';
 import { Button } from '../atoms/Button';
 import { Marker } from '../atoms/Marker';
 import { Time } from '../atoms/Time';
-import { indexAnswers, plural, priorityOf, sameConversation } from '../domain/selectors';
+import { indexAnswers, priorityOf, remainingResponders, sameConversation } from '../domain/selectors';
 import type { EnvelopeRecord, IdentityRecord } from '../domain/types';
 import { ActorName } from '../molecules/ActorName';
 import { CopyField } from '../molecules/CopyField';
@@ -62,9 +63,9 @@ export function EnvelopeDetail({
   const parent = envelope.replyTo && envelopes.find((candidate) =>
     candidate.id === envelope.replyTo && candidate.id !== envelope.id && sameConversation(candidate, envelope),
   );
-  const answers = envelope.needs === 'answer' ? indexAnswers(envelopes).get(envelope.id) : undefined;
-  const awaiting = envelope.awaiting ?? answers?.awaiting ?? envelope.responders;
-  const expectedHere = !envelope.responders?.length || (self && awaiting?.includes(self));
+  const answers = indexAnswers(envelopes).get(envelope.id);
+  const awaiting = remainingResponders(envelope, answers);
+  const expectedHere = envelope.from !== self && (!envelope.responders?.length || (self && awaiting.includes(self)));
   const showThread = thread && onShowThread && activeThreadFilter !== thread;
   const userRefs = envelope.refs.filter((ref) => !isTransportRef(ref));
   const transportRefs = envelope.refs.filter((ref) => isTransportRef(ref));
@@ -74,7 +75,6 @@ export function EnvelopeDetail({
     { term: 'To', value: room ? null : to },
     { term: 'Mentions', value: envelope.mentions?.join(', ') || null },
     { term: 'Replies requested from', value: envelope.responders?.join(', ') || null },
-    { term: 'Waiting for', value: waiting ? awaiting?.join(', ') || null : null },
     {
       term: 'In reply to',
       value: parent ? (
@@ -82,30 +82,17 @@ export function EnvelopeDetail({
           {parent.fromAlias || parent.from}
           {onSelectMessage ? (
             <button type="button" className="ck-mini" onClick={() => onSelectMessage(parent.id)}>
-              {parent.needs === 'answer' ? 'View question' : 'View message'}
+              {parent.marker === 'QUESTION' || parent.needs === 'answer' ? 'View question' : 'View message'}
             </button>
           ) : null}
         </span>
       ) : envelope.replyTo ? 'Earlier message unavailable' : null,
     },
     {
-      term: 'Replies',
-      value: answers ? (
-        <span className="ab-inline-v">
-          {plural(answers.count, 'answer', 'answers')}
-          {onSelectMessage ? (
-            <button type="button" className="ck-mini" onClick={() => onSelectMessage(answers.latestId)}>
-              Latest answer
-            </button>
-          ) : null}
-        </span>
-      ) : null,
-    },
-    {
       term: 'Request',
       value: envelope.timedOut ? 'Timed out'
         : !envelope.handled && envelope.needs === 'ack' ? 'Needs acknowledgment'
-        : waiting ? (answers ? 'More replies due' : 'Needs answer') : null,
+        : null,
     },
     { term: 'Expires', value: envelope.expiresAt ? <Time iso={envelope.expiresAt} /> : null },
     {
@@ -151,6 +138,10 @@ export function EnvelopeDetail({
           <span>{envelope.subject || 'No subject'}</span>
         </h3>
         {envelope.body ? <p className="ck-text ab-message"><MentionText envelope={envelope} identities={identities} /></p> : null}
+        {waiting || answers ? (
+          <QuestionStatus question={envelope} waiting={waiting} answers={answers ?? null}
+            messages={new Map(envelopes.map((item) => [item.id, item]))} onAnswer={onSelectMessage} />
+        ) : null}
         <KeyValueList items={context} />
         {(canReply && onReply) || (canAck && onAck) || showThread ? (
           <div className="ab-inline-v">

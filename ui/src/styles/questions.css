@@ -1,0 +1,95 @@
+/* Keep the state next to the question, independent of the order of the feed. */
+.ab-question-status {
+  display:grid;
+  gap:var(--space-1);
+  margin-top:var(--space-2-5);
+  font:var(--weight-medium) var(--font-size-ui)/var(--leading-ui) var(--font-sans);
+}
+.ab-waiting-line, .ab-answer-title, .ab-thread-link, .ab-question-link {
+  display:flex;
+  align-items:center;
+  gap:var(--space-2);
+}
+.ab-waiting-line, .ab-answer-link {
+  --state:var(--signal);
+  width:100%;
+  min-width:0;
+  padding:var(--space-2) var(--space-3);
+  border:0;
+  border-inline-start:var(--accent-bar) solid var(--state);
+  text-align:start;
+  color:var(--state);
+  background:color-mix(in srgb, var(--state) 7%, var(--bg-100));
+  overflow-wrap:anywhere;
+}
+.ab-waiting-line { flex-wrap:wrap; }
+.ab-waiting-line > span, .ab-answer-title strong {
+  min-width:0;
+  font-weight:var(--weight-semibold);
+}
+.ab-question-status .ck-time { color:var(--text-200); }
+.ab-question-status .ck-ico, .ab-question-link .ck-ico { flex:none; }
+.ab-thread-link, .ab-question-link {
+  appearance:none;
+  border:0;
+  background:transparent;
+  padding:0;
+  cursor:pointer;
+  font:inherit;
+  gap:var(--space-1);
+}
+.ab-thread-link {
+  margin-inline-start:auto;
+  color:var(--accent-text);
+}
+.ab-thread-link:hover, .ab-question-link:hover span { text-decoration:underline; }
+.ab-answer-link {
+  --state:var(--success);
+  display:grid;
+  gap:var(--space-1);
+  font:inherit;
+  cursor:pointer;
+}
+.ab-answer-title { flex-wrap:wrap; }
+.ab-answer-title .ck-ico:last-child { margin-inline-start:auto; }
+.ab-answer-link:hover, .ab-answer-link:focus-visible {
+  background:color-mix(in srgb, var(--state) 14%, var(--bg-100));
+}
+.ab-answer-preview {
+  display:block;
+  min-width:0;
+  padding-inline-start:calc(var(--size-icon, 1em) + var(--space-2));
+  overflow:hidden;
+  white-space:nowrap;
+  text-overflow:ellipsis;
+  color:var(--text-100);
+  font-weight:var(--weight-regular);
+}
+.ck-row[data-answer-for]:not(.is-sel) {
+  --row-bg:color-mix(in srgb, var(--success) 5%, var(--bg-100));
+  box-shadow:inset var(--accent-bar) 0 0 var(--success);
+}
+.ck-row[data-answer-for]:not(.is-sel):is(:hover,:focus-within) {
+  --row-bg:color-mix(in srgb, var(--success) 8%, var(--bg-200));
+}
+.ab-question-link {
+  max-width:100%;
+  min-width:0;
+  color:var(--success);
+  background:var(--success-soft);
+  padding:var(--space-1) var(--space-2);
+  font-size:var(--font-size-ui);
+}
+.ab-question-link strong { flex:none; font-weight:var(--weight-semibold); }
+.ab-question-link span {
+  text-align:start;
+  white-space:nowrap;
+  overflow:hidden;
+  text-overflow:ellipsis;
+}
+@media (pointer:coarse) {
+  .ab-question-link, .ab-answer-link, .ab-thread-link { min-height:var(--size-touch); }
+}
+@media (forced-colors:active) {
+  .ab-answer-link, .ab-question-link { outline:var(--line-width) solid LinkText; }
+}

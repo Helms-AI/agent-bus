@@ -1,0 +1,132 @@
+import { act, cleanup, fireEvent, render, waitFor } from '@testing-library/preact';
+import { afterEach, describe, expect, it } from 'vitest';
+import { parseHashRoute } from '../src/domain/selectors';
+import type { EnvelopeRecord, UiSnapshot } from '../src/domain/types';
+import { ConversationPage } from '../src/pages/ConversationPage';
+import { loadStatusSignal, messageJumpSignal, routeSignal, snapshotSignal } from '../src/state/store';
+
+const question: EnvelopeRecord = {
+  id: 'question', seq: 1, ts: '2026-12-12T12:00:00Z', from: 'author', fromAlias: 'author',
+  actorKind: 'agent', operator: null, signatureState: 'verified', to: 'team', room: 'team',
+  thread: 'release', marker: 'QUESTION', subject: 'Release check', body: 'Can we release?',
+  needs: 'answer', responders: ['reviewer'], replyTo: null, refs: [], ttl: null, expiresAt: null,
+  via: ['nats'], protocol: null, fields: {}, handled: false, held: false, timedOut: false,
+};
+
+function reply(seq: number, marker: 'PROGRESS' | 'ANSWER'): EnvelopeRecord {
+  return {
+    ...question, seq, marker, id: `post-${seq}`, ts: `2026-12-12T12:00:0${seq}Z`,
+    from: 'reviewer', fromAlias: 'reviewer', replyTo: question.id, needs: 'none', responders: [],
+    body: marker === 'ANSWER' ? 'Ready for release.' : 'Still checking.',
+  };
+}
+
+function publish(...replies: EnvelopeRecord[]): void {
+  const snapshot: UiSnapshot = {
+    ts: replies.at(-1)?.ts ?? question.ts, ready: true, connected: true, lastSyncAt: null, lastError: null,
+    mode: 'readonly', actingOperator: null, sourceKind: 'mcp', wiretapConfigured: true, archivedRoomsCount: 0,
+    status: { identity: null, version: null, busMode: 'nats', routes: ['nats'], endpointHost: null },
+    adapters: [], service: { state: 'online', startedAt: null, uptime: null, healthy: true, supervisorId: null, failedExtensions: [] },
+    updates: { currentVersion: null, latestVersion: null, updateAvailable: false },
+    identities: [{
+      address: 'reviewer-session', mailbox: 'reviewer', alias: 'generated-session-alias', host: 'cli', agentName: null,
+      actorKind: 'agent', operator: null, repository: null, active: true, leaseUntil: null, presence: null,
+      viewingRoom: null, collisionPolicy: null, sessionFingerprint: null, metadata: {},
+    }],
+    rooms: [], envelopes: [question, ...replies], openRequestIds: [], timeoutIds: [], records: [],
+    protocol: { head: null, versions: [], adoption: [] }, extensions: [], supervisors: [],
+    enrollment: { autoApprove: { state: 'off', ruleCount: 0 }, pending: [] }, doctor: null,
+  };
+  act(() => { snapshotSignal.value = snapshot; });
+}
+
+const answerLink = { name: 'Go to answer from @reviewer to Release check' };
+
+afterEach(() => {
+  cleanup();
+  snapshotSignal.value = null;
+  loadStatusSignal.value = 'loading';
+  messageJumpSignal.value = null;
+  routeSignal.value = parseHashRoute('#/inbox');
+  window.history.replaceState(null, '', '#/inbox');
+});
+
+describe('live question threads', () => {
+  it('attaches an answer hidden by the sender filter and navigates in both directions', async () => {
+    routeSignal.value = parseHashRoute('#/room/team?from=author');
+    loadStatusSignal.value = 'ready';
+    publish();
+    const view = render(<ConversationPage />);
+    const pending = (): string | undefined => view.container.querySelector('.ab-waiting-line')?.textContent ?? undefined;
+    expect(pending()).toContain('@reviewer');
+    expect(pending()).not.toContain('generated-session-alias');
+    expect(view.getByRole('button', { name: 'Waiting 1' })).toBeTruthy();
+
+    const progress = reply(2, 'PROGRESS');
+    publish(progress);
+    expect(pending()).toContain('@reviewer');
+    expect(view.queryByRole('button', answerLink)).toBeNull();
+
+    const answer = reply(3, 'ANSWER');
+    publish(progress, answer);
+    expect(pending()).toBeUndefined();
+    expect(view.queryByRole('button', { name: 'Waiting 1' })).toBeNull();
+    expect(view.container.querySelector('[data-timeline-key="post-3"]')).toBeNull();
+    const link = view.getByRole('button', answerLink);
+    expect(link.closest('[data-timeline-key]')?.getAttribute('data-timeline-key')).toBe(question.id);
+    expect(link.textContent).toContain(answer.body);
+    fireEvent.click(link);
+    await waitFor(() => expect(routeSignal.value.params['thread']).toBe(question.thread));
+    expect(routeSignal.value.params['from']).toBeUndefined();
+    const linked = view.container.querySelector('[data-timeline-key="post-3"][data-answer-for="question"]');
+    expect(linked).toBeTruthy();
+    expect(view.container.querySelector('[data-timeline-key="post-2"]')?.hasAttribute('data-answer-for')).toBe(false);
+    await waitFor(() => expect(linked?.contains(document.activeElement)).toBe(true));
+    const backlink = view.getByRole('button', { name: 'Answer to Release check' });
+    expect(linked?.contains(backlink)).toBe(true);
+    fireEvent.click(backlink);
+    await waitFor(() => expect(view.container.querySelector('[data-timeline-key="question"]')?.contains(document.activeElement)).toBe(true));
+  });
+
+  it('removes the question from Waiting only on a valid reply to that question', () => {
+    routeSignal.value = parseHashRoute('#/room/team?filter=needs');
+    loadStatusSignal.value = 'ready';
+    const unrelated = { ...reply(2, 'ANSWER'), replyTo: null };
+    publish(unrelated);
+    const view = render(<ConversationPage />);
+    expect(view.getByRole('button', { name: 'Waiting 1', pressed: true })).toBeTruthy();
+    expect(view.getByText(question.body)).toBeTruthy();
+    publish(unrelated, reply(3, 'ANSWER'));
+    expect(view.getByRole('button', { name: 'Waiting 0', pressed: true })).toBeTruthy();
+    expect(view.queryByText(question.body)).toBeNull();
+    expect(view.getByText('Nothing waits for an answer here')).toBeTruthy();
+  });
+
+  it('keeps a follow-up question separate from its thread root', () => {
+    routeSignal.value = parseHashRoute('#/room/team?order=threads');
+    loadStatusSignal.value = 'ready';
+    const followUp: EnvelopeRecord = {
+      ...question, id: 'follow-up', seq: 2, ts: '2026-12-12T12:00:02Z',
+      subject: 'Build check', body: 'Which build passed?', replyTo: question.id,
+    };
+    publish(followUp, { ...reply(3, 'ANSWER'), replyTo: followUp.id, body: 'The latest build.' });
+    const view = render(<ConversationPage />);
+    expect(view.getByRole('button', { name: 'Waiting 1' })).toBeTruthy();
+    expect(view.queryByRole('button', answerLink)).toBeNull();
+    const link = view.getByRole('button', { name: 'Go to answer from @reviewer to Build check' });
+    expect(link.closest('[data-timeline-key]')?.getAttribute('data-timeline-key')).toBe(followUp.id);
+    expect(view.getByRole('button', { name: 'Answer to Build check' }).closest('[data-answer-for]')
+      ?.getAttribute('data-answer-for')).toBe(followUp.id);
+  });
+
+  it('reveals the matching answer even when newer progress has collapsed it in Threads', async () => {
+    routeSignal.value = parseHashRoute('#/room/team?order=threads');
+    loadStatusSignal.value = 'ready';
+    publish(reply(2, 'ANSWER'), reply(3, 'PROGRESS'), reply(4, 'PROGRESS'), reply(5, 'PROGRESS'));
+    const view = render(<ConversationPage />);
+    expect(view.container.querySelector('[data-timeline-key="post-2"]')).toBeNull();
+    fireEvent.click(view.getByRole('button', answerLink));
+    await waitFor(() => expect(view.container.querySelector('[data-answer-for="question"]')?.contains(document.activeElement)).toBe(true));
+    expect(view.container.querySelectorAll('[data-answer-for]')).toHaveLength(1);
+  });
+});

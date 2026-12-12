@@ -156,6 +156,10 @@ describe('room attention', () => {
     expect(send.args).toEqual(expect.arrayContaining(['--responder', agent, '--body=' + body]));
     const reply = resolveAction('reply', 'operator', { id: question.id, body: '    @example', responders: [me] }, operator);
     expect(reply.args).toEqual(expect.arrayContaining(['--responder', me, '--body=    @example']));
+    const followUp = { id: question.id, body: 'Any changes?', marker: 'QUESTION', needs: 'answer' };
+    expect(resolveAction('reply', 'operator', followUp, operator).args).toEqual(expect.arrayContaining(['--needs', 'answer']));
+    expect(() => resolveAction('reply', 'operator', { ...followUp, marker: 'ANSWER' }, operator)).toThrow();
+    expect(() => resolveAction('reply', 'operator', { ...followUp, needs: 'invalid' }, operator)).toThrow();
   });
 
   it('retains every named responder until a verified answer matches the room, id, thread and exact mailbox', async () => {
@@ -167,9 +171,16 @@ describe('room attention', () => {
       { ...answer, thread: 'other' }, { ...answer, to: post.from }, { ...answer, signatureState: 'signed' as const },
     ];
     expect(indexAnswers([post, ...invalid]).size).toBe(0);
-    const partial = indexAnswers([post, answer, { ...answer, id: 'retry' }]);
-    expect(partial.get(post.id)).toEqual({ count: 1, latestId: 'answer', awaiting: [me] });
+    const partial = indexAnswers([post, answer, { ...answer }]);
+    expect(partial.get(post.id)).toEqual({
+      count: 1, latestId: 'answer', awaiting: [me], answerIds: ['answer'],
+    });
+    const local = { ...answer, submitted: true, signatureState: 'signed' as const };
+    expect(indexAnswers([post, local, answer]).get(post.id)).toEqual(partial.get(post.id));
     expect(waitsForAnswer(post, new Set(), partial)).toBe(true);
+    const corrected = indexAnswers([post, answer, { ...answer, id: 'correction', body: 'Revised result.' }]);
+    expect(corrected.get(post.id)?.answerIds).toEqual(['answer', 'correction']);
+    expect(corrected.get(post.id)?.awaiting).toEqual([me]);
     const complete = indexAnswers([post, answer, { ...answer, id: 'second', from: me }]);
     expect(waitsForAnswer(post, new Set(), complete)).toBe(false);
     expect(waitsForAnswer({ ...post, timedOut: true }, new Set([post.id]), partial)).toBe(false);
@@ -279,6 +290,32 @@ function TestComposer({ members, send }: ComposerTestProps): JSX.Element {
 }
 
 describe('mention controls', () => {
+  it('moves a typed answer to its selected question without copying it to a different profile', async () => {
+    const snap = await snapshot();
+    const envelope = snap.envelopes.find((env) => env.id === question.id)!;
+    const current: UiSnapshot = {
+      ...snap, status: { ...snap.status, connectionId: 'east', namespace: 'shared' },
+      envelopes: [{ ...envelope, awaiting: [me], responders: [me] }],
+    };
+    snapshotSignal.value = current;
+    routeSignal.value = parseHashRoute('#/namespace/east/room/checks');
+    loadStatusSignal.value = 'ready';
+    vi.spyOn(busApi, 'getConfigExplain').mockResolvedValue([]);
+    const view = render(<ConversationPage />);
+    const text = (): HTMLElement => view.getByRole('textbox', { name: 'Envelope body' });
+    fireEvent.change(view.getByLabelText('Marker'), { target: { value: 'ANSWER' } });
+    fireEvent.input(text(), { target: { value: 'East answer' } });
+    fireEvent.change(view.getByLabelText('Attach to question'), { target: { value: question.id } });
+    expect(text()).toHaveProperty('value', 'East answer');
+    expect(replyTargetIdSignal.value).toBe(question.id);
+    act(() => { snapshotSignal.value = { ...current, status: { ...current.status, connectionId: 'west' } }; });
+    expect(text()).toHaveProperty('value', '');
+    act(() => { snapshotSignal.value = current; });
+    expect(text()).toHaveProperty('value', 'East answer');
+    fireEvent.click(view.getByRole('button', { name: 'Cancel reply' }));
+    expect(text()).toHaveProperty('value', '');
+  });
+
   it('keeps a retry with its draft and a private reply with its original parent across switches', async () => {
     const snap = await snapshot();
     loadStatusSignal.value = 'ready';

@@ -31,6 +31,14 @@ afterEach(() => {
 });
 
 describe('message details', () => {
+  it('labels only messages that arrived after the deadline as late', () => {
+    const expired = { ...question, timedOut: true };
+    const late = { ...reply, id: 'late', from: 'second', ts: '2026-12-12T16:18:00Z' };
+    const view = render(<EnvelopeDetail envelope={expired} displayName="Lead" envelopes={[expired, reply, late]} />);
+    expect(view.getByText('Answer from @peer-cli')).toBeTruthy();
+    expect(view.getByText('Late answer from @second')).toBeTruthy();
+  });
+
   it('shows attribution and valid answers first, keeping all actions tied to the right IDs', () => {
     const select = vi.fn();
     const send = vi.fn();
@@ -54,11 +62,11 @@ describe('message details', () => {
     expect(view.getByText('operator @alex').closest('details')).toBeNull();
     expect(view.getByText('signed')).toBeTruthy();
     expect(view.container.querySelector('time')?.dateTime).toBe(question.ts);
-    expect(view.getByText('1 answer')).toBeTruthy();
+    expect(view.getByText('Answer from @peer-cli')).toBeTruthy();
     expect(view.getByText('More replies due')).toBeTruthy();
     expect(view.getByText('#team')).toBeTruthy();
     expect(view.queryByText('room:team')).toBeNull();
-    fireEvent.click(view.getByRole('button', { name: 'Latest answer' }));
+    fireEvent.click(view.getByRole('button', { name: 'Go to answer from @peer-cli to Release plan' }));
     fireEvent.click(view.getByRole('button', { name: 'Answer' }));
     fireEvent.click(view.getByRole('button', { name: 'Ack' }));
     fireEvent.click(view.getByRole('button', { name: 'Show thread' }));

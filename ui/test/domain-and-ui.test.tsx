@@ -13,6 +13,8 @@ import {
   groupThreads,
   filterEnvelopesByScope,
   indexAnswers,
+  openRequestCount,
+  remainingResponders,
   waitsForAnswer,
   longestSentenceWords,
   middleTruncate,
@@ -556,12 +558,83 @@ describe('Live room timeline', () => {
     const traffic = [question, answer, mkEnv({ id: 'other' }), later];
     expect(groupThreads(traffic, { chronological: true }).map((g) => g.root.id)).toEqual(['q', 'a', 'other', 'late']);
     const answers = indexAnswers(traffic);
-    expect(answers.get('q')).toEqual({ count: 2, latestId: 'late' });
+    expect(answers.get('q')).toEqual({
+      count: 2, latestId: 'late', answerIds: [answer.id, later.id],
+    });
     expect(waitsForAnswer(question, new Set(), answers)).toBe(false);
     expect(waitsForAnswer(question, new Set(['q']), answers)).toBe(true);
     expect(filterEnvelopesByScope(traffic, { kind: 'requests' }, [], [])).toEqual([]);
     expect(filterEnvelopesByScope(traffic, { kind: 'requests' }, ['q'], [])).toEqual([question]);
     expect(waitsForAnswer({ ...question, timedOut: true }, new Set(['q']), answers)).toBe(false);
+  });
+
+  it('matches replayed answers to their exact question before applying sender or request filters', () => {
+    const another = { ...question, id: 'other' };
+    const traffic = [answer, question, another, { ...answer, id: 'unlinked', replyTo: null }, later, answer];
+    const answers = indexAnswers(traffic);
+    expect(answers.get(question.id)?.answerIds).toEqual([answer.id, later.id]);
+    expect(answers.get(question.id)?.latestId).toBe(later.id);
+    expect(answers.has(another.id)).toBe(false);
+    expect(filterEnvelopesByScope(traffic, { kind: 'requests' }, [], [])).toEqual([another]);
+  });
+
+  it('shows a submitted question immediately and links optional answers without requesting one', () => {
+    const sent = { ...question, submitted: true, handled: true };
+    expect(waitsForAnswer(sent, new Set(), indexAnswers([sent]))).toBe(true);
+    expect(waitsForAnswer(sent, new Set(), indexAnswers([sent, answer]))).toBe(false);
+    const optional = { ...question, needs: 'none' as const };
+    expect(waitsForAnswer(optional, new Set(), indexAnswers([optional]))).toBe(false);
+    expect(indexAnswers([optional, answer]).get(optional.id)?.answerIds).toEqual([answer.id]);
+  });
+
+  it('removes satisfied mailboxes immediately, even while the sender ledger still shows them', () => {
+    const responders = [answer.from, later.from];
+    const named = { ...question, responders, awaiting: responders };
+    const pending = new Set([named.id]);
+    const partial = indexAnswers([named, answer]);
+    expect(remainingResponders(named, partial)).toEqual([later.from]);
+    expect(remainingResponders(named, partial.get(named.id))).toEqual([later.from]);
+    expect(waitsForAnswer(named, pending, partial)).toBe(true);
+    for (const self of [answer.from, 'bystander']) {
+      expect(filterEnvelopesByScope([named, answer], { kind: 'requests' }, [named.id], [], self)).toEqual([]);
+    }
+    for (const self of [named.from, later.from]) {
+      expect(filterEnvelopesByScope([named, answer], { kind: 'requests' }, [named.id], [], self)).toEqual([named]);
+    }
+    const envelopes = [named, answer, later];
+    const complete = indexAnswers(envelopes);
+    expect(remainingResponders(named, complete)).toEqual([]);
+    expect(waitsForAnswer(named, pending, complete)).toBe(false);
+    expect(filterEnvelopesByScope(envelopes, { kind: 'requests' }, [named.id], [], named.from)).toEqual([]);
+    expect(openRequestCount({ envelopes, openRequestIds: [named.id, 'older'], timeoutIds: [] })).toBe(1);
+  });
+
+  it('respects earlier ledger progress when a response is missing from the current history', () => {
+    const named = { ...question, responders: [answer.from, later.from], awaiting: [later.from] };
+    expect(remainingResponders(named, null)).toEqual([later.from]);
+    expect(filterEnvelopesByScope([named], { kind: 'requests' }, [], [], answer.from)).toEqual([]);
+    const complete = indexAnswers([named, later]);
+    expect(remainingResponders(named, complete)).toEqual([]);
+    expect(waitsForAnswer(named, new Set([named.id]), complete)).toBe(false);
+    const late = { ...named, timedOut: true };
+    expect(indexAnswers([late, later]).get(late.id)?.latestId).toBe(later.id);
+    expect(filterEnvelopesByScope([named], { kind: 'requests' }, [named.id], [named.id])).toEqual([]);
+  });
+
+  it('distinguishes a single direct answer, multiple room recipients and a pending receipt', () => {
+    const direct = { ...question, id: 'dm', to: answer.from };
+    const reply = { ...answer, id: 'private', replyTo: direct.id, to: question.from };
+    const ack = { ...question, id: 'receipt', needs: 'ack' as const };
+    const envelopes = [direct, reply, ack, question, answer];
+    const openRequestIds = [direct.id, question.id, ack.id];
+    const pending = new Set(openRequestIds);
+    const answers = indexAnswers(envelopes);
+    expect(waitsForAnswer(direct, pending, answers)).toBe(false);
+    expect(waitsForAnswer(ack, pending, answers)).toBe(false);
+    expect(waitsForAnswer(question, pending, answers)).toBe(true);
+    expect(filterEnvelopesByScope(envelopes, { kind: 'requests' }, openRequestIds, [])).toEqual([ack, question]);
+    expect(openRequestCount({ envelopes, openRequestIds, timeoutIds: [] })).toBe(2);
+    expect(openRequestCount({ envelopes, openRequestIds, timeoutIds: [ack.id] })).toBe(1);
   });
 
   it('ignores cross-room answers, self-replies, unrelated senders and ordinary posts', () => {

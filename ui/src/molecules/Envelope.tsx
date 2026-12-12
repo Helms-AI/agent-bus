@@ -1,4 +1,5 @@
-import { mailboxLabel } from '../domain/mentions';
+import { Icon } from '../atoms/Icon';
+import { QuestionStatus } from './QuestionStatus';
 import type { JSX } from 'preact';
 import { isTransportRef } from '../../server/attention';
 import { MentionText } from './MentionText';
@@ -25,6 +26,11 @@ export interface EnvelopeProps {
   readonly expectedHere?: boolean;
   readonly identities?: readonly IdentityRecord[];
   readonly answers?: AnswerSummary | null;
+  readonly messages?: ReadonlyMap<string, EnvelopeRecord>;
+  readonly question?: EnvelopeRecord | null;
+  readonly previewAnswer?: boolean;
+  readonly onAnswer?: (id: string) => void;
+  readonly onThread?: (() => void) | undefined;
   readonly showHeld?: boolean;
   /** The thread root's subject; a reply with the same subject does not repeat it. */
   readonly rootSubject?: string | null;
@@ -58,6 +64,11 @@ export function Envelope({
   expectedHere = true,
   identities = [],
   answers = null,
+  messages,
+  question = null,
+  previewAnswer = true,
+  onAnswer,
+  onThread,
   showHeld = false,
   rootSubject = null,
   parentLabel = null,
@@ -74,7 +85,6 @@ export function Envelope({
   const expiresLabel = envelope.expiresAt ? formatAbsoluteTime(envelope.expiresAt) : '';
 
   const subject = envelope.subject.trim();
-  const awaiting = envelope.awaiting ?? answers?.awaiting ?? envelope.responders;
   const answering = expectedHere && waiting;
   const showSubject =
     Boolean(subject) && !(rootSubject && subject.toLowerCase() === rootSubject.trim().toLowerCase());
@@ -91,6 +101,7 @@ export function Envelope({
       tabIndex={-1}
       data-timeline-key={envelope.id}
       data-pri={pri}
+      data-answer-for={question?.id}
       data-needs={waiting ? '' : undefined}
       style={{ '--i': String(Math.min(index, 12)) }}
       onClick={(e) => {
@@ -112,24 +123,14 @@ export function Envelope({
           {envelope.actorKind === 'agent' && envelope.operator ? (
             <span className="ck-sess">for @{envelope.operator.handle}</span>
           ) : null}
-          <Marker marker={envelope.marker} priority={pri} />
-          {answers ? (
-            <button
-              type="button"
-              className="ck-meta ab-link ab-answers"
-              title="Go to the latest answer"
-              onClick={() => onJumpParent?.(answers.latestId)}
-            >
-              {plural(answers.count, 'answer', 'answers')}
+          {question ? (
+            <button type="button" className="ab-question-link"
+              onClick={() => onJumpParent?.(question.id)}>
+              <Icon name="check" /> <strong>Answer to</strong>
+              <span>{question.subject || '@' + question.from}</span>
             </button>
-          ) : null}
-          {waiting ? (
-            <span className="ck-needs" title={awaiting?.join(', ')}>
-              <StatusLight state="live" />
-              {awaiting?.length ? 'Waiting for ' + awaiting.map((name) => mailboxLabel(name, identities)).join(', ')
-                : answers ? 'More replies due' : 'Needs answer'}
-            </span>
-          ) : envelope.needs === 'ack' && !envelope.handled ? (
+          ) : <Marker marker={envelope.marker} priority={pri} />}
+          {envelope.needs === 'ack' && !envelope.handled ? (
             <span className="ck-needs">
               <StatusLight state="warn" />
               Needs ack
@@ -137,7 +138,7 @@ export function Envelope({
           ) : null}
           {envelope.timedOut ? <span className="ck-meta ab-meta-fail">Timed out</span> : null}
           <Time iso={envelope.ts} />
-          {envelope.replyTo && (parentLabel || !reply) ? (
+          {!question && envelope.replyTo && (parentLabel || !reply) ? (
             <button
               type="button"
               className="ck-meta ab-link ab-parent" aria-label={`Jump to parent message from ${parentLabel ?? envelope.replyTo}`}
@@ -147,11 +148,15 @@ export function Envelope({
             </button>
           ) : null}
         </p>
-        {showSubject ? <p className="ck-subject">{subject}</p> : null}
+        {showSubject && !(question && subject.toLowerCase() === 're: ' + question.subject.toLowerCase()) ? <p className="ck-subject">{subject}</p> : null}
         {envelope.body ? (
           <p className="ck-text ab-message">
             <MentionText envelope={envelope} identities={identities} />
           </p>
+        ) : null}
+        {waiting || answers ? (
+          <QuestionStatus question={envelope} waiting={waiting} answers={answers}
+            messages={messages} preview={previewAnswer} onAnswer={onAnswer ?? onJumpParent} onThread={onThread} />
         ) : null}
         {refCount > 0 || showHeld || expiresLabel ? (
           <div className="ck-row-f">

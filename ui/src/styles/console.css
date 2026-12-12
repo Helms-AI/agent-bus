@@ -52,7 +52,6 @@ body { padding-bottom:0; }
   font:var(--weight-regular) var(--font-size-caption)/var(--leading-ui) var(--font-mono); white-space:pre-wrap; overflow-wrap:anywhere; }
 .ab-link { padding:0; border:0; background:none; cursor:pointer; text-align:left; }
 .ab-link:hover { color:var(--text-100); text-decoration:underline; }
-.ck-meta.ab-answers { color:var(--accent-text); text-decoration:underline; text-underline-offset:var(--space-1); }
 .ab-people-meta { margin-left:auto; }
 
 /* ---------- organisms ---------- */
