@@ -63,7 +63,7 @@
     {
       "kind": "command",
       "name": "/bus-room",
-      "summary": "Invite a remote teammate by workspace and name through a connected service. Check private room membership separately from delivery."
+      "summary": "Invite a remote teammate by workspace and name through a connected service. See pending invitations separately from joined members in the room console."
     },
     {
       "kind": "command",

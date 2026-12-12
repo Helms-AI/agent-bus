@@ -168,6 +168,14 @@ describe('domain selectors', () => {
       ],
     };
     expect(formatRoomPresence(room)).toBe('2 members, 1 operator viewing');
+    expect(formatRoomPresence({
+      ...room,
+      members: [
+        ...room.members,
+        { address: 'guest', actorKind: 'agent', status: 'invited', at: null },
+        { address: 'former', actorKind: 'agent', status: 'left', at: null },
+      ],
+    })).toBe('2 members, 1 invited, 1 operator viewing');
     expect(formatRoomPresence({ ...room, membersKnown: false, members: [], viewers: [] })).toBeNull();
     expect(formatRoomPresence({ ...room, membersKnown: true, members: [], viewers: [] })).toBe('0 members');
     expect(middleTruncate('abcdefghijklmnopqrstuvwxyz', 10)).toBe('abcd…wxyz');

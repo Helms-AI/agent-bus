@@ -12,6 +12,7 @@ import type {
   NavTab,
   OperatorAttribution,
   PriorityClass,
+  RoomMember,
   RoomRecord,
   SelectionTarget,
   TraceScope,
@@ -552,6 +553,24 @@ export function middleTruncate(value: string, max = 18): string {
   return `${value.slice(0, keep)}…${value.slice(value.length - keep)}`;
 }
 
+export interface RoomRoster {
+  readonly joined: readonly RoomMember[];
+  readonly invited: readonly RoomMember[];
+}
+
+/** Only confirmed memberships and outstanding invitations belong on the roster. */
+export function roomRoster(room: RoomRecord): RoomRoster {
+  const joined: RoomMember[] = [];
+  const invited: RoomMember[] = [];
+  if (room.membersKnown) {
+    for (const entry of room.members) {
+      if (entry.status === 'member') joined.push(entry);
+      if (entry.status === 'invited') invited.push(entry);
+    }
+  }
+  return { joined, invited };
+}
+
 export function formatRoomPresence(room: RoomRecord): string | null {
   const opViewers = room.viewers.filter((v) => v.actorKind === 'operator').length;
   const allViewers = room.viewers.length;
@@ -566,9 +585,11 @@ export function formatRoomPresence(room: RoomRecord): string | null {
     return viewerPart || null;
   }
 
-  const members = room.members.length;
-  const memberPart = `${members} ${members === 1 ? 'member' : 'members'}`;
-  return viewerPart ? `${memberPart}, ${viewerPart}` : memberPart;
+  const { joined, invited } = roomRoster(room);
+  const parts = [`${joined.length} ${joined.length === 1 ? 'member' : 'members'}`];
+  if (invited.length) parts.push(`${invited.length} invited`);
+  if (viewerPart) parts.push(viewerPart);
+  return parts.join(', ');
 }
 
 export function activePausedAdapters(adapters: readonly AdapterState[]): readonly AdapterState[] {

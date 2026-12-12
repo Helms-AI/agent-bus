@@ -103,6 +103,24 @@ describe('message details', () => {
 });
 
 describe('room details', () => {
+  it('moves pending invitations into members only after joining and drops departures', () => {
+    const guest = { address: 'guest-cli', actorKind: 'agent', status: 'invited', at: null } as const;
+    const pending: RoomRecord = {
+      ...room,
+      members: [...room.members, guest, { ...guest, address: 'former-cli', status: 'left' }],
+    };
+    const view = render(<RoomDetail room={pending} identities={[]} mode="readonly" />);
+    expect(view.getByText('Members · 1').closest('section')?.textContent).not.toContain('guest-cli');
+    expect(view.getByText('Invited · 1').closest('section')?.textContent).toContain('guest-cli');
+    expect(view.queryByText('former-cli')).toBeNull();
+    view.rerender(<RoomDetail room={{ ...pending, membersKnown: false }} identities={[]} mode="readonly" />);
+    expect(view.queryByText('guest-cli')).toBeNull();
+    const joined: RoomRecord = { ...room, members: [...room.members, { ...guest, status: 'member' }] };
+    view.rerender(<RoomDetail room={joined} identities={[]} mode="readonly" />);
+    expect(view.getByText('Members · 2').closest('section')?.textContent).toContain('guest-cli');
+    expect(view.queryByText(/Invited ·/)).toBeNull();
+  });
+
   it('shows purpose, people and the latest message in this room without management controls for observers', () => {
     const select = vi.fn();
     const view = render(

@@ -6,8 +6,8 @@ status: stable
 tags: [web-ui, architecture, security, deployment, sse, mcp]
 generated:
   by: agent-bus/ui
-  at: "2026-12-12T17:56:00Z"
-stale_after: "2027-06-13T17:56:00Z"
+  at: "2026-12-12T19:16:00Z"
+stale_after: "2027-06-13T19:16:00Z"
 ---
 
 # Portable Web UI (`ui/`)
@@ -30,6 +30,7 @@ The application separates browser presentation, bridge orchestration, and transp
     - **Senders** appears for rooms with multiple authors. The totals count loaded messages in that room. Select an author to filter by address (`?from=<address>`). Select the same author again or clear the filter above the messages. Answer counts still include replies from other authors.
     - **Conversations** (`#/inbox`, `#/requests`, `#/timeouts`, `#/room/<name>`, `#/direct/<address>`) open in chronological order. Rooms and direct lines offer **Threads** (`?order=threads`) for grouped replies. Select the answer count to jump to the latest response or the reply link to return to its parent. The observer's **Unanswered** filter counts questions with no matching answer in the loaded history. The sender's request ledger can still report outstanding recipients after a partial reply.
     - **Following live messages** starts at the bottom. Scrolling up pauses following and preserves the visible row while more messages arrive. Scroll back down or choose **Back to live** to resume. **Latest** shows the number of new messages. In Threads it can take you to a late reply in an earlier thread after returning you to live traffic. If the visible message expires from the loaded history, the feed shows the oldest retained message. Details retain transport references, while the timeline counts only user references.
+    - **Room membership** counts joined mailboxes only. The room header and Details show pending invitations separately. A guest moves from **Invited** to **Members** on joining and disappears from the roster on leaving.
     - **Invite** opens Enrollment with the current room selected. Give a reachable TLS address, confirm the namespace and download `project.json`. The browser generates it locally. The login, local profile, agent ID and verified peers are used only in the copyable setup commands. The [shared broker guide](../backbone/shared-nats-broker.md#invite-a-person-and-their-agents) explains account provisioning, device verification and room membership.
     - **Composer**: starts with the marker, counts the longest sentence against the bus limit (`plain_language` `max_sentence_words` from `config explain`, else the bus default of 25), sends with Ctrl/Cmd+Enter, and keeps the text with the error beside it when a send fails. Reply mode switches off To, Subject, Needs and TTL and says why, because `reply` carries only the id, marker and body.
     - **Bus views**: **Agents and operators** (active sessions first, inactive sessions by lease expiry, direct messaging actions for operators), **Records**, **Protocol** (head, versions, rules, fleet adoption, reload), **Extensions** (state, checkpoint, relevant filters, supervisor details, health, dead letters and operator-only logs), **Enrollment** (fingerprints, auto-approve status, non-prefilled approve template), and **Health** (status, doctor, adapters with pause and resume, service and updates, config provenance and NATS topology, display theme).

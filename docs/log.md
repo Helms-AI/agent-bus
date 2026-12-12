@@ -2,6 +2,8 @@
 
 ## 2026-12-12
 
+- Separated pending invitations from joined members in the [room header and Details](architecture/web-ui.md). Departed mailboxes no longer inflate the member count.
+
 - Documented [private invitations through connected chat](backbone/shared-nats-broker.md#invite-through-chat), guest mailbox verification, and [delivery integrations](architecture/extending.md#private-invitation-delivery). Updated the [MCP catalog](reference/cli-and-mcp.md#complete-live-mcp-tool-catalog-100-tools) with local setup, provider registration, extension packaging and human review steps. Bound operator sessions to the launch identity and corrected console membership queries. Clarified how to distinguish a successful mailbox check from a joined room.
 
 - Preserved [personal notification retries](architecture/session-messaging.md#receive-notifications-and-resume) when the listener loses its connection while recording delivery.

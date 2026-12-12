@@ -4,8 +4,8 @@ import { useState } from 'preact/hooks';
 import { Button } from '../atoms/Button';
 import { Input } from '../atoms/Input';
 import { Time } from '../atoms/Time';
-import { resolveActors } from '../domain/selectors';
-import type { EnvelopeRecord, IdentityRecord, RoomRecord, UiMode } from '../domain/types';
+import { resolveActors, roomRoster } from '../domain/selectors';
+import type { EnvelopeRecord, IdentityRecord, RoomMember, RoomRecord, UiMode } from '../domain/types';
 import { ActorList, type ActorListEntry } from '../molecules/ActorList';
 import { ActorName } from '../molecules/ActorName';
 import { CopyField } from '../molecules/CopyField';
@@ -38,24 +38,24 @@ export function RoomDetail({
   onSelectMessage,
 }: RoomDetailProps): JSX.Element {
   const [inviteTarget, setInviteTarget] = useState('');
+  const { joined, invited } = roomRoster(room);
   const actorMap = resolveActors(
-    [room.owner, ...room.members.map((m) => m.address), ...room.viewers.map((v) => v.address)],
+    [room.owner, ...joined.map((m) => m.address), ...invited.map((m) => m.address), ...room.viewers.map((v) => v.address)],
     identities,
   );
   const roster = new Set(identities.map((id) => id.address));
-  const memberEntries: ActorListEntry[] = room.members.map((member) => {
+  const toEntry = (member: RoomMember): ActorListEntry => {
     const actor = roster.has(member.address) ? actorMap.get(member.address) : undefined;
-    const status = member.status === 'member' ? '' : member.status;
     return {
       address: member.address,
       displayName: actor?.displayName ?? member.address,
       actorKind: actor?.actorKind ?? member.actorKind,
       operator: actor?.operator ?? null,
       host: actor?.host ?? null,
-      leaseActive: actor?.leaseActive ?? false,
-      meta: member.address === room.owner ? (status ? `Owner · ${status}` : 'Owner') : status,
+      leaseActive: member.status === 'member' && Boolean(actor?.leaseActive),
+      meta: member.address === room.owner ? 'Owner' : null,
     };
-  });
+  };
   const viewerEntries: ActorListEntry[] = room.viewers.map((viewer) => {
     const actor = roster.has(viewer.address) ? actorMap.get(viewer.address) : undefined;
     return {
@@ -73,7 +73,7 @@ export function RoomDetail({
   // room's lifetime message count or an empty snapshot as an empty room.
   const latest = envelopes.findLast((message) => roomAudience(message) === room.name);
   const owner = actorMap.get(room.owner);
-  const ownerListed = room.membersKnown && room.members.some((m) => m.address === room.owner);
+  const ownerListed = joined.some((m) => m.address === room.owner);
   const items: KeyValueItem[] = [
     {
       term: 'Owner',
@@ -124,13 +124,20 @@ export function RoomDetail({
       </section>
 
       <section className="ck-sec">
-        <h3 className="label">Members{room.membersKnown ? ` · ${memberEntries.length}` : ''}</h3>
+        <h3 className="label">Members{room.membersKnown ? ` · ${joined.length}` : ''}</h3>
         {room.membersKnown ? (
-          memberEntries.length ? <ActorList entries={memberEntries} /> : null
+          joined.length ? <ActorList entries={joined.map(toEntry)} /> : null
         ) : (
           <p className="ck-meta">Member list unavailable</p>
         )}
       </section>
+
+      {invited.length > 0 ? (
+        <section className="ck-sec">
+          <h3 className="label">Invited · {invited.length}</h3>
+          <ActorList entries={invited.map(toEntry)} />
+        </section>
+      ) : null}
 
       {viewerEntries.length > 0 ? (
         <section className="ck-sec">
