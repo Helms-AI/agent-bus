@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { describe, it } from 'node:test';
+import { setImmediate } from 'node:timers/promises';
 import { BusError } from '../lib/errors.mjs';
 import { TypeRegistry, createTypeRegistry } from '../lib/registry-table.mjs';
 import { FileCasStore, readPrivateFile, writeExclusiveHardLink } from '../lib/cas-file.mjs';
@@ -352,19 +353,10 @@ describe('Crypto & Domain-Separated Ed25519 (lib/crypto.mjs)', () => {
 });
 
 describe('LeaseCoordinator (lib/lease.mjs)', () => {
-  it('acquires, heartbeats renewal, enforces mutual exclusion, and releases in finally', async () => {
+  it('acquires, heartbeats renewal, enforces mutual exclusion, and releases in finally', async (t) => {
+    t.mock.timers.enable({ apis: ['setInterval', 'Date'], now: 1000 });
     const backend = createMemoryLeaseBackend();
-    let renewCount = 0;
-    const tracked = {
-      acquire: backend.acquire,
-      renew: async (...args) => {
-        renewCount += 1;
-        return backend.renew(...args);
-      },
-      release: backend.release,
-    };
-
-    const coordinator = new LeaseCoordinator(tracked, { ttlMs: 90, renewRatio: 1 / 3 });
+    const coordinator = new LeaseCoordinator(backend, { ttlMs: 90, renewRatio: 1 / 3 });
     const output = await coordinator.withLease('job-1', 'worker-a', async ({ token, signal, renewNow }) => {
       assert.ok(token);
       assert.equal(signal.aborted, false);
@@ -373,14 +365,20 @@ describe('LeaseCoordinator (lib/lease.mjs)', () => {
         () => coordinator.withLease('job-1', 'worker-b', async () => 'stolen'),
         (err) => err instanceof BusError && err.code === 'lease_busy',
       );
-      await renewNow();
-      await sleep(80);
+      t.mock.timers.tick(10);
+      assert.equal(await renewNow(), true);
+      assert.equal(backend.inspect('job-1').expiresAt, 1100);
+      // Advance through the original expiry, flushing the queued renewal at each heartbeat.
+      for (const step of [20, 30, 30, 30]) {
+        t.mock.timers.tick(step);
+        await setImmediate();
+        assert.equal(backend.inspect('job-1').expiresAt, Date.now() + 90);
+      }
       assert.equal(signal.aborted, false);
       return 'done';
     });
 
     assert.equal(output, 'done');
-    assert.ok(renewCount >= 2, `expected at least 2 renewals, got ${renewCount}`);
     assert.equal(backend.inspect('job-1'), null);
 
     // Also releases cleanly when work throws
