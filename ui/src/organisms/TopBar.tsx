@@ -1,3 +1,4 @@
+import type { JSX } from 'preact';
 import { Icon } from '../atoms/Icon';
 import { StatusLight } from '../atoms/StatusLight';
 import type { ConnectionState, LightState, OperatorAttribution, ThemePreference, UiMode } from '../domain/types';
@@ -49,9 +50,9 @@ export function TopBar({
   onToggleDetails,
   onOpenPalette,
   onToggleTheme,
-}: TopBarProps) {
+}: TopBarProps): JSX.Element {
   const conn = connectionWords(connection);
-  const modeText = mode === 'operator' ? (actingOperator ? `Operator @${actingOperator.handle}` : 'Operator') : 'Read only';
+  const handle = mode === 'operator' && actingOperator ? `@${actingOperator.handle}` : null;
   const nextTheme = resolvedTheme === 'dark' ? 'light' : 'dark';
   const themeWord = theme === 'system' ? `System (${resolvedTheme})` : resolvedTheme === 'dark' ? 'Dark' : 'Light';
 
@@ -115,7 +116,10 @@ export function TopBar({
           </span>
         </p>
         <p className="ck-mode">
-          <span className={mode === 'operator' ? 'tag accent' : 'tag'}>{modeText}</span>
+          <span className={mode === 'operator' ? 'tag accent' : 'tag'} title={handle ?? undefined}>
+            {mode === 'operator' ? 'Operator' : 'Read only'}
+            {handle && <span className="ab-mode-handle">{handle}</span>}
+          </span>
         </p>
         <div className="tools">
           <button

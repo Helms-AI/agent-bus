@@ -10,11 +10,28 @@
 html, body { overflow-x:clip; }
 body { padding-bottom:0; }
 :focus-visible { outline:var(--focus-width) solid var(--focus-ring); outline-offset:var(--focus-offset); }
-.ck-feed:focus-visible, .ck-main:focus-visible { outline-offset:calc(-1 * var(--focus-width)); }
+.ck-feed:focus-visible, .ck-main:focus-visible, .ck-row:focus-visible { outline-offset:calc(-1 * var(--focus-width)); }
+
+/* Leave dense identifiers in mono and give labels and prose more room. */
+.ck-console .ck-nav-i, .ck-console .ck-seg button { font-size:var(--font-size-body); }
+.ck-console .ck-search, .ck-head-t p, .ck-people-l .ck-who, .ck-kv dt { font-size:var(--font-size-ui); }
+.ck-console .label, .ck-console .ck-disc > summary, .ck-console .ck-marker {
+  font-size:var(--font-size-caption);
+  letter-spacing:var(--tracking-status);
+}
+.ck-console .ck-meta, .ck-console .ck-time, .ck-console .ck-sess { color:var(--text-200); }
+.ck-console .ck-marker, .ck-console .ck-sess, .actor-name {
+  overflow-wrap:anywhere;
+  white-space:normal;
+  line-height:var(--leading-small);
+  height:auto;
+}
+.ck-console .ck-marker { min-height:var(--size-tag); }
+.actor-name { display:inline-flex; flex-wrap:wrap; align-items:center; gap:var(--space-2); }
 
 /* ---------- atoms ---------- */
 .tag.ab-tag-fail { background:var(--rose-soft); color:var(--rose); border-color:transparent; }
-.ab-meta-fail { color:var(--rose); }
+.ck-meta.ab-meta-fail { color:var(--rose); }
 .ck-icon-btn svg { pointer-events:none; }
 
 /* ---------- molecules ---------- */
@@ -44,12 +61,44 @@ body { padding-bottom:0; }
 .ab-invite-grid { display:grid; grid-template-columns:repeat(auto-fit, minmax(min(100%, 12rem), 1fr)); gap:var(--space-3); }
 .ab-invite-grid .input { width:100%; }
 .ab-invite .ab-copy-v { white-space:normal; overflow-wrap:anywhere; }
-/* the rail: a long text stays short until asked, and a jumped-to envelope flashes once */
-.ck-text.is-clamped { display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:4; line-clamp:4; overflow:hidden; }
+/* Conversation text is plain text. Preserve indentation and wrap even a single long path. */
+.ab-conversation .ck-row:not(.ck-more) {
+  --cy:calc(var(--space-4) + var(--size-avatar) / 2);
+  padding-block:var(--space-4);
+  scroll-margin-block:var(--space-3);
+}
+.ab-conversation .ck-row.ck-reply {
+  --cy:calc(var(--space-3) + var(--size-avatar-sm) / 2);
+  padding-block:var(--space-3);
+}
+.ck-row-h .ck-who { font-size:var(--font-size-input); }
+.ck-row-h .ab-link { font:var(--weight-medium) var(--font-size-ui)/var(--leading-ui) var(--font-sans); }
+.ck-row-h .ab-parent b { color:inherit; }
+.ck-row-h .ab-parent { color:var(--accent-text); overflow-wrap:anywhere; }
+.ck-row-h .ab-link:hover { color:var(--text-100); }
+.ab-conversation .ck-subject, .ab-message-title {
+  font-size:var(--font-size-lede);
+  font-weight:var(--weight-semibold);
+  line-height:var(--leading-heading);
+}
+.ab-message-title { flex-direction:column; align-items:flex-start; }
+.ck-text.ab-message {
+  font-size:var(--font-size-input);
+  color:color-mix(in srgb, var(--text-100) 78%, var(--text-200));
+  tab-size:4;
+  unicode-bidi:plaintext;
+}
+.ck-row .ab-message { margin-top:var(--space-1); }
+.ck-row-f .ck-meta { font:var(--font-size-small)/var(--leading-small) var(--font-sans); }
+.ck-row-tools button {
+  font:var(--weight-medium) var(--font-size-ui)/var(--leading-ui) var(--font-sans);
+  letter-spacing:normal;
+  text-transform:none;
+}
+.ck-box textarea { font-size:var(--font-size-input); }
 .ck-row.is-flash { animation:flash var(--dur-pulse) var(--ease-out); }
 .ab-feed-wrap { position:relative; flex:1; min-height:0; display:flex; flex-direction:column; }
-.ab-latest { position:absolute; left:50%; bottom:var(--space-3); translate:-50% 0; z-index:var(--z-tip); animation:drop var(--dur-base) var(--ease-out); }
-.ab-latest .btn { box-shadow:var(--shadow-pop); }
+.ab-latest { flex:none; align-self:center; padding-block:var(--space-1); animation:drop var(--dur-base) var(--ease-out); }
 /* the composer: a failed send says why, and the bus's notices show under it */
 .ab-send-err { margin:0; }
 .ab-notice { display:grid; gap:var(--space-1); padding:var(--space-2) var(--space-3); background:var(--accent-soft); box-shadow:inset var(--accent-bar) 0 0 var(--accent); color:var(--text-100); font-size:var(--font-size-small); line-height:var(--leading-small); }
@@ -93,12 +142,9 @@ body { padding-bottom:0; }
 .ab-feed-toolbar .ck-seg button[aria-pressed="true"] { background:transparent; }
 .ab-feed-toolbar .ck-seg button:hover { color:var(--text-100); background:transparent; }
 .ab-feed-toolbar .ck-mini { margin-block:var(--space-1); max-width:100%; }
-.ab-filter span, .ck-conn > span, .ck-mode > span { overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
+.ab-filter span, .ck-conn > span, .ab-mode-handle { overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
 .ab-waiting { margin-left:auto; }
 .ab-feed-wrap .ck-feed-in { margin-top:0; padding-top:var(--space-2); }
-.ck-row-h .ck-time { color:var(--text-200); }
-.ck-row-h .ab-parent { color:var(--text-200); overflow-wrap:anywhere; }
-.ck-row .ck-text { color:color-mix(in srgb, var(--text-200) 70%, var(--text-100)); }
 .ck-avatar[data-tone="0"] { --tone:var(--accent-text); }
 .ck-avatar[data-tone="1"] { --tone:var(--signal); }
 .ck-avatar[data-tone="2"] { --tone:var(--warning); }
@@ -119,12 +165,27 @@ body { padding-bottom:0; }
   .ck-top, .ck-top .ck-top-end { gap:var(--space-2); }
 }
 @media (max-width:640px) {
-  .ab-conversation .ck-head { flex-wrap:nowrap; }
-  .ab-conversation .ck-head-e { gap:var(--space-1); flex-wrap:nowrap; }
+  .ab-mode-handle { display:none; }
+  .ck-top .ck-mode { max-width:none; }
+  .ab-conversation .ck-head { gap:0 var(--space-2); }
+  .ab-conversation .ck-head-t { flex-basis:10rem; }
+  .ab-conversation .ck-head-e { gap:var(--space-1); flex-wrap:nowrap; max-width:100%; }
+  .ab-conversation .ck-people { height:auto; padding-inline:0; text-align:left; overflow-wrap:anywhere; }
   .ab-conversation .ck-people > span:last-child { display:inline; }
   .ab-conversation .ck-people .ck-stack { display:none; }
   .ab-feed-toolbar { padding-inline:var(--space-3); }
   .ck-top .tools button { width:var(--size-control-sm); }
+  .ab-conversation .ck-feed-in { --pad:var(--space-3); --size-avatar:var(--size-control-sm); }
+  .ab-conversation .ck-composer { gap:var(--space-1); padding-inline:var(--space-3); }
+  .ab-conversation .ck-plain {
+    font:var(--font-size-small)/var(--leading-small) var(--font-sans);
+    letter-spacing:normal;
+  }
+}
+@media (max-width:480px) {
+  .ck-composer .ck-box { display:grid; grid-template-columns:1fr auto; gap:var(--space-1); }
+  .ck-box textarea { grid-area:1 / 1 / 2 / -1; width:100%; }
+  .ck-box .ck-pickm { justify-self:start; max-width:100%; }
 }
 @media (max-width:380px) {
   .ck-top { padding-inline:var(--space-2); gap:var(--space-1); }
@@ -145,12 +206,16 @@ body { padding-bottom:0; }
 }
 @media (max-width:380px) {
   .ck-top .ck-brandmark { display:none; }
-  .ab-conversation .ck-people > span:last-child { display:none; }
 }
 
 /* The popup belongs to the composer so the feed keeps its scroll position. */
 .ab-mention, .ck-nav-i.ab-mention-jump { color:var(--accent-text); background:var(--accent-soft); }
-.ab-mention { font-weight:var(--weight-medium); }
+.ab-mention {
+  font-weight:var(--weight-semibold);
+  color:color-mix(in srgb, var(--accent-text) 75%, var(--text-100));
+  background:color-mix(in srgb, var(--accent-text) 12%, var(--row-bg, var(--bg-000)));
+  box-decoration-break:clone;
+}
 .ck-nav-i.ab-mention-jump { width:100%; border:0; text-align:left; cursor:pointer; }
 .ab-mention-jump b { min-width:var(--space-4); text-align:center; }
 .ab-mentions { position:absolute; bottom:calc(100% + var(--space-1)); left:0; right:0; z-index:var(--z-tip);
@@ -163,7 +228,6 @@ body { padding-bottom:0; }
 .ab-mentions li .ck-meta { color:var(--text-200); margin-left:auto; }
 .ab-mentions li:hover { background:var(--bg-200); }
 .ab-mentions li[aria-selected="true"] { color:var(--accent-text); background:var(--accent-soft); box-shadow:inset var(--accent-bar) 0 0 var(--accent); }
-.actor-name > .ck-meta { margin-inline-start:var(--space-2); }
 .ab-audience { min-width:0; color:var(--text-200); font-size:var(--font-size-small); overflow-wrap:anywhere; }
 .ab-audience p, .ab-audience fieldset { display:flex; flex-wrap:wrap; align-items:center; gap:var(--space-1) var(--space-4); margin:0; }
 .ab-audience fieldset { padding:var(--space-1) 0 0; border:0; min-width:0; }

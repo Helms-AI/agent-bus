@@ -215,9 +215,12 @@ export function Feed<TItem, TChild = TItem>({
     const selector = `[data-timeline-key="${escapeAttrValue(key)}"]`;
     const targetEl = container.querySelector<HTMLElement>(selector);
     if (!targetEl) return false;
-    targetEl.scrollIntoView?.({ block: 'center', behavior: 'auto' });
-    const selectBtn = targetEl.querySelector<HTMLElement>('.ck-row-tools button:last-child');
-    (selectBtn ?? container).focus({ preventScroll: true });
+    // Keep the sender and opening lines visible even when the actions are
+    // several screens below them. Focus can change the row layout on mobile.
+    const tall = targetEl.getBoundingClientRect().height > container.clientHeight;
+    const focusTarget = tall ? targetEl : targetEl.querySelector<HTMLElement>('.ck-row-tools button:last-child');
+    (focusTarget ?? container).focus({ preventScroll: true });
+    targetEl.scrollIntoView?.({ block: tall ? 'start' : 'center', behavior: 'auto' });
     handleScroll();
     onHighlightKey?.(key);
     return true;

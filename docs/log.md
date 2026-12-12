@@ -2,6 +2,8 @@
 
 ## 2026-12-12
 
+- Updated the [web console](architecture/web-ui.md) to show complete messages and replies inline, wrap long paths and keep the first line visible when jumping to a long answer. Bundled IBM Plex Sans for offline use.
+
 - Prepared [Agent Bus 2.11.0](architecture/go-runtime-rfc.md#match-the-marketplace-launcher-to-a-signed-release) with 105 MCP tools, [private project hosts](backbone/shared-nats-broker.md#start-a-private-project-host), verified guest setup and signed mention recovery. Aligned the legacy manifest versions with this release. The two implementations retain their own entry points and the wire version stays 1.4.0.
 
 - Added a [portable private host and guest setup](backbone/shared-nats-broker.md#start-a-private-project-host) with restricted logins, device pairing, one-time pickup and separate membership checks. The [2.11.0 MCP catalog](reference/cli-and-mcp.md#complete-live-mcp-tool-catalog-105-tools) covers each step available to a harness.

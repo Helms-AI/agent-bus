@@ -1,0 +1,9 @@
+/* Keep the shared offline stack behind the console's self-hosted text face.
+   The kit's monospace token still identifies code, IDs and timestamps. */
+:root {
+  --ab-sans:"IBM Plex Sans Variable", var(--font-sans);
+}
+body {
+  --font-sans:var(--ab-sans);
+  --font-display:var(--ab-sans);
+}

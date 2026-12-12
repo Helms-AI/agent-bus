@@ -16,7 +16,7 @@ interface ViewOptions {
 
 function row(id: string): JSX.Element {
   return (
-    <li key={id} data-timeline-key={id}>
+    <li key={id} data-timeline-key={id} tabIndex={-1}>
       {id}
       <div className="ck-row-tools">
         <button type="button">Details for {id}</button>
@@ -50,6 +50,7 @@ const roots: readonly Thread[] = Array.from({ length: 9 }, (_, index) => ({ id: 
 
 interface Viewport {
   height: number;
+  rowHeight: number;
   extra: number;
   rowMeasurements: number;
 }
@@ -57,13 +58,13 @@ interface Viewport {
 // jsdom has no layout. Model a three-row viewport where keyed rows can move
 // as earlier replies arrive, and clamp scrollTop the same way the browser does.
 function setViewport(log: HTMLElement, initialTop: number): Viewport {
-  const viewport: Viewport = { height: 300, extra: 0, rowMeasurements: 0 };
+  const viewport: Viewport = { height: 300, rowHeight: 100, extra: 0, rowMeasurements: 0 };
   const list = log.querySelector('ol');
   if (!list) throw new Error('Missing message list');
   let top = initialTop;
   Object.defineProperties(log, {
     clientHeight: { get: () => viewport.height },
-    scrollHeight: { get: () => list.childElementCount * 100 + viewport.extra },
+    scrollHeight: { get: () => list.childElementCount * viewport.rowHeight + viewport.extra },
     scrollTop: {
       get: () => top,
       set: (value: number) => { top = Math.max(0, Math.min(value, log.scrollHeight - log.clientHeight)); },
@@ -74,7 +75,7 @@ function setViewport(log: HTMLElement, initialTop: number): Viewport {
     vi.spyOn(entry, 'getBoundingClientRect').mockImplementation(() => {
       viewport.rowMeasurements++;
       const index = Array.prototype.indexOf.call(list.children, entry);
-      return new DOMRect(0, index * 100 - top, 300, 100);
+      return new DOMRect(0, index * viewport.rowHeight - top, 300, viewport.rowHeight);
     });
   }
   fireEvent.scroll(log);
@@ -129,12 +130,32 @@ describe('live room messages', () => {
     const latest = view.getByRole('button', { name: 'Latest (1 new)' });
     latest.focus();
     fireEvent.click(latest);
-    expect(scroll).toHaveBeenCalledOnce();
+    expect(scroll).toHaveBeenCalledExactlyOnceWith({ block: 'center', behavior: 'auto' });
     expect(highlight).toHaveBeenCalledWith('late');
     expect(document.activeElement).toBe(view.getByRole('button', { name: 'Details for late' }));
     fireEvent.click(view.getByRole('button', { name: 'Back to live' }));
     expect(log.scrollTop).toBe(700);
     expect(document.activeElement).toBe(log);
+  });
+
+  it('jumps to the beginning of a reply taller than the feed and holds it through arrivals', () => {
+    const threads = [{ id: 'root', replies: ['long'] }, ...roots];
+    const view = render(feed(threads));
+    const log = view.getByRole('log');
+    const viewport = setViewport(log, 0);
+    viewport.rowHeight = 600;
+    log.scrollTop = log.scrollHeight;
+    fireEvent.scroll(log);
+    const target = view.getByText('long');
+    const scroll = vi.fn(() => { log.scrollTop = viewport.rowHeight; });
+    Object.defineProperty(target, 'scrollIntoView', { value: scroll });
+
+    view.rerender(feed(threads, { jump: 'long' }));
+    expect(scroll).toHaveBeenCalledExactlyOnceWith({ block: 'start', behavior: 'auto' });
+    expect(document.activeElement).toBe(target);
+    view.rerender(feed([...threads, { id: 'next' }], { jump: 'long' }));
+    expect(target.getBoundingClientRect().top).toBe(0);
+    expect(view.getByRole('button', { name: 'Latest (1 new)' })).toBeTruthy();
   });
 
   it('keeps an earlier reply reachable as live batches continue to arrive', () => {
@@ -242,11 +263,18 @@ describe('live room messages', () => {
     view.rerender(feed([...roots, { id: 'streaming' }]));
     expect(log.scrollTop).toBe(787.5);
 
+    // A late font swap can rewrap rows above the reader without changing IDs.
+    const anchor = view.getByText('root-7');
+    const before = anchor.getBoundingClientRect().top;
+    viewport.rowHeight = 130;
+    act(() => observer.resize());
+    expect(anchor.getBoundingClientRect().top).toBe(before);
+
     log.scrollTop = log.scrollHeight - log.clientHeight - 0.5;
     fireEvent.scroll(log);
     viewport.extra = 200;
     act(() => observer.resize());
-    expect(log.scrollTop).toBe(950);
+    expect(log.scrollTop).toBe(1250);
     expect(view.queryByRole('button', { name: /Latest|Back to live/ })).toBeNull();
     view.unmount();
     expect(observer.targets.size).toBe(0);

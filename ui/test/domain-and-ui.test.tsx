@@ -450,6 +450,27 @@ describe('molecules', () => {
     expect(writeText).toHaveBeenCalledWith('agent-bus enroll approve x');
   });
 
+  it.each([
+    { reply: false, text: 'src/' + 'component'.repeat(40) + '.ts' },
+    { reply: true, text: 'Steps\n  one\n  two\n\n  three\nComplete' },
+  ])('shows the full message inline, including a final mention (reply=$reply)', ({ reply, text }) => {
+    const body = text + ' @relay';
+    const envelope: EnvelopeRecord = {
+      ...mkEnv({ id: 'sample', body, replyTo: reply ? 'root' : null }),
+      mentions: ['relay'],
+    };
+    const view = render(
+      <Envelope envelope={envelope} reply={reply} displayName="atlas" selected onSelect={vi.fn()} />,
+    );
+    const message = view.container.querySelector('.ck-text');
+    expect(message?.textContent).toBe(body);
+    expect(message?.classList.contains('is-clamped')).toBe(false);
+    expect(message?.querySelector('mark')?.textContent).toBe('@relay');
+    expect(view.queryByRole('button', { name: /^Show (all|less)$/ })).toBeNull();
+    expect(view.container.querySelector('.ck-row-f')).toBeNull();
+    expect(view.getByRole('button', { name: 'Details' })).toBeTruthy();
+  });
+
   it('shows envelope signals in words with reply and ack tools', () => {
     const onReply = vi.fn();
     const onAck = vi.fn();

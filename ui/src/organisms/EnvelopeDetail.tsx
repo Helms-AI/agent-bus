@@ -146,11 +146,11 @@ export function EnvelopeDetail({
           />
           <Time iso={envelope.ts} />
         </div>
-        <h3 className="ck-sec-t">
+        <h3 className="ck-sec-t ab-message-title">
           <Marker marker={envelope.marker} priority={priorityOf(envelope)} />
           <span>{envelope.subject || 'No subject'}</span>
         </h3>
-        {envelope.body ? <p className="ck-text"><MentionText envelope={envelope} identities={identities} /></p> : null}
+        {envelope.body ? <p className="ck-text ab-message"><MentionText envelope={envelope} identities={identities} /></p> : null}
         <KeyValueList items={context} />
         {(canReply && onReply) || (canAck && onAck) || showThread ? (
           <div className="ab-inline-v">

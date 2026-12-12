@@ -4,7 +4,9 @@
    fonts, tokens, the ui base, then the layers, then the console kit, then the few parts that
    belong to Agent Bus alone (console.css, ab-). Change shared parts in ryanhelms/ui, not here. */
 @import "@ryanhelms/ui/css/fonts.css";
+@import "@fontsource-variable/ibm-plex-sans/index.css";
 @import "@ryanhelms/tokens/helms/index.css";
+@import "./typography.css";
 
 @import "@ryanhelms/ui/css/base/reset.css";
 @import "@ryanhelms/ui/css/base/keyframes.css";

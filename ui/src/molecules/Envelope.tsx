@@ -2,7 +2,6 @@ import { mailboxLabel } from '../domain/mentions';
 import type { JSX } from 'preact';
 import { isTransportRef } from '../../server/attention';
 import { MentionText } from './MentionText';
-import { useState } from 'preact/hooks';
 import { Avatar } from '../atoms/Avatar';
 import { Marker } from '../atoms/Marker';
 import { StatusLight } from '../atoms/StatusLight';
@@ -70,10 +69,8 @@ export function Envelope({
   onAck,
   onJumpParent,
 }: EnvelopeProps): JSX.Element {
-  const [expanded, setExpanded] = useState(false);
   const pri = priorityOf(envelope);
   const refCount = envelope.refs.filter((ref) => !isTransportRef(ref)).length;
-  const longBody = envelope.body.length > 320 || envelope.body.split('\n').length > 4;
   const expiresLabel = envelope.expiresAt ? formatAbsoluteTime(envelope.expiresAt) : '';
 
   const subject = envelope.subject.trim();
@@ -91,6 +88,7 @@ export function Envelope({
   return (
     <li
       className={classes}
+      tabIndex={-1}
       data-timeline-key={envelope.id}
       data-pri={pri}
       data-needs={waiting ? '' : undefined}
@@ -151,17 +149,12 @@ export function Envelope({
         </p>
         {showSubject ? <p className="ck-subject">{subject}</p> : null}
         {envelope.body ? (
-          <p className={longBody && !expanded ? 'ck-text is-clamped' : 'ck-text'}>
+          <p className="ck-text ab-message">
             <MentionText envelope={envelope} identities={identities} />
           </p>
         ) : null}
-        {longBody || refCount > 0 || showHeld || expiresLabel ? (
+        {refCount > 0 || showHeld || expiresLabel ? (
           <div className="ck-row-f">
-            {longBody ? (
-              <button type="button" className="ck-mini" aria-expanded={expanded} onClick={() => setExpanded((v) => !v)}>
-                {expanded ? 'Show less' : 'Show all'}
-              </button>
-            ) : null}
             {refCount > 0 ? <span className="ck-meta">{plural(refCount, 'ref', 'refs')}</span> : null}
             {showHeld ? <span className="ck-meta">Held for quiet hours</span> : null}
             {expiresLabel ? <span className="ck-meta">Expires {expiresLabel}</span> : null}
