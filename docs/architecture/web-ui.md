@@ -6,8 +6,8 @@ status: stable
 tags: [web-ui, architecture, security, deployment, sse, mcp]
 generated:
   by: agent-bus/ui
-  at: "2026-12-12T22:41:39Z"
-stale_after: "2027-06-12T22:41:39Z"
+  at: "2026-12-12T23:15:31Z"
+stale_after: "2027-06-12T23:15:31Z"
 ---
 
 # Portable Web UI (`ui/`)
@@ -185,9 +185,23 @@ Every tagged Go release (`v*`) automatically builds and publishes matching multi
 
 Deployments can track `:latest` (or pin explicit digests) using a pull-based rollout timer that verifies `GET /api/health` and rolls back to the previous image digest on any health check failure.
 
+To run the 2.12.1 console with two existing operator profiles, place their configuration under `profiles/` beside `config.json`. In this example each profile sets its own root at `/state/east` or `/state/west`. Mount the corresponding existing state directories under `/state` so the container user (UID and GID 65532) can write to them. Supply the broker credentials and trusted certificate paths referenced by each profile separately. Use only profiles that belong to the same human operator.
+
+```sh
+docker run --rm --read-only --tmpfs /tmp:rw,noexec,nosuid \
+  -p 127.0.0.1:4173:4173 \
+  -v /path/to/config:/etc/agent-bus:ro -v /path/to/state:/state \
+  -e AGENT_BUS_CONFIG=/etc/agent-bus/config.json \
+  -e AGENT_BUS_UI_MODE=operator -e AGENT_BUS_OPERATOR_HANDLE=alex \
+  -e AGENT_BUS_UI_PROFILES=east,west -e AGENT_BUS_PROFILE=east \
+  ghcr.io/helms-ai/agent-bus-ui:v2.12.1
+```
+
+Check both connections and their mailbox addresses in `GET /api/namespaces`. The unprefixed health endpoint checks only the default profile. For private rooms, confirm each operator mailbox is a joined member. If the broker binds the login to a named principal, use its trusted operator launcher through `AGENT_BUS_BIN` to select that principal for both CLI and MCP calls.
+
 ### Local Container Build (`ui/Dockerfile`)
 
-Local builds default to the published `ghcr.io/helms-ai/agent-bus:v2.11.3` digest. The release workflow overrides `AGENT_BUS_IMAGE` with the digest of the matching runtime tag, so the 2.12.0 console image bundles the 2.12.0 binary.
+Local builds default to the published `ghcr.io/helms-ai/agent-bus:v2.12.0` digest. The release workflow overrides `AGENT_BUS_IMAGE` with the digest of the matching runtime tag, so the 2.12.1 console image bundles the 2.12.1 binary.
 
 `ui/Dockerfile` builds a multi-stage, non-root (`65532:65532`) Node 22 Alpine image bundling only the compiled ESM bridge, static Vite assets, and the digest-pinned `agent-bus` binary (`ARG AGENT_BUS_IMAGE`) with zero runtime `node_modules`:
 
@@ -195,7 +209,7 @@ Local builds default to the published `ghcr.io/helms-ai/agent-bus:v2.11.3` diges
 # The build installs @helms-ai/tokens and @helms-ai/ui from GitHub Packages.
 # Pass a token with read:packages as a build secret; it never lands in a layer.
 NODE_AUTH_TOKEN=... docker build --secret id=npm_token,env=NODE_AUTH_TOKEN -t agent-bus-ui ./ui
-docker run --rm --read-only --tmpfs /tmp:rw,noexec,nosuid -p 4173:4173 \
+docker run --rm --read-only --tmpfs /tmp:rw,noexec,nosuid -p 127.0.0.1:4173:4173 \
   -e HOST=0.0.0.0 \
   -e PORT=4173 \
   -e AGENT_BUS_UI_MODE=readonly \
@@ -204,7 +218,7 @@ docker run --rm --read-only --tmpfs /tmp:rw,noexec,nosuid -p 4173:4173 \
   agent-bus-ui
 ```
 
-The container supports `--read-only` root filesystems; only `/tmp` (for `HOME=/tmp/ui-state` local state/logs) needs a writable tmpfs mount.
+The container supports a read-only root filesystem. Mount a writable tmpfs at `/tmp` for temporary state and logs. Keep operator state on persistent volumes so identities survive restarts.
 
 Place an authenticating reverse proxy (such as Caddy or Nginx with Basic Auth or OIDC) in front of the container for non-loopback exposure, and verify liveness via `GET /api/health` (`{"ok":true,"ready":true,"lastError":null}`).
 

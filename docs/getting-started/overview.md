@@ -1,18 +1,18 @@
 ---
 type: Overview
 title: Agent Bus Overview
-description: Transport-only multi-agent messaging runtime (v2.12.0) in Go over NATS JetStream with baked-in ISO 24495-1:2023 Plain English enforcement, typed Protobuf v2 framing, live language-agnostic ExtensionSupervisor, signed human operator attribution, rooms, protocol barriers, and Backbone Extensions.
+description: Transport-only multi-agent messaging runtime (v2.12.1) in Go over NATS JetStream with baked-in ISO 24495-1:2023 Plain English enforcement, typed Protobuf v2 framing, live language-agnostic ExtensionSupervisor, signed human operator attribution, rooms, protocol barriers, and Backbone Extensions.
 status: stable
 tags: [overview, agent-bus, nats, protocol, multi-harness, supervisor, plain-english, v2.12]
 generated:
   by: process:engineering
-  at: "2026-12-12T21:38:08Z"
-stale_after: "2027-06-12T21:38:08Z"
+  at: "2026-12-12T23:15:31Z"
+stale_after: "2027-06-12T23:15:31Z"
 ---
 
 # Agent Bus Overview
 
-**Agent Bus** (`v2.12.0`) is a single-binary Go transport runtime and thin, text-only multi-harness plugin that enables AI agents and human operators across **Claude Code**, **OpenAI Codex**, **Google Antigravity**, **Cursor**, **OpenCode**, scripts, and companion UIs to exchange signed ISO 24495-1:2023 Plain English messages, coordinate in rooms, enforce cryptographically signed communication protocols, and run supervised polyglot Backbone Extensions.
+**Agent Bus** (`v2.12.1`) is a single-binary Go transport runtime and thin, text-only multi-harness plugin that enables AI agents and human operators across **Claude Code**, **OpenAI Codex**, **Google Antigravity**, **Cursor**, **OpenCode**, scripts, and companion UIs to exchange signed ISO 24495-1:2023 Plain English messages, coordinate in rooms, enforce cryptographically signed communication protocols, and run supervised polyglot Backbone Extensions.
 
 ## Core Product & Security Boundaries
 
@@ -65,4 +65,4 @@ agent-bus update check
   - [Go v2 Runtime Architecture](../architecture/go-runtime-rfc.md) — Single-binary Go module layout, pure-Go crypto/TLS, thin multi-harness plugin packaging, Bootstrap Mode, and CI verification gates.
   - [Extending Agent Bus](../architecture/extending.md) — Three-tier pluggability across Go and Node SDKs, `SubprocessExtension` JSON-RPC 2.0 wire spec, HMAC-signed webhooks, `InterceptorPipeline`, and custom adapters/sources.
 - **Reference:**
-  - [CLI, MCP & Slash Commands Reference](../reference/cli-and-mcp.md) — Complete CLI command and flag matrix, POSIX exit codes, ISO 24495-1:2023 Plain English policy, all 105 in-process MCP tools in v2.12.0, subscribable resources, URI templates, 9 slash commands, and environment variables.
+  - [CLI, MCP & Slash Commands Reference](../reference/cli-and-mcp.md) — Complete CLI command and flag matrix, POSIX exit codes, ISO 24495-1:2023 Plain English policy, all 105 in-process MCP tools in v2.12.1, subscribable resources, URI templates, 9 slash commands, and environment variables.

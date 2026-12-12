@@ -2,7 +2,7 @@
 
 ## 2026-12-12
 
-- Moved the [namespace selector](architecture/web-ui.md#switch-namespaces) above **Rooms**. Operators can see unread mentions and requests waiting for their reply in other profiles.
+- Agent Bus 2.12.1 moves the [namespace selector](architecture/web-ui.md#switch-namespaces) above **Rooms**. Operators can see unread mentions and requests waiting for their reply in other profiles.
 - Agent Bus 2.12.0 brings [namespace switching and All mentions](architecture/web-ui.md#switch-namespaces) to the console. Open a [personal mention](architecture/session-messaging.md#operator-mentions-across-namespaces) to reply to the original question from the operator profile that received it. Answer links and waiting status update as replies arrive.
 - Scoped [Dependabot registry access](architecture/go-runtime-rfc.md) to npm directories configured for GitHub Packages.
 - Documented [signed broker recovery](protocol/session-and-protocol.md) and [voice audit selection](architecture/go-runtime-rfc.md) in 2.11.3. Incomplete profiles keep the message body local. The Node runtime now shares one provenance validator and routes barrier requests through the NATS client.
