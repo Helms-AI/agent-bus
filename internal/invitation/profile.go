@@ -11,6 +11,7 @@ import (
 	"github.com/ryanhelms/agent-bus/internal/config"
 	"github.com/ryanhelms/agent-bus/internal/envelope"
 	buserr "github.com/ryanhelms/agent-bus/internal/errors"
+	"github.com/ryanhelms/agent-bus/internal/identity"
 	"github.com/ryanhelms/agent-bus/internal/natsutil"
 )
 
@@ -71,17 +72,18 @@ func trustedInvitePeers(agent string, peers []string) (inviteRegistry, error) {
 
 // Profile contains only the trusted client configuration created by Join.
 type Profile struct {
-	Isolated     bool                  `json:"isolated"`
-	ProjectScope string                `json:"project_scope"`
-	Agent        string                `json:"agent"`
-	Root         string                `json:"root"`
-	Routes       []string              `json:"routes"`
-	Adapters     map[string]Connection `json:"adapters"`
-	Identity     inviteIdentity        `json:"identity"`
-	Registry     inviteRegistry        `json:"registry"`
-	Directory    Connection            `json:"directory"`
-	Mailbox      Connection            `json:"mailbox"`
-	Protocol     inviteProtocol        `json:"protocol"`
+	Isolated     bool                   `json:"isolated"`
+	ProjectScope string                 `json:"project_scope"`
+	Agent        string                 `json:"agent"`
+	Root         string                 `json:"root"`
+	Routes       []string               `json:"routes"`
+	Adapters     map[string]Connection  `json:"adapters"`
+	Identity     inviteIdentity         `json:"identity"`
+	Operator     *identity.OperatorInfo `json:"operator,omitempty"`
+	Registry     inviteRegistry         `json:"registry"`
+	Directory    Connection             `json:"directory"`
+	Mailbox      Connection             `json:"mailbox"`
+	Protocol     inviteProtocol         `json:"protocol"`
 }
 
 var inviteEnvName = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]{0,127}$`)
@@ -105,38 +107,11 @@ type JoinOptions struct {
 // Join installs a new, isolated client profile offline. It does not read the
 // password, provision a login, verify connectivity or join a private room.
 func Join(env map[string]string, opts JoinOptions) (Result, error) {
-	invite := opts.Invite
-	if err := invite.validate(); err != nil {
-		return Result{}, err
-	}
-	if opts.TrustServer != invite.Server {
-		return Result{}, buserr.New("usage", "broker mismatch, verify the TLS server independently with your administrator")
-	}
-	if !config.ProfileRe.MatchString(opts.Profile) {
-		return Result{}, buserr.New("usage", "provide a new local profile name")
-	}
-	login, pwEnv := opts.Login, opts.PasswordEnv
-	if !personalLogin(login) || !inviteEnvName.MatchString(pwEnv) {
-		return Result{}, buserr.New("usage", "provide a personal login and a variable name for the password")
-	}
-	agent := opts.Agent
-	if agent == "" {
-		agent = login
-	}
-	if !envelope.AgentRe.MatchString(agent) || canonical.UnsafeKeys[agent] {
-		return Result{}, buserr.New("usage", "invalid agent ID")
-	}
-	registry, err := trustedInvitePeers(agent, opts.Peers)
+	doc, err := BuildProfile(env, opts)
 	if err != nil {
 		return Result{}, err
 	}
-	if opts.CAFile != "" {
-		if _, err := readCA(opts.CAFile); err != nil {
-			return Result{}, err
-		}
-	}
-	profile := opts.Profile
-	target, err := config.TargetUserConfigPath(env, profile)
+	target, err := config.TargetUserConfigPath(env, opts.Profile)
 	if err != nil {
 		return Result{}, err
 	}
@@ -144,23 +119,57 @@ func Join(env map[string]string, opts JoinOptions) (Result, error) {
 	if err := os.MkdirAll(base, 0o700); err != nil {
 		return Result{}, err
 	}
+	if err := writeInviteFile(base, filepath.Join("profiles", filepath.Base(target)), doc); err != nil {
+		return Result{}, err
+	}
+	return Result{Document: opts.Invite, Path: target, Profile: opts.Profile, Agent: doc.Agent}, nil
+}
+
+// BuildProfile validates a local profile without writing files or connecting.
+func BuildProfile(env map[string]string, opts JoinOptions) (Profile, error) {
+	invite := opts.Invite
+	if err := invite.validate(); err != nil {
+		return Profile{}, err
+	}
+	if opts.TrustServer != invite.Server {
+		return Profile{}, buserr.New("usage", "broker mismatch, verify the TLS server independently with your administrator")
+	}
+	if !config.ProfileRe.MatchString(opts.Profile) {
+		return Profile{}, buserr.New("usage", "provide a new local profile name")
+	}
+	login, pwEnv := opts.Login, opts.PasswordEnv
+	if !personalLogin(login) || !inviteEnvName.MatchString(pwEnv) {
+		return Profile{}, buserr.New("usage", "provide a personal login and a variable name for the password")
+	}
+	agent := opts.Agent
+	if agent == "" {
+		agent = login
+	}
+	if !envelope.AgentRe.MatchString(agent) || canonical.UnsafeKeys[agent] {
+		return Profile{}, buserr.New("usage", "invalid agent ID")
+	}
+	registry, err := trustedInvitePeers(agent, opts.Peers)
+	if err != nil {
+		return Profile{}, err
+	}
+	if opts.CAFile != "" {
+		if _, err := readCA(opts.CAFile); err != nil {
+			return Profile{}, err
+		}
+	}
 	conn := Connection{
 		Type: "nats", Servers: []string{invite.Server}, Namespace: invite.Namespace,
 		User: login, PasswordEnv: pwEnv, InboxPrefix: natsutil.InboxPrefixFor(login),
 		Provision: false, TLS: natsutil.TLSClientConfig{CAFile: opts.CAFile},
 	}
-	doc := Profile{
+	return Profile{
 		Isolated: true, ProjectScope: "global", Agent: agent,
-		Root:   filepath.Join(config.DefaultRoot(env, env["HOME"]), "profiles", profile),
+		Root:   filepath.Join(config.DefaultRoot(env, env["HOME"]), "profiles", opts.Profile),
 		Routes: []string{"nats"}, Adapters: map[string]Connection{"nats": conn},
 		Identity:  inviteIdentity{CollisionPolicy: "name"},
 		Registry:  registry,
 		Directory: conn, Mailbox: conn, Protocol: inviteProtocol{Registry: conn},
-	}
-	if err := writeInviteFile(base, filepath.Join("profiles", filepath.Base(target)), doc); err != nil {
-		return Result{}, err
-	}
-	return Result{Document: invite, Path: target, Profile: profile, Agent: agent}, nil
+	}, nil
 }
 
 // Limit local certificate bundles to regular files of at most one MiB. Do not

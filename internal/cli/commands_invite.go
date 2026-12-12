@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"context"
 	"fmt"
 	"path/filepath"
 	"slices"
@@ -10,18 +11,32 @@ import (
 	"github.com/ryanhelms/agent-bus/internal/invitation"
 )
 
-func cmdInvite(rt *Runtime, args []string, flags ParsedFlags) error {
-	if len(args) != 1 || (args[0] != "create" && args[0] != "join") {
-		return buserr.New("usage", "use invite create or invite join (see --help)")
+func cmdInvite(ctx context.Context, rt *Runtime, args []string, flags ParsedFlags) error {
+	if len(args) == 1 && args[0] == "pickup" {
+		return cmdPickup(ctx, rt, flags)
+	}
+	if len(args) == 1 && args[0] == "status" {
+		return cmdGuestStatus(ctx, rt, flags)
+	}
+	if len(args) != 1 || (args[0] != "create" && args[0] != "join" && args[0] != "accept") {
+		return buserr.New("usage", "use invite create, join, accept, pickup or status (see --help)")
 	}
 	allowed := []string{"server", "namespace", "room", "out", "json"}
-	if args[0] == "join" {
-		allowed = []string{"in", "profile", "trust-server", "login", "password-env", "agent", "peers", "ca-file", "config", "json"}
+	if args[0] == "join" || args[0] == "accept" {
+		allowed = []string{"in", "trust-server", "login", "password-env", "agent", "peers", "ca-file", "config", "json"}
+		if args[0] == "accept" {
+			allowed = append(allowed, "person-profile", "agent-profile", "name", "namespace", "room", "connect")
+		} else {
+			allowed = append(allowed, "profile")
+		}
 	}
 	for key := range flags.Explicit {
-		if !slices.Contains(allowed, key) || (key != "json" && (len(flags.Strs(key)) != 1 || flags.Str(key) == "")) {
+		if !slices.Contains(allowed, key) || (key != "json" && key != "connect" && (len(flags.Strs(key)) != 1 || flags.Str(key) == "")) {
 			return buserr.New("usage", "unexpected, empty or repeated invite option (see --help)")
 		}
+	}
+	if args[0] == "accept" {
+		return acceptGuest(ctx, rt, flags)
 	}
 	if args[0] == "join" {
 		return joinInvite(rt, flags)

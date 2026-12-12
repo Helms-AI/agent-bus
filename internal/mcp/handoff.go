@@ -27,6 +27,19 @@ type handoffResult struct {
 // Keep CLI-only instructions static. Never interpolate a message, a fingerprint,
 // an account identity or a command supplied by a caller into an operator action.
 var operatorGuides = map[string]handoffGuide{
+	"host": {
+		Usage:        "agent-bus host --config FILE [--login USER --agents IDS] [--apply | --serve | --status]",
+		Prerequisite: "Review the deployment and guest IDs on the host. Preview before applying. Only the host operator may start a broker, issue credentials or act as a local profile.",
+		MCP:          "Use invite_status to check private room membership after provisioning.",
+	},
+	"host gateway": {
+		Usage:        "agent-bus host gateway --config FILE",
+		Prerequisite: "Run on the trusted server with a private Tailscale address and matching DNS certificate. This opens a device-restricted relay and pickup service.",
+	},
+	"host pair": {
+		Usage:        "agent-bus host pair --config FILE --login USER --account ACCOUNT --device NAME --address IP [--apply]",
+		Prerequisite: "Independently verify the guest, Tailscale login and device before enabling exactly one pickup. Never put credentials in a chat.",
+	},
 	"enroll approve": {
 		Usage:        "agent-bus enroll approve <fingerprint words> [--in <request file>] [--out <grant file>]",
 		Prerequisite: "A configured approver must verify the requester and fingerprint independently, then type the words in a trusted terminal. Keep grant files private.",

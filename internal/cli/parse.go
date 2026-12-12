@@ -113,6 +113,7 @@ func (f ParsedFlags) PositiveFloat(name string) (float64, error) {
 }
 
 var boolFlagSet = map[string]bool{
+	"connect":        true,
 	"help":           true,
 	"version":        true,
 	"json":           true,

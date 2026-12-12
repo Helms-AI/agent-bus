@@ -1,13 +1,13 @@
 ---
 type: Reference
 title: CLI, MCP & Slash Commands Reference
-description: Development reference for all Agent Bus CLI commands, global flags, POSIX exit codes, Harness SPI v0.2 integration, ISO 24495-1:2023 Plain English enforcement, 100 in-process MCP tools, subscribable resources, URI templates, 9 slash commands, and environment variables.
+description: Development reference for all Agent Bus CLI commands, global flags, POSIX exit codes, Harness SPI v0.2 integration, ISO 24495-1:2023 Plain English enforcement, 105 in-process MCP tools, subscribable resources, URI templates, 9 slash commands, and environment variables.
 status: stable
 tags: [reference, cli, mcp, tools, resources, commands, env, plain-english, spi, v2.10]
 generated:
   by: process:engineering
-  at: "2026-12-12T19:10:00Z"
-stale_after: "2027-06-12T19:10:00Z"
+  at: "2026-12-12T19:50:00Z"
+stale_after: "2027-06-12T19:50:00Z"
 ---
 
 # CLI, MCP & Slash Commands Reference
@@ -82,6 +82,12 @@ Common session & operator overrides accepted across bus commands:
 | `enroll` | `key`, `request [--to A] [--adapters a,b] [--out FILE\|-] [--post] [--replace] [--approver-key HEX]`, `pending`, `approve <words> [--in FILE\|-] [--out FILE\|-] [--adapters a,b] [--role R] [--may-send ...]`, `approve --auto --in FILE\|- --authenticated-as <src>:<id> [--where W]`, `accept [--in FILE\|-] [--timeout SEC] [--approver-key HEX]`, `revoke <agent>`, `auto-status`, `auto --pause\|--resume`, `auto-release <agent>`, `auto-rule-template <agent> --identity <src>:<id> --adapters a,b`, `exec -- <cmd...>` |
 | `extension` | `list [name]`, `status [name]`, `supervisor`, `health [name]`, [`pack --source DIR --out NEW_DIR`](../architecture/extending.md#build-a-single-file-extension-in-its-own-repository) (also available as `extension_pack`), `install <owner/repo>[@vX.Y.Z] [--enable\|--disabled] [--mode M] [--rooms a,b] [--markers A,B] [--env-vars K1,K2]`, `installed`, `config <name> [--mode M] [--rooms a,b\|--clear-rooms] [--markers A,B\|--clear-markers] [--env-vars K1,K2\|--clear-env-vars]`, `upgrade <name\|repo[@tag]>`, `uninstall <name> [--purge-data]`, `enable <name>`, `disable <name>`, `restart <name>`, `unquarantine <name>`, `logs <name> [--lines N]`, `run [name] [--once] [--timeout SEC]`, `pause <name\|ALL>`, `resume <name\|ALL>`, `dlq list [name]`, `dlq replay <name> [id]`, `dlq purge <name>` |
 | `nats` | `serve [adapter] [--namespace NS] [--no-extensions]`, `provision [--namespace NS]`, `provision-mailbox <agent>`, `grants --role <agent\|authority\|extension\|mailbox\|directory\|reactions\|supervisor> [--namespace NS] [--agent A] [--inbox-prefix P] [--bucket B] [--bridge] [--write=false]` |
+| `host` | `--config FILE [--login USER --agents ID,ID] [--apply \| --serve \| --status]` or `--config FILE --as LOCAL_ID -- COMMAND ...`. See the [private host playbook](../backbone/shared-nats-broker.md#start-a-private-project-host). |
+| `host pair` | `--config FILE --login USER --account ACCOUNT --device NAME --address IP [--pickup-port PORT] [--apply]` verifies a guest device. |
+| `host gateway` | `--config FILE [--pickup-port PORT]` starts the private Tailscale gateway. |
+| `invite accept` | `--in FILE --trust-server tls://HOST:PORT --login USER --agent ID --name NAME [--namespace NS] [--room ROOM] [--person-profile NAME] [--agent-profile NAME] [--peers ID,ID] [--ca-file PEM] [--password-env NAME] [--connect]`. Offline by default. Confirm the namespace and invited room to connect both identities. |
+| `invite pickup` | `--profile NAME --trust-server tls://HOST:PORT --password-env NAME` redeems one approved device claim into private local storage. |
+| `invite status` | `--room ROOM --ids ID,ID` reports registration and membership separately. |
 | `invite create` | `--server tls://HOST:PORT --out FILE [--namespace NS] [--room ROOM]` writes a new, credential-free JSON file. The default namespace is `bus`. |
 | `invite join` | `--in FILE --profile NEW --trust-server tls://HOST:PORT --login USER --password-env NAME [--agent ID] [--peers ID,ID] [--ca-file PEM]` creates an isolated local profile offline. The agent ID defaults to the login. |
 
@@ -95,7 +101,7 @@ Verify the exact TLS address and peer names independently. In `--peers`, each en
 | `setup` | `[--mode auto\|service\|local\|external] [--external-nats URL] [--host H] [--port P] [--namespace NS] [--ca-file PATH] [--token-env VAR \| --user-env VAR --password-env VAR \| --creds-file PATH] [--wire-codec auto\|protobuf-v2\|json-v1] [--no-tls] [--operator-from-git] [--operator-name N] [--operator-handle H] [--operator-email E] [--share-email] [--non-interactive]` |
 | `init` | Initialize local configuration (`[--agent ID] [--root DIR] [--force]`). With `--profile team`, write `profiles/team.json` and use `profiles/team` under the default state root unless `--root` or `AGENT_BUS_ROOT` overrides it. Keep existing files unless `--force` is set. Linked profile destinations are rejected. |
 | `status` | Live identity (resolved automatically even when `AGENT_BUS_AGENT` is unset in `v2.3.1+`), routes, `plain_language` (`ISO-24495-1:2023`, `mode`, limits), structured `paused` map (`ALL` & per-adapter `reason`/`paused_at`/`paused_by`) + `paused_all`, adapters, extensions, rooms, records, and service summary (`--no-register` or `AGENT_BUS_NO_REGISTER=1` skips directory registration for passive read-only consoles) |
-| `doctor` | `[--offline] [--read]` — read-only health & preflight diagnostics |
+| `doctor` | `[--offline] [--read]` — read-only health checks include an embedded service left installed or running after external setup. |
 | `config` | `explain [--profile NAME] [--scope exact\|ancestors\|global]` — effective config (including trusted `plain_language` policy), provenance, and `project_ignored` |
 | `pause` / `resume` | `<adapter\|ALL> [--reason TEXT]` — session-scoped transport adapter kill switch (supports `ALL` across CLI & MCP in `v2.3.1+`) |
 | `compact` | `[--older-than DAYS \| --days DAYS] [--dry-run]` — prune expired local retention history |
@@ -131,7 +137,7 @@ Use `mentioned_only: true` on MCP `inbox` or `wait`, or `--mentioned-only` on th
 | `agent-bus://threads/{thread}` | Metadata-only unread messages for one conversation thread (non-consuming peek). |
 | `agent-bus://extensions/{name}` | Mode, capabilities, pause state, sequence checkpoint, and DLQ count for one extension. |
 
-### Complete Live MCP Tool Catalog (100 Tools)
+### Complete Live MCP Tool Catalog (105 Tools)
 
 This catalog describes the development build. The Go server validates named tool input schemas. The parity tests compare the CLI command dispatch and console requests against the live registry. CLI aliases share tools. Process control and approval boundaries are listed below.
 
@@ -139,8 +145,8 @@ This catalog describes the development build. The Go server validates named tool
 | --- | --- |
 | **Identity & Operator (8)** | `identity_ensure`, `identity_set_operator`, `identity_set_presence`, `identity_list`, `identity_lookup`, `identity_rename`, `identity_join`, `identity_takeover` |
 | **Messaging, Threads & Reactions (16)** | `send`, `reply` (threaded reply preserving `thread` + `reply_to`, outbox self-reply fallback, optional `refs`), `react` (Slack-style emoji reaction), `unreact`, `reactions` (read-only aggregated summary), `inbox`, `ack`, `wait` (120s max/call with auto lease renewal), `requests`, `threads`, `timeouts`, `retry`, `retry_acks`, `compact` (`apply: false` dry-run default), `adapter_pause` (adapter or `ALL`, session-scoped), `adapter_resume` (adapter or `ALL`, session-scoped) |
-| **Remote invitations (6)** | `invite_create`, `invite_inspect`, `invite_prepare`, `invite_send`, `invite_join`, `invite_check` |
-| **Local setup and provider registry (5)** | `version`, `init`, `spi_status`, `spi_register`, `spi_unregister` |
+| **Remote invitations (10)** | `invite_provision`, `invite_accept`, `invite_pickup`, `invite_status`, `invite_create`, `invite_inspect`, `invite_prepare`, `invite_send`, `invite_join`, `invite_check` |
+| **Local setup and provider registry (6)** | `host_status`, `version`, `init`, `spi_status`, `spi_register`, `spi_unregister` |
 | **Operator guidance (1)** | `operator_handoff` |
 | **Rooms (11)** | `room_list`, `room_create`, `room_show`, `room_update`, `room_invite`, `room_join`, `room_members`, `room_viewers`, `room_leave`, `room_archive`, `room_sync` |
 | **Records (1)** | `records` (`action`: `list` \| `next` \| `claim` \| `show` \| `done` \| `skip` \| `fail`) |
@@ -154,6 +160,8 @@ Before installation the bootstrap server provides `setup_status` and `setup_inst
 
 ### Private invitations and operator controls
 
+- [Set up a private host](../backbone/shared-nats-broker.md#start-a-private-project-host) with `host_status` and `invite_provision`. Device authorization stays with the operator. Guests use `invite_accept` and `invite_pickup`. Check both mailbox IDs with `invite_status`.
+- The updater allows 30 seconds per metadata, signature or checksum request and five minutes for the platform archive, subject to shorter caller deadlines. The 256 MiB archive limit and verification checks still apply.
 - Use [chat invitations](../backbone/shared-nats-broker.md#invite-through-chat) to resolve a workspace and full name. `invite_prepare` requires a room and returns a preview. A connected host reports its own receipt. A native carrier uses `invite_send` once within ten minutes on that connection. The delivery window applies to the preview only. The JSON document grants no access.
 - `init` accepts `agent`, `profile` and optional `force`. An active profile constrains the target. `identity_set_operator` saves or clears that profile's operator. Sharing a Git email requires explicit consent.
 - `spi_status` reports resolution without executing providers. `spi_register` and `spi_unregister` manage only Agent Bus descriptors for the current executable and respect host registration policy. `extension_pack` requires a workspace-relative `source` and new `out` directory. It never runs the packaged program.
@@ -187,6 +195,7 @@ The `plugins/agent-bus/.mcp.json` manifest passes the following environment vari
 | **Config & Profiles** | `AGENT_BUS_CONFIG`, `AGENT_BUS_ROOT`, `AGENT_BUS_PROFILE`, `AGENT_BUS_PROJECT_SCOPE`, `AGENT_BUS_NO_PROJECT_CONFIG`, `AGENT_BUS_PLAIN_LANGUAGE` (`enforce` default \| `warn` \| `off`) |
 | **Session & Harness Identity** | `AGENT_BUS_AGENT`, `AGENT_BUS_HOST`, `AGENT_BUS_SESSION_ID`, `CLAUDE_CODE_SESSION_ID`, `CLAUDE_SESSION_ID`, `CODEX_THREAD_ID`, `ANTIGRAVITY_CONVERSATION_ID` |
 | **Human Operator & Presence (`v2.3.0+`)** | `AGENT_BUS_ACTOR_KIND`, `AGENT_BUS_OPERATOR_HANDLE`, `AGENT_BUS_OPERATOR_NAME`, `AGENT_BUS_OPERATOR_EMAIL`, `AGENT_BUS_PRESENCE`, `AGENT_BUS_VIEWING_ROOM` |
+| **Private host** | A dedicated operator launcher can pin an absolute `AGENT_BUS_HOST_CONFIG`. `AGENT_BUS_HOST_INVITES=1` allows confirmed additions to a running host. `AGENT_BUS_INVITE_PICKUP_PORT` sets the guest HTTPS port, default 4443. |
 | **Invitation verification** | `AGENT_BUS_INVITE_SERVER` pins the independently verified TLS endpoint. `AGENT_BUS_INVITE_PASSWORD` is a dedicated secret supplied to the receiving host. A custom `AGENT_BUS_INVITE_<NAME>_PASSWORD` requires explicit host passthrough. |
 | **Wire Codec & Transport Auth** | `AGENT_BUS_WIRE_CODEC`, `AGENT_BUS_NATS_TOKEN`, `AGENT_BUS_NATS_USER`, `AGENT_BUS_NATS_PASS`, `AGENT_BUS_NATS_PASSWORD`, `AGENT_BUS_CA_FILE`, `SLACK_BOT_TOKEN`, `SLACK_APP_TOKEN` |
 | **Plugin Bootstrap, SPI & Updates** | `AGENT_BUS_PLUGIN_ROOT`, `AGENT_BUS_BIN`, `AGENT_BUS_AUTO_SETUP`, `AGENT_BUS_NO_AUTO_SETUP`, `AGENT_BUS_SETUP_MODE`, `AGENT_BUS_NO_UPDATE`, `AGENT_BUS_VERSION`, `AGENT_BUS_EXTENSION_API_BASE`, `HARNESS_SPI_HOME` |

@@ -20,7 +20,15 @@ import (
 	"github.com/ryanhelms/agent-bus/internal/errors"
 )
 
-const FloorEpoch = 2
+// Revisit cursors advanced by a sessionless reader that treated the lack of
+// a verifier as a permanent rejection. Only this legacy reason is provisional.
+// The router must still admit each recovered envelope before exposing it.
+const FloorEpoch = 3
+
+const (
+	legacyAttentionRejection = "invalid_attention"
+	legacyAttentionHandled   = "rejected:" + legacyAttentionRejection
+)
 
 var (
 	SafeKeyRe  = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$`)
@@ -262,6 +270,9 @@ func (s *FileState) Rejection(_ context.Context, _ string, adapter, cursor strin
 	}
 	var out any
 	_ = json.Unmarshal(raw, &out)
+	if out == legacyAttentionRejection {
+		return nil, nil
+	}
 	return out, nil
 }
 
@@ -272,7 +283,14 @@ func (s *FileState) HandledHow(_ context.Context, agent, id string) (string, err
 	if err := validateSafeSegment("id", id, SafeKeyRe); err != nil {
 		return "", err
 	}
-	p := filepath.Join(s.root, "handled", agent, id)
+	how, err := readHandled(filepath.Join(s.root, "handled", agent, id))
+	if err == nil && how == legacyAttentionHandled {
+		return readHandled(filepath.Join(s.root, "handled-rechecked", agent, id))
+	}
+	return how, err
+}
+
+func readHandled(p string) (string, error) {
 	raw, err := os.ReadFile(p)
 	if err != nil {
 		if os.IsNotExist(err) {
@@ -305,7 +323,16 @@ func (s *FileState) MarkHandled(_ context.Context, agent, id, how string) (bool,
 		how = "ack"
 	}
 	p := filepath.Join(s.root, "handled", agent, id)
-	return s.createExclusiveJSON(p, map[string]any{"at": s.nowISO(), "how": how})
+	entry := map[string]string{"at": s.nowISO(), "how": how}
+	if created, err := s.createExclusiveJSON(p, entry); err != nil || created {
+		return created, err
+	}
+	// A second exclusive marker preserves first-writer-wins across processes
+	// without ever deleting or overwriting a previous disposition.
+	if prior, err := readHandled(p); err != nil || prior != legacyAttentionHandled {
+		return false, err
+	}
+	return s.createExclusiveJSON(filepath.Join(s.root, "handled-rechecked", agent, id), entry)
 }
 
 func (s *FileState) boolMarkerPath(kind, agent, id string) (string, error) {

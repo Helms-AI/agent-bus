@@ -2,9 +2,12 @@
 
 ## 2026-12-12
 
+- Added a [portable private host and guest setup](backbone/shared-nats-broker.md#start-a-private-project-host) with restricted logins, device pairing, one-time pickup and separate membership checks. The [development MCP catalog](reference/cli-and-mcp.md#complete-live-mcp-tool-catalog-105-tools) covers each step available to a harness.
+- Added the minimum CLI version to private invitations, a warning for embedded services left over after switching to external mode and a longer timeout for signed platform downloads. Preserved Slack timestamps during catch-up and made signed mentions recoverable after passive reads.
+
 - Separated pending invitations from joined members in the [room header and Details](architecture/web-ui.md). Departed mailboxes no longer inflate the member count.
 
-- Documented [private invitations through connected chat](backbone/shared-nats-broker.md#invite-through-chat), guest mailbox verification, and [delivery integrations](architecture/extending.md#private-invitation-delivery). Updated the [MCP catalog](reference/cli-and-mcp.md#complete-live-mcp-tool-catalog-100-tools) with local setup, provider registration, extension packaging and human review steps. Bound operator sessions to the launch identity and corrected console membership queries. Clarified how to distinguish a successful mailbox check from a joined room.
+- Documented [private invitations through connected chat](backbone/shared-nats-broker.md#invite-through-chat), guest mailbox verification, and [delivery integrations](architecture/extending.md#private-invitation-delivery). Updated the [MCP catalog](reference/cli-and-mcp.md#complete-live-mcp-tool-catalog-105-tools) with local setup, provider registration, extension packaging and human review steps. Bound operator sessions to the launch identity and corrected console membership queries. Clarified how to distinguish a successful mailbox check from a joined room.
 
 - Preserved [personal notification retries](architecture/session-messaging.md#receive-notifications-and-resume) when the listener loses its connection while recording delivery.
 

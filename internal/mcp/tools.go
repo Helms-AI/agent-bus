@@ -1594,6 +1594,7 @@ func RegisterDefaultTools(reg *ToolRegistry, opts ServerOptions) {
 	registerInvitationDelivery(reg, opts)
 	registerHandoffTools(reg, opts)
 	registerLocalTools(reg, opts)
+	registerHostTools(reg, opts)
 	registerPackTool(reg, opts)
 }
 

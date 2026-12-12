@@ -10,6 +10,8 @@ import (
 // The host supplies additional carriers at construction. The tool schema can
 // never select a URL, executable or token from untrusted invitation data.
 func registerInvitationDelivery(reg *ToolRegistry, opts ServerOptions) {
+	registerGuestStatus(reg, opts)
+	registerPickup(reg, opts)
 	carriers := map[string]invitation.Carrier{"slack": adapters.NewSlackInvitations(opts.Env)}
 	for name, carrier := range opts.InvitationCarriers {
 		if name != "" && name != invitation.Copy && name != invitation.Connector && name != "slack" && carrier != nil {

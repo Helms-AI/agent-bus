@@ -124,7 +124,7 @@ func TestCLIParity(t *testing.T) {
 			if len(server.Tools.List()) == 0 {
 				t.Error("empty tools/list")
 			}
-		case "mcp", "identity export-binding", "enroll approve", "enroll revoke", "enroll auto-release",
+		case "host", "mcp", "identity export-binding", "enroll approve", "enroll revoke", "enroll auto-release",
 			"enroll exec", "nats serve", "service run", "spi exec", "spi serve", "spi watch-events":
 			verify(command, "operator_handoff", "operation", command)
 		case "service install", "service start", "service stop", "service restart", "service uninstall":
@@ -149,7 +149,7 @@ func TestCLIParity(t *testing.T) {
 	if len(groups) != 0 {
 		t.Errorf("unreachable CLI groups %v", slices.Sorted(maps.Keys(groups)))
 	}
-	for _, operation := range []string{"enroll approve --auto", "enroll auto --resume"} {
+	for _, operation := range []string{"enroll approve --auto", "enroll auto --resume", "host gateway", "host pair"} {
 		verify(operation, "operator_handoff", "operation", operation)
 	}
 	for _, uri := range []string{URIInboxUnread, URIInboxMentions} {

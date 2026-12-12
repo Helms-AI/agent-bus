@@ -107,7 +107,11 @@ func (d *Dispatcher) Prepare(ctx context.Context, opts PrepareOptions) (Preview,
 	if err != nil {
 		return Preview{}, err
 	}
-	text := fmt.Sprintf("Join the Agent Bus room #%s in the %s namespace.\n\n%s\n\nVerify the broker address and certificate with the host separately. Ask your local Agent Bus assistant to inspect the invitation and set up your profile. You will need a personal broker login and a room invitation. Keep passwords out of chat.", doc.Room, doc.Namespace, body)
+	text := fmt.Sprintf("Join the Agent Bus room #%s in the %s namespace.\n\n%s\n\n"+
+		"Run agent-bus version first. The invite join command requires Agent Bus 2.10.0 or later. "+
+		"Verify the broker address and certificate with the host separately. "+
+		"Ask your local Agent Bus assistant to inspect the invitation and set up your profile. "+
+		"You will need a personal broker login and a room invitation. Keep passwords out of chat.", doc.Room, doc.Namespace, body)
 	if len(secrets.Scan(text)) != 0 {
 		return Preview{}, buserr.New("secret_detected", "the invitation contains sensitive data")
 	}

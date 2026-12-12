@@ -154,6 +154,14 @@ func OpenNats(ctx context.Context, cfg ClientConfig, env map[string]string) (*na
 		nats.ReconnectWait(250 * time.Millisecond),
 		nats.MaxReconnects(-1),
 	}
+	// An invitation login is scoped to the independently pinned TLS endpoint.
+	// Reconnect there only, never to additional servers supplied by the broker.
+	if pin := env["AGENT_BUS_INVITE_SERVER"]; pin != "" && strings.HasPrefix(cfg.PasswordEnv, "AGENT_BUS_INVITE_") {
+		if !ValidTLSServer(pin) || len(servers) != 1 || servers[0] != pin || (cfg.TLS != nil && cfg.TLS.Insecure) {
+			return nil, errors.New("bad_config", "invitation login requires the verified TLS server")
+		}
+		opts = append(opts, nats.IgnoreDiscoveredServers(), nats.ErrorHandler(func(*nats.Conn, *nats.Subscription, error) {}))
+	}
 	if cfg.Name != "" {
 		opts = append(opts, nats.Name(cfg.Name))
 	}
@@ -500,6 +508,7 @@ func classifyNatsErr(err error, op string) error {
 
 // ConnectionPool caches shared JetStream client handles keyed by canonical broker target + credentials.
 type ConnectionPool struct {
+	lookup  CredentialLookup
 	mu      sync.Mutex
 	clients map[string]*poolEntry
 }
@@ -514,6 +523,16 @@ func NewConnectionPool() *ConnectionPool {
 	return &ConnectionPool{
 		clients: make(map[string]*poolEntry),
 	}
+}
+
+// CredentialLookup supplies a password for a specifically authorized connection.
+// Its result lives only in the transport and never in a public bus environment.
+type CredentialLookup func(ClientConfig) (string, error)
+
+func NewCredentialPool(lookup CredentialLookup) *ConnectionPool {
+	pool := NewConnectionPool()
+	pool.lookup = lookup
+	return pool
 }
 
 func poolKey(cfg ClientConfig, env map[string]string) string {
@@ -562,6 +581,13 @@ func (p *ConnectionPool) ActiveConnections() int {
 
 // Acquire returns a shared or fresh JSClient plus a release callback.
 func (p *ConnectionPool) Acquire(ctx context.Context, cfg ClientConfig, env map[string]string) (*JSClient, func(), error) {
+	if p.lookup != nil && cfg.Password == "" && envLookup(env, cfg.PasswordEnv) == "" {
+		pw, err := p.lookup(cfg)
+		if err != nil {
+			return nil, nil, err
+		}
+		cfg.Password = pw
+	}
 	key := poolKey(cfg, env)
 	p.mu.Lock()
 	if ent, ok := p.clients[key]; ok && ent.client != nil && ent.client.Conn != nil && !ent.client.Conn.IsClosed() {

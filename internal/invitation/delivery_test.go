@@ -26,7 +26,8 @@ func (c *testCarrier) ValidateRecipient(to string) error {
 
 func (c *testCarrier) Deliver(_ context.Context, msg Message) (Receipt, error) {
 	c.calls.Add(1)
-	if msg.Recipient != "member" || !strings.Contains(msg.Text, inviteText) {
+	if msg.Recipient != "member" || !strings.Contains(msg.Text, inviteText) ||
+		!strings.Contains(msg.Text, "agent-bus version") || !strings.Contains(msg.Text, "2.10.0 or later") {
 		return Receipt{}, errors.New("message changed")
 	}
 	return Receipt{ID: "receipt"}, c.failure

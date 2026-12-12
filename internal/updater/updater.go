@@ -33,6 +33,8 @@ import (
 const (
 	defaultAPIBase     = "https://api.github.com"
 	maxDownloadBytes   = 256 * 1024 * 1024 // 256 MiB cap
+	metadataTimeout    = 30 * time.Second
+	binaryTimeout      = 5 * time.Minute
 	defaultHealthGrace = 15 * time.Second
 )
 
@@ -137,7 +139,9 @@ func resolveConfigAndPaths(opts *Options) (*config.Config, string, string, error
 		opts.HealthTimeout = defaultHealthGrace
 	}
 	if opts.HTTPClient == nil {
-		opts.HTTPClient = &http.Client{Timeout: 30 * time.Second}
+		// A single Client.Timeout would also bound the entire binary body read.
+		// fetchBytes supplies the deadline for each kind of release artifact.
+		opts.HTTPClient = &http.Client{}
 	}
 	if opts.APIBaseURL == "" {
 		opts.APIBaseURL = defaultAPIBase
@@ -237,7 +241,9 @@ func compareSemver(a, b string) (int, error) {
 	return strings.Compare(pa, pb), nil
 }
 
-func fetchBytes(ctx context.Context, cli *http.Client, reqURL, etag string) (body []byte, respETag string, status int, err error) {
+func fetchBytes(ctx context.Context, cli *http.Client, reqURL, etag string, budget time.Duration) (body []byte, respETag string, status int, err error) {
+	ctx, cancel := context.WithTimeout(ctx, budget)
+	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, reqURL, nil)
 	if err != nil {
 		return nil, "", 0, err
@@ -326,7 +332,7 @@ func Check(ctx context.Context, opts Options) (*CheckResult, error) {
 	etag, _ := st["etag"].(string)
 
 	apiURL := strings.TrimRight(opts.APIBaseURL, "/") + fmt.Sprintf("/repos/%s/releases/latest", pol.Repo)
-	rawRel, nextETag, status, err := fetchBytes(ctx, opts.HTTPClient, apiURL, etag)
+	rawRel, nextETag, status, err := fetchBytes(ctx, opts.HTTPClient, apiURL, etag, metadataTimeout)
 	if err != nil {
 		st["last_error"] = err.Error()
 		st["last_checked_at"] = opts.Now().UTC().Format(time.RFC3339Nano)
@@ -373,7 +379,7 @@ func Check(ctx context.Context, opts Options) (*CheckResult, error) {
 	}
 
 	if mfAsset, ok := findAsset(rel.Assets, "release-manifest.json"); ok {
-		mfBytes, _, _, mErr := fetchBytes(ctx, opts.HTTPClient, mfAsset.BrowserDownloadURL, "")
+		mfBytes, _, _, mErr := fetchBytes(ctx, opts.HTTPClient, mfAsset.BrowserDownloadURL, "", metadataTimeout)
 		if mErr == nil {
 			var mf ReleaseManifest
 			if json.Unmarshal(mfBytes, &mf) == nil && mf.Version != "" {
@@ -602,7 +608,7 @@ func Apply(ctx context.Context, opts Options) (*CheckResult, error) {
 	st := loadStateFile(statePath)
 
 	apiURL := strings.TrimRight(opts.APIBaseURL, "/") + fmt.Sprintf("/repos/%s/releases/latest", pol.Repo)
-	rawRel, nextETag, _, err := fetchBytes(ctx, opts.HTTPClient, apiURL, "")
+	rawRel, nextETag, _, err := fetchBytes(ctx, opts.HTTPClient, apiURL, "", metadataTimeout)
 	if err != nil {
 		return nil, err
 	}
@@ -621,11 +627,11 @@ func Apply(ctx context.Context, opts Options) (*CheckResult, error) {
 		return nil, buserr.New("update_signature", "release is missing signed checksums.txt or checksums.txt.sig")
 	}
 
-	chkBytes, _, _, err := fetchBytes(ctx, opts.HTTPClient, chkAsset.BrowserDownloadURL, "")
+	chkBytes, _, _, err := fetchBytes(ctx, opts.HTTPClient, chkAsset.BrowserDownloadURL, "", metadataTimeout)
 	if err != nil {
 		return nil, err
 	}
-	sigBytes, _, _, err := fetchBytes(ctx, opts.HTTPClient, sigAsset.BrowserDownloadURL, "")
+	sigBytes, _, _, err := fetchBytes(ctx, opts.HTTPClient, sigAsset.BrowserDownloadURL, "", metadataTimeout)
 	if err != nil {
 		return nil, err
 	}
@@ -644,7 +650,7 @@ func Apply(ctx context.Context, opts Options) (*CheckResult, error) {
 	// Verify release-manifest.json if present and check wire compatibility.
 	var manifest *ReleaseManifest
 	if mfAsset, ok := findAsset(rel.Assets, "release-manifest.json"); ok {
-		mfBytes, _, _, err := fetchBytes(ctx, opts.HTTPClient, mfAsset.BrowserDownloadURL, "")
+		mfBytes, _, _, err := fetchBytes(ctx, opts.HTTPClient, mfAsset.BrowserDownloadURL, "", metadataTimeout)
 		if err != nil {
 			return nil, err
 		}
@@ -693,7 +699,7 @@ func Apply(ctx context.Context, opts Options) (*CheckResult, error) {
 		return nil, buserr.New("update_checksum", fmt.Sprintf("signed checksums.txt has no entry for %s", chosenAsset.Name))
 	}
 
-	assetBytes, _, _, err := fetchBytes(ctx, opts.HTTPClient, chosenAsset.BrowserDownloadURL, "")
+	assetBytes, _, _, err := fetchBytes(ctx, opts.HTTPClient, chosenAsset.BrowserDownloadURL, "", binaryTimeout)
 	if err != nil {
 		return nil, err
 	}

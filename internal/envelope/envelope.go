@@ -157,6 +157,8 @@ type TextOptions struct {
 
 // ParseDefaults supplies fallback envelope metadata when ParseText reads bare text.
 type ParseDefaults struct {
+	ID      string
+	TS      string
 	To      string
 	Room    *string
 	Thread  string
@@ -1069,6 +1071,9 @@ func ParseText(text string, defaults ...ParseDefaults) (*Envelope, error) {
 		}
 	}
 	if id == "" {
+		id = def.ID
+	}
+	if id == "" {
 		id = "h-" + crypto.SHA256Hex([]byte(normText))[:32]
 	}
 
@@ -1128,9 +1133,9 @@ func ParseText(text string, defaults ...ParseDefaults) (*Envelope, error) {
 		}
 	}
 
-	var ts string
+	ts := def.TS
 	if busMetaRaw != nil {
-		if tsv, ok := busMetaRaw["ts"].(string); ok {
+		if tsv, ok := busMetaRaw["ts"].(string); ok && tsv != "" {
 			ts = tsv
 		}
 	}

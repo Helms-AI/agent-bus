@@ -403,6 +403,36 @@ func TestRunDoctor_OnboardingFallbackAndServiceHealth(t *testing.T) {
 	}
 }
 
+func TestDoctorDetectsLeftoverEmbeddedService(t *testing.T) {
+	stubDoctorHooks(t, nil, func(int) bool { return true })
+	cwd, _, root, env := setupDoctorEnv(t, nil)
+	type descriptor struct {
+		Mode      string `json:"mode"`
+		Installed bool   `json:"installed"`
+		Running   bool   `json:"running"`
+		Healthy   bool   `json:"healthy"`
+	}
+	for _, tc := range []struct {
+		setup   string
+		service descriptor
+		warn    bool
+	}{
+		{"external", descriptor{"embedded", true, false, false}, true},
+		{"external", descriptor{"embedded", false, true, true}, true},
+		{"external", descriptor{"embedded", false, false, false}, false},
+		{"external", descriptor{"external", true, true, true}, false},
+		{"service", descriptor{"embedded", true, true, true}, false},
+	} {
+		writeTestJSON(t, filepath.Join(root, "onboarding.json"), descriptor{Mode: tc.setup})
+		writeTestJSON(t, filepath.Join(root, "service.json"), tc.service)
+		report := RunDoctor(t.Context(), DoctorOptions{CWD: cwd, Env: env, Offline: true})
+		row, found := findCheck(report, "service.mode")
+		if found != tc.warn || found && row.Level != "warn" {
+			t.Errorf("unexpected service warning for %+v", tc)
+		}
+	}
+}
+
 func TestRunDoctor_EnrolledCredentialHintsAndInactiveAdapter(t *testing.T) {
 	stubDoctorHooks(t, nil, nil)
 

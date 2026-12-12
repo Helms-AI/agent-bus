@@ -406,7 +406,11 @@ func (k *KVState) Rejection(ctx context.Context, agent, adapter, cursor string, 
 			return reason[0], false, reason[0], nil
 		})
 	}
-	return k.rows.Value(ctx, key)
+	v, err := k.rows.Value(ctx, key)
+	if v == legacyAttentionRejection {
+		return nil, err
+	}
+	return v, err
 }
 
 func (k *KVState) HandledHow(ctx context.Context, agent, id string) (string, error) {
@@ -418,6 +422,9 @@ func (k *KVState) HandledHow(ctx context.Context, agent, id string) (string, err
 		return "", err
 	}
 	s, _ := v.(string)
+	if s == legacyAttentionHandled {
+		return "", nil
+	}
 	return s, nil
 }
 
@@ -433,7 +440,19 @@ func (k *KVState) MarkHandled(ctx context.Context, agent, id, how string) (bool,
 	if how == "" {
 		how = "ack"
 	}
-	return k.rows.Once(ctx, "handled."+id, how)
+	key := "handled." + id
+	if created, err := k.rows.Once(ctx, key, how); err != nil || created {
+		return created, err
+	}
+	// Only a legacy attention rejection can be replaced. CAS preserves any
+	// concurrent acknowledgement or rejection from a verified reader.
+	updated, err := k.rows.Change(ctx, key, func(old any) (any, bool, any, error) {
+		if old != legacyAttentionHandled {
+			return nil, true, false, nil
+		}
+		return how, false, true, nil
+	})
+	return updated == true, err
 }
 
 func (k *KVState) IsDeferred(ctx context.Context, agent, id string) (bool, error) {

@@ -1,0 +1,10 @@
+{
+  "name": "example-project",
+  "namespace": "example-project",
+  "room": "development",
+  "owner": "maintainer",
+  "local_agents": ["build-agent"],
+  "state_dir": "./host-state",
+  "listen": "127.0.0.1:4422",
+  "server_name": "collaboration.example.org"
+}

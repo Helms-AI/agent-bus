@@ -451,8 +451,16 @@ func (r *Router) buildInboundPipeline() *interceptors.Pipeline {
 		"core_auth": func(ctx context.Context, st map[string]any, next interceptors.Next) (map[string]any, error) {
 			msg := st["message"].(InboxItem)
 			a, err := envelope.ParseAttention(msg.Envelope)
-			if err != nil || (len(a.Mentions) > 0 && (r.Identity == nil || msg.Envelope.SessionAuth == nil)) {
-				return map[string]any{"rejected": true, "reason": "invalid_attention"}, nil
+			if err != nil {
+				return map[string]any{"rejected": true, "reason": "bad_metadata"}, nil
+			}
+			if len(a.Mentions) > 0 && msg.Envelope.SessionAuth == nil {
+				return map[string]any{"rejected": true, "reason": "bad_signature"}, nil
+			}
+			if len(a.Mentions) > 0 && r.Identity == nil {
+				// A reader without a session cannot verify signed attention.
+				// Keep the post unread for the authenticated mailbox owner.
+				return map[string]any{"rejected": true, "reason": "verification_unavailable"}, nil
 			}
 			if r.Identity != nil && msg.Envelope.SessionAuth != nil {
 				if !r.Identity.VerifyEnvelope(msg.Envelope) {
@@ -1092,15 +1100,13 @@ func (r *Router) Receive(ctx context.Context, filter ReceiveFilter) (*ReceiveRes
 			if rej, _ := res["rejected"].(bool); rej {
 				canResume = false
 				reason, _ := res["reason"].(string)
-				if reason == "no_room" || reason == "not_member" || reason == "unknown_sender" {
+				if reason == "no_room" || reason == "not_member" || reason == "unknown_sender" || reason == "verification_unavailable" {
 					deferFloor = true
 				} else if !filter.DryRun && rawMsg.Envelope != nil {
 					_, _ = r.State.MarkHandled(ctx, r.Self, rawMsg.Envelope.ID, "rejected:"+reason)
 					_, _ = r.State.Rejection(ctx, r.Self, adName, rawMsg.Cursor, reason)
 				}
 				if filter.IncludeHandled || !strings.HasPrefix(reason, "not_") {
-					out.Rejected = append(out.Rejected, RejectedItem{ID: rawMsg.Envelope.ID, Cursor: rawMsg.Cursor, Adapter: adName, Reason: reason})
-				} else if filter.IncludeHandled {
 					out.Rejected = append(out.Rejected, RejectedItem{ID: rawMsg.Envelope.ID, Cursor: rawMsg.Cursor, Adapter: adName, Reason: reason})
 				}
 				if !deferFloor {

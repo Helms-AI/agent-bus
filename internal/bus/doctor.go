@@ -118,7 +118,8 @@ func RunDoctor(ctx context.Context, opts DoctorOptions) *DoctorReport {
 	}
 
 	// Check onboarding fallback state (read-only local descriptor).
-	if onboard := ReadOnboardingDescriptor(cfg.Root()); onboard != nil {
+	onboard := ReadOnboardingDescriptor(cfg.Root())
+	if onboard != nil {
 		if fb, _ := onboard["fallback_reason"].(string); strings.TrimSpace(fb) != "" {
 			fb = strings.TrimSpace(fb)
 			mode, _ := onboard["mode"].(string)
@@ -139,6 +140,13 @@ func RunDoctor(ctx context.Context, opts DoctorOptions) *DoctorReport {
 		running, _ := svcDesc["running"].(bool)
 		healthy, _ := svcDesc["healthy"].(bool)
 		pid, _ := intFromAny(svcDesc["pid"])
+		setupMode, _ := onboard["mode"].(string)
+		serviceMode, _ := svcDesc["mode"].(string)
+		installed, _ := svcDesc["installed"].(bool)
+		if setupMode == "external" && serviceMode == "embedded" && (running || installed) {
+			add("warn", "service.mode", "external setup still has an embedded broker service in this profile",
+				"review 'agent-bus service status' and 'agent-bus service logs' before stopping an unused service")
+		}
 
 		var issues []string
 		if lastErr != "" {

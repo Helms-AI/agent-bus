@@ -33,7 +33,7 @@
     {
       "kind": "mcp",
       "name": "agent-bus",
-      "summary": "The development build has 100 tools, 3 subscribable resources and 4 URI templates. Prepare invitations, verify guest mailboxes, inspect providers and package extensions from chat."
+      "summary": "The development build has 105 tools, 3 subscribable resources and 4 URI templates. Provision a guest and their agent, deliver a private invitation and verify room membership from chat. The optional gateway supports one-time pickup on a verified device."
     },
     {
       "kind": "skill",

@@ -56,19 +56,19 @@ func Check(ctx context.Context, env map[string]string, opts CheckOptions) (Check
 	if !PasswordName.MatchString(opts.PasswordEnv) {
 		return CheckResult{}, buserr.New("usage", "expected a dedicated invitation password variable name")
 	}
-	pw := env[opts.PasswordEnv]
-	if pw == "" {
-		return CheckResult{}, buserr.New("usage", "configure the dedicated invitation password variable in the MCP host through a secret manager")
-	}
 	doc, err := checkedProfile(env, opts)
+	if err != nil {
+		return CheckResult{}, err
+	}
+	pw, roots, err := resolveGuestPassword(env, opts, doc)
 	if err != nil {
 		return CheckResult{}, err
 	}
 	conn := doc.Mailbox
 	probe := natsutil.MailboxProbe{
-		Server: opts.TrustServer, Agent: doc.Agent, User: conn.User, Password: pw,
+		Server: opts.TrustServer, Agent: doc.Agent, User: conn.User, Password: pw, RootCAs: roots,
 	}
-	if conn.TLS.CAFile != "" {
+	if roots == nil && conn.TLS.CAFile != "" {
 		probe.RootCAs, err = readCA(conn.TLS.CAFile)
 		if err != nil {
 			return CheckResult{}, err
@@ -81,7 +81,7 @@ func Check(ctx context.Context, env map[string]string, opts CheckOptions) (Check
 		Profile: opts.Profile, Agent: doc.Agent, Server: opts.TrustServer, Namespace: conn.Namespace,
 		Connected: true, MailboxReady: true,
 		NextSteps: []string{
-			"Reconnect this MCP client with AGENT_BUS_PROFILE=" + opts.Profile + " and run status to verify the selected identity.",
+			"Start a separate MCP connection with " + guestIdentity(opts.Profile, doc, "").MCP + " and verify the mailbox and public device with identity_ensure.",
 			"After the owner grants this mailbox access with room_invite, use room_join in that session.",
 		},
 	}, nil

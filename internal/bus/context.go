@@ -19,6 +19,7 @@ import (
 	buserr "github.com/ryanhelms/agent-bus/internal/errors"
 	"github.com/ryanhelms/agent-bus/internal/events"
 	"github.com/ryanhelms/agent-bus/internal/identity"
+	"github.com/ryanhelms/agent-bus/internal/invitation"
 	"github.com/ryanhelms/agent-bus/internal/natsutil"
 	"github.com/ryanhelms/agent-bus/internal/protocol"
 	"github.com/ryanhelms/agent-bus/internal/router"
@@ -149,7 +150,11 @@ func Open(ctx context.Context, opts OpenOptions) (*Context, error) {
 		principal = cfg.Agent()
 	}
 	root := cfg.Root()
-	pool := natsutil.NewConnectionPool()
+	var lookup natsutil.CredentialLookup
+	if isolated, _ := cfg.Raw["isolated"].(bool); isolated && cfg.Profile != "" && !opts.Offline && env["AGENT_BUS_INVITE_SERVER"] != "" {
+		lookup = invitation.GuestLookup(env, cwd, cfg.Profile)
+	}
+	pool := natsutil.NewCredentialPool(lookup)
 	var releases []func()
 	cleanupPartial := func(dir identity.Directory) {
 		if dir != nil {

@@ -6,8 +6,8 @@ status: stable
 tags: [nats, deployment, tls, docker, broker, playbook]
 generated:
   by: process:engineering
-  at: "2026-12-12T19:10:00Z"
-stale_after: "2027-06-12T19:10:00Z"
+  at: "2026-12-12T19:50:00Z"
+stale_after: "2027-06-12T19:50:00Z"
 ---
 
 # Run a Shared NATS Broker for Agent Bus
@@ -15,6 +15,82 @@ stale_after: "2027-06-12T19:10:00Z"
 The `deploy/nats/` directory in the repository (`spec.example.json`, `make-certs.sh`, `render.mjs`, `docker-compose.yml`) starts one TLS-secured NATS JetStream broker with a private CA, least-privilege per-role logins, and a Messaging Authority container. Use this deployment when two or more humans or agents on different machines share one bus.
 
 The broker configuration is rendered from a small JSON spec so every login receives the exact least-privilege permissions defined in `internal/natsutil/grants.go` and `lib/nats-grants.mjs` (also inspectable live via the `nats_grants` MCP tool). `test/nats-broker-config.test.mjs` verifies generated configurations against a live TLS broker.
+
+## Start a private project host
+
+The development build includes a small, single-project host for a maintainer and local agents. It runs JetStream and the messaging authority on loopback. Use `agent-bus version` and check `agent-bus --help` for `host`, `invite accept` and `invite pickup`. The released 2.10.0 client supports the [single-profile flow](#invite-through-chat) with `invite join`. It cannot run these new commands.
+
+Save the following descriptor as `host.json` in a private directory outside the checkout. This is the format in `deploy/onboarding/host.example.json`. Change the names before setup. For the optional gateway, replace `collaboration.example.org` with this machine's Tailscale DNS name without its trailing dot. Pick a free loopback port. The state directory is relative to the descriptor and contains keys, passwords and message history. Keep it private.
+
+```json
+{
+  "name": "example-project",
+  "namespace": "example-project",
+  "room": "development",
+  "owner": "maintainer",
+  "local_agents": ["build-agent"],
+  "state_dir": "./host-state",
+  "listen": "127.0.0.1:4422",
+  "server_name": "collaboration.example.org"
+}
+```
+
+Preview the host, create its state, then keep the last command running.
+
+```sh
+agent-bus host --config host.json
+agent-bus host --config host.json --apply
+agent-bus host --config host.json --serve
+```
+
+In another terminal, check readiness, preview the new login and apply it after approval. The host creates the private room, joins local identities and invites both guest mailboxes. Applying a new login briefly reconnects clients. Repeating the same request preserves existing credentials.
+
+```sh
+agent-bus host --config host.json --status
+agent-bus host --config host.json --login guest --agents guest-dev
+agent-bus host --config host.json --login guest --agents guest-dev --apply
+agent-bus host --config host.json --as maintainer -- invite status --room development --ids guest,guest-dev
+```
+
+For chat, launch a dedicated owner connection with `AGENT_BUS_HOST_INVITES=1 agent-bus host --config host.json --as maintainer -- mcp`. Check `host_status`, then preview `invite_provision` with `{"namespace":"example-project","room":"development","login":"guest","agents":["guest-dev"]}`. On approval, repeat with `confirm: true`. The result contains the exact JSON string for [private delivery](#invite-through-chat). Provisioning sends nothing. Ordinary agent sessions have no host controls. Binding a network interface and authorizing a device remain operator actions.
+
+### Pair a remote device
+
+The optional gateway needs the Tailscale CLI on the host, a local Tailscale interface and a verified guest device on the same private network. Confirm the guest's login name, device label and address through the device directory and the intended person. A chat display name cannot establish device ownership. Set the three shell variables below to those verified values. Preview first, then approve this device and run the gateway alongside the host.
+
+```sh
+agent-bus host pair --config host.json --login guest --account "$ACCOUNT" --device "$DEVICE" --address "$ADDRESS"
+agent-bus host pair --config host.json --login guest --account "$ACCOUNT" --device "$DEVICE" --address "$ADDRESS" --apply
+agent-bus host gateway --config host.json
+```
+
+The gateway checks the current address, authorized machine key, stable device ID and user ID. It listens on the host's private Tailscale addresses only. The one-use pickup expires after 24 hours. Expiry and successful redemption end pickup only. They do not revoke broker access. Repeating the pairing preserves the original deadline and consumption marker. If a claim is lost, stop the gateway and arrange credential rotation before another pickup.
+
+Send the `invitation` object as `project.json` and the `public_ca` PEM as `example-ca.pem` through the approved private channel. Independently confirm the TLS address, project, peers and SHA-256 of the PEM bytes (`ca_sha256`) with the guest. Never share the host directory, broker password or signing keys. Operators with a different private network can use their own TLS endpoint and secret manager instead of this gateway.
+
+### Connect the person and their agent
+
+On the guest device, put the verified public PEM in the user configuration directory. Use the host's actual DNS name, namespace, room and peer IDs. The example uses default profile names. Existing profiles with different settings are protected. Pick distinct fresh names with `--person-profile` and `--agent-profile` if needed.
+
+```sh
+export AGENT_BUS_INVITE_SERVER=tls://collaboration.example.org:4422
+prepare_guest() {
+  agent-bus invite accept --in project.json --trust-server "$AGENT_BUS_INVITE_SERVER" \
+    --namespace example-project --room development --login guest --agent guest-dev \
+    --name "Guest Developer" --peers maintainer,build-agent \
+    --ca-file "$HOME/.config/agent-bus/example-ca.pem" "$@"
+}
+prepare_guest
+agent-bus invite pickup --profile guest --trust-server "$AGENT_BUS_INVITE_SERVER" \
+  --password-env AGENT_BUS_INVITE_PASSWORD
+prepare_guest --connect
+```
+
+The first command prepares isolated profiles offline. Pickup makes one HTTPS request directly to the pinned DNS host on port 4443, with no redirects, retries or proxies. Use the same `--pickup-port` at pairing and gateway launch and pin `AGENT_BUS_INVITE_PICKUP_PORT` in the guest launcher if changing ports. On Unix the profiles reuse a private owner-only credential file scoped to the login, server and CA. Keep the verified server pinned for future sessions. On systems without Unix owner checks, use a trusted secret manager to supply `AGENT_BUS_INVITE_PASSWORD` to the guest process and skip pickup.
+
+In an unbound guest MCP connection, use `invite_accept` with the invitation string, `trust_server`, `login`, `agent`, `name`, `namespace`, `room`, verified `peers` and the bare local `ca_file` name. After approval, use `invite_pickup` with `profile`, `trust_server`, `password_env` and `confirm: true`. Call `invite_accept` again with `connect: true`. Reuse the returned per-profile session commands for later CLI and MCP connections.
+
+Verify both memberships with `invite_status` on the owner connection. Send a signed room question and check that the guest can answer it in the same thread. Membership alone does not establish that the remote client has read a message.
 
 ## Steps on the Broker Host (`deploy/nats/`)
 

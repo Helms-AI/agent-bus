@@ -11,6 +11,7 @@ import (
 	"github.com/ryanhelms/agent-bus/internal/config"
 	"github.com/ryanhelms/agent-bus/internal/envelope"
 	buserr "github.com/ryanhelms/agent-bus/internal/errors"
+	"github.com/ryanhelms/agent-bus/internal/identity"
 	"github.com/ryanhelms/agent-bus/internal/invitation"
 	"github.com/ryanhelms/agent-bus/internal/natsutil"
 )
@@ -111,6 +112,8 @@ func registerInvitationTools(reg *ToolRegistry, opts ServerOptions) {
 	document := strProp("The raw invitation JSON string from invite_create or a trusted contact.", map[string]any{"minLength": 1, "maxLength": invitation.MaxSize})
 	trusted := strProp("Exact tls://HOST:PORT verified independently of the invitation.", map[string]any{"minLength": 1, "maxLength": 265})
 	password := strProp("Dedicated variable name such as AGENT_BUS_INVITE_PASSWORD or AGENT_BUS_INVITE_TEAM_PASSWORD. Never enter a password.", map[string]any{"pattern": invitation.PasswordName.String()})
+	peers := map[string]any{"type": "array", "maxItems": 256, "items": strProp("Verified peer ID or ID=DEVICE_SHA256.", map[string]any{"minLength": 1, "maxLength": 129}), "description": "Independently trusted senders. Omitting peers trusts no remote sender."}
+	ca := strProp("Optional trusted .pem or .crt filename in the local Agent Bus configuration directory. Defaults to system trust.", map[string]any{"pattern": invitation.CAName.String()})
 	registerTypedTool(reg, ToolDef{
 		Name:        "invite_create",
 		Description: "Prepare a credential-free broker invitation for chat. Share only the invitation string. This sends nothing, provisions no login and grants no room access. Use room_invite for existing mailboxes.",
@@ -153,8 +156,8 @@ func registerInvitationTools(reg *ToolRegistry, opts ServerOptions) {
 			"login":        strProp("Personal broker login provisioned by the host.", map[string]any{"pattern": envelope.AgentRe.String()}),
 			"password_env": password,
 			"agent":        strProp("Authorized mailbox ID. Defaults to login.", map[string]any{"pattern": envelope.AgentRe.String()}),
-			"peers":        map[string]any{"type": "array", "maxItems": 256, "items": strProp("Verified peer ID or ID=DEVICE_SHA256.", map[string]any{"minLength": 1, "maxLength": 129}), "description": "Independently trusted senders. Omitting peers trusts no remote sender."},
-			"ca_file":      strProp("Optional trusted .pem or .crt filename in the local Agent Bus configuration directory. Defaults to system trust.", map[string]any{"pattern": invitation.CAName.String()}),
+			"peers":        peers,
+			"ca_file":      ca,
 		}, "invitation", "profile", "trust_server", "login", "password_env"),
 		Annotations: map[string]any{"destructiveHint": false, "openWorldHint": false},
 	}, func(_ context.Context, env map[string]string, input joinInvitationInput) (joinedInvitation, error) {
@@ -167,15 +170,9 @@ func registerInvitationTools(reg *ToolRegistry, opts ServerOptions) {
 			Login: input.Login, PasswordEnv: input.PasswordEnv, Agent: input.Agent, Peers: input.Peers,
 		}
 		env = resolvedConfigEnv(opts.CWD, env)
-		if input.CAFile != "" {
-			if !filepath.IsLocal(input.CAFile) || !invitation.CAName.MatchString(input.CAFile) {
-				return joinedInvitation{}, buserr.New("usage", "expected a local CA filename")
-			}
-			userConfig, err := config.TargetUserConfigPath(env, "")
-			if err != nil {
-				return joinedInvitation{}, err
-			}
-			local.CAFile = filepath.Join(filepath.Dir(userConfig), input.CAFile)
+		local.CAFile, err = invitationCA(env, input.CAFile)
+		if err != nil {
+			return joinedInvitation{}, err
 		}
 		res, err := invitation.Join(env, local)
 		if err != nil {
@@ -184,10 +181,26 @@ func registerInvitationTools(reg *ToolRegistry, opts ServerOptions) {
 		return joinedInvitation{Document: doc, Profile: res.Profile, Agent: res.Agent, ProfileCreated: true}, nil
 	})
 	registerTypedTool(reg, ToolDef{
-		Name:        "invite_check",
-		Description: "Verify a previously joined profile's TLS broker and mailbox without changing sessions, registering an identity or reading messages. The host must pin the verified address in AGENT_BUS_INVITE_SERVER and provide the dedicated password variable.",
+		Name:        "invite_accept",
+		Description: "Prepare separate profiles for a guest operator and first agent offline by default. Reuse identical profiles without replacing settings. Only connect=true registers identities and joins a confirmed room. The dedicated password variable defaults to AGENT_BUS_INVITE_PASSWORD.",
 		InputSchema: objSchema(map[string]any{
-			"profile":      strProp("The isolated local profile created by invite_join.", map[string]any{"pattern": config.ProfileRe.String()}),
+			"invitation": document, "trust_server": trusted, "password_env": password, "peers": peers, "ca_file": ca,
+			"connect":        boolProp("Opt in to both registrations and room joins from an unbound connection. Requires verified namespace and any room, AGENT_BUS_INVITE_SERVER and the dedicated login credential."),
+			"login":          strProp("Personal broker login and operator handle.", map[string]any{"pattern": identity.OperatorHandleRe.String()}),
+			"name":           strProp("Human display name for both profiles.", map[string]any{"minLength": 1, "maxLength": 120}),
+			"agent":          strProp("Distinct provisioned agent mailbox.", map[string]any{"pattern": envelope.AgentRe.String()}),
+			"person_profile": strProp("Local person profile, defaults to login.", map[string]any{"pattern": config.ProfileRe.String()}),
+			"agent_profile":  strProp("Local agent profile, defaults to the agent ID.", map[string]any{"pattern": config.ProfileRe.String()}),
+			"namespace":      strProp("Require this exact verified namespace.", map[string]any{"pattern": natsutil.NamespaceRe.String()}),
+			"room":           strProp("Require this exact verified room.", map[string]any{"pattern": envelope.RoomRe.String()}),
+		}, "invitation", "trust_server", "login", "name", "agent"),
+		Annotations: map[string]any{"destructiveHint": false, "openWorldHint": true},
+	}, guestHandler(opts))
+	registerTypedTool(reg, ToolDef{
+		Name:        "invite_check",
+		Description: "Verify a previously prepared profile's TLS broker and mailbox without changing sessions, registering an identity or reading messages. The host must pin the verified address in AGENT_BUS_INVITE_SERVER and provide the dedicated password variable.",
+		InputSchema: objSchema(map[string]any{
+			"profile":      strProp("The isolated local profile created by invite_join or invite_accept.", map[string]any{"pattern": config.ProfileRe.String()}),
 			"trust_server": trusted,
 			"password_env": password,
 		}, "profile", "trust_server", "password_env"),

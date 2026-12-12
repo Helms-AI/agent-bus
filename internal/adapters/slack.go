@@ -27,8 +27,9 @@ const (
 )
 
 var (
-	slackChanNameRe = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,79}$`)
-	slackUserIDRe   = regexp.MustCompile(`^[UW][A-Z0-9]{6,20}$`)
+	slackChanNameRe  = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,79}$`)
+	slackUserIDRe    = regexp.MustCompile(`^[UW][A-Z0-9]{6,20}$`)
+	slackTimestampRe = regexp.MustCompile(`^[1-9][0-9]{0,10}\.[0-9]{6}$`)
 )
 
 // SlackOptions parameterizes NewSlackAdapter.
@@ -375,6 +376,18 @@ func (s *SlackAdapter) Send(ctx context.Context, env *envelope.Envelope, opts Se
 	}, nil
 }
 
+// ReceiptTime decodes Slack's cursor without rounding its microsecond suffix.
+// The transport timestamp is independent of any sender-supplied wire metadata.
+func (s *SlackAdapter) ReceiptTime(cursor string) (time.Time, bool) {
+	if !slackTimestampRe.MatchString(cursor) {
+		return time.Time{}, false
+	}
+	seconds, micros, _ := strings.Cut(cursor, ".")
+	sec, _ := strconv.ParseInt(seconds, 10, 64)
+	us, _ := strconv.ParseInt(micros, 10, 64)
+	return time.Unix(sec, us*1_000).UTC(), true
+}
+
 func (s *SlackAdapter) History(ctx context.Context, filter HistoryFilter) ([]InboundMessage, error) {
 	cid, err := s.resolveChannelID(ctx, filter.Room)
 	if err != nil {
@@ -397,12 +410,18 @@ func (s *SlackAdapter) History(ctx context.Context, filter HistoryFilter) ([]Inb
 		}
 		text, _ := m["text"].(string)
 		ts, _ := m["ts"].(string)
-		if text == "" || (filter.Since != "" && ts == filter.Since) {
+		posted, valid := s.ReceiptTime(ts)
+		if !valid || text == "" || ts == filter.Since {
 			continue
 		}
 		userID, _ := m["user"].(string)
 		kind := "agent"
-		defaults := envelope.ParseDefaults{To: s.agent, Room: filter.Room}
+		// Preserve wire metadata, but never mint a new ID or use the read
+		// time for a bare post. Retries and reconnects replay the same row.
+		defaults := envelope.ParseDefaults{
+			ID: "slack:" + cid + ":" + ts, TS: posted.Format(time.RFC3339Nano),
+			To: s.agent, Room: filter.Room,
+		}
 		env, pErr := envelope.ParseText(text, defaults)
 		if pErr != nil {
 			// Check person mapping if message lacks wire envelope header
@@ -428,6 +447,8 @@ func (s *SlackAdapter) History(ctx context.Context, filter HistoryFilter) ([]Inb
 			}
 			var createErr error
 			env, createErr = envelope.CreateEnvelope(envelope.CreateInput{
+				ID:      defaults.ID,
+				TS:      defaults.TS,
 				From:    senderName,
 				To:      to,
 				Marker:  pm.Marker,

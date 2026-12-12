@@ -43,9 +43,18 @@ Protocol, Enrollment & Backbone:
   extension <list|status|health|pack|install|installed|upgrade|uninstall|enable|disable|config|supervisor|restart|unquarantine|logs|pause|resume|dlq|run>
   extension pack --source DIR --out NEW_DIR [--json]
   nats <serve|provision|provision-mailbox|grants>
+  host --config FILE [--login USER --agents IDS] [--apply | --serve | --status]
+  host --config FILE --as LOCAL_ID -- COMMAND ...
+  host gateway --config FILE
+  host pair --config FILE --login USER --account ACCOUNT --device NAME --address IP [--apply]
   invite create --server tls://HOST:PORT [--namespace NAME] [--room ROOM] --out FILE
   invite join --in FILE --profile NEW --trust-server tls://HOST:PORT --login USER
               --password-env NAME [--agent ID] [--peers ID,ID] [--ca-file PEM]
+  invite accept --in FILE --trust-server tls://HOST:PORT --login USER --agent ID --name NAME
+                [--namespace NS --room ROOM --connect]
+                [--person-profile NAME] [--agent-profile NAME] [--ca-file PEM] [--peers ID,ID]
+  invite pickup --profile NAME --trust-server tls://HOST:PORT --password-env NAME
+  invite status --room ROOM --ids ID,ID [--json]
     Verify the broker address independently. Join writes a local profile offline.
     Supply --peers with trusted IDs or ID=DEVICE_SHA256 pairs.
     Broker grants and room membership require separate approval.
@@ -59,7 +68,13 @@ Operations & Runtime:
 // Run parses CLI arguments, executes the selected command, and returns its canonical POSIX exit code.
 func Run(ctx context.Context, argv []string, rt Runtime) int {
 	rt.initDefaults()
-	pos, flags, err := parseCLIArgs(argv)
+	// The host command owns its flags and the argument vector after --.
+	// Never reinterpret guest command arguments as global flags.
+	parseArgs := argv
+	if len(argv) > 0 && argv[0] == "host" && (len(argv) < 2 || (argv[1] != "--help" && argv[1] != "-h")) {
+		parseArgs = argv[:1]
+	}
+	pos, flags, err := parseCLIArgs(parseArgs)
 	if err != nil {
 		return rt.fail(flags, err)
 	}
@@ -83,7 +98,7 @@ func Run(ctx context.Context, argv []string, rt Runtime) int {
 		return ExitOK
 	}
 
-	listening := cmd == "wait" || cmd == "watch" || (cmd == "spi" && len(rest) > 0 && rest[0] == "watch-events")
+	listening := cmd == "host" || cmd == "wait" || cmd == "watch" || (cmd == "spi" && len(rest) > 0 && rest[0] == "watch-events")
 	if listening {
 		var stop context.CancelFunc
 		ctx, stop = signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
@@ -99,10 +114,16 @@ func Run(ctx context.Context, argv []string, rt Runtime) int {
 		code = ExitOK
 	case "mcp":
 		err = cmdMCP(ctx, &rt, flags)
+	case "host":
+		if argv[0] != "host" {
+			err = buserr.New("usage", "put host before its options")
+		} else {
+			err = cmdHost(ctx, &rt, argv[1:])
+		}
 	case "init":
 		err = cmdInit(&rt, flags)
 	case "invite":
-		err = cmdInvite(&rt, rest, flags)
+		err = cmdInvite(ctx, &rt, rest, flags)
 	case "doctor":
 		code, err = cmdDoctor(ctx, &rt, flags)
 	case "config":

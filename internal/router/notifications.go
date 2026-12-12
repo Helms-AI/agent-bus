@@ -103,6 +103,16 @@ func (nc *NotificationCoordinator) QuietNotice(ctx context.Context, agent string
 		agent, hours.Start, hours.End, tz, agent, when)
 }
 
+// A transport with a server-issued timestamp can independently limit receipts
+// on history replays, even when the embedded envelope claims to be recent.
+type receiptTimeSource interface {
+	ReceiptTime(cursor string) (time.Time, bool)
+}
+
+func recentForReceipt(now, posted time.Time) bool {
+	return !posted.After(now) && now.Sub(posted) < receiptMaxAge
+}
+
 // SendReceipts sends automatic ACK receipts for received messages carrying `receipt_markers`
 // (e.g. QUESTION, HV-REQUEST) or verified `kind == "person"` operator messages, matching Node v1.4.0.
 func (nc *NotificationCoordinator) SendReceipts(ctx context.Context, items []InboxItem) (map[string]any, error) {
@@ -138,8 +148,13 @@ func (nc *NotificationCoordinator) SendReceipts(ctx context.Context, items []Inb
 				continue
 			}
 		}
-		if sentAt, err := time.Parse(time.RFC3339Nano, e.TS); err == nil && now.Sub(sentAt) > receiptMaxAge {
+		if sentAt, err := time.Parse(time.RFC3339Nano, e.TS); err != nil || !recentForReceipt(now, sentAt) {
 			continue
+		}
+		if source, ok := nc.router.Adapters[it.Adapter].(receiptTimeSource); ok {
+			if posted, valid := source.ReceiptTime(it.Cursor); !valid || !recentForReceipt(now, posted) {
+				continue
+			}
 		}
 		if already, _ := nc.router.State.IsReceipted(ctx, nc.router.Self, e.ID); already {
 			continue
