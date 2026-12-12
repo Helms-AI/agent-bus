@@ -9,6 +9,9 @@ import {
   extensionLight,
   formatRoomPresence,
   groupThreads,
+  filterEnvelopesByScope,
+  indexAnswers,
+  waitsForAnswer,
   longestSentenceWords,
   middleTruncate,
   parseHashRoute,
@@ -496,5 +499,51 @@ describe('organisms', () => {
     const closes = view.getAllByRole('button');
     fireEvent.click(closes[closes.length - 1]!);
     expect(onDismiss).toHaveBeenCalled();
+  });
+});
+
+describe('Live room timeline', () => {
+  const question = mkEnv({ id: 'q', from: 'alpha', marker: 'QUESTION', needs: 'answer' });
+  const answer = mkEnv({ id: 'a', from: 'beta', marker: 'ANSWER', replyTo: 'q' });
+  const later = mkEnv({ id: 'late', from: 'delta', marker: 'ANSWER', replyTo: 'q' });
+
+  it('preserves live order and counts only actual replies to this question', () => {
+    const traffic = [question, answer, mkEnv({ id: 'other' }), later];
+    expect(groupThreads(traffic, { chronological: true }).map((g) => g.root.id)).toEqual(['q', 'a', 'other', 'late']);
+    const answers = indexAnswers(traffic);
+    expect(answers.get('q')).toEqual({ count: 2, latestId: 'late' });
+    expect(waitsForAnswer(question, new Set(), answers)).toBe(false);
+    expect(waitsForAnswer(question, new Set(['q']), answers)).toBe(true);
+    expect(filterEnvelopesByScope(traffic, { kind: 'requests' }, [], [])).toEqual([]);
+    expect(filterEnvelopesByScope(traffic, { kind: 'requests' }, ['q'], [])).toEqual([question]);
+    expect(waitsForAnswer({ ...question, timedOut: true }, new Set(['q']), answers)).toBe(false);
+  });
+
+  it('ignores cross-room answers, self-replies, unrelated senders and ordinary posts', () => {
+    const stray = [question, { ...answer, room: 'other' }, { ...answer, from: 'alpha' }, { ...answer, marker: 'PROGRESS' }];
+    expect(indexAnswers(stray).size).toBe(0);
+    const direct = { ...question, room: null, to: 'beta' };
+    const dm = { ...answer, room: null, to: 'alpha' };
+    expect(indexAnswers([direct, { ...dm, from: 'someone' }]).size).toBe(0);
+    expect(indexAnswers([direct, dm]).get('q')?.latestId).toBe('a');
+  });
+
+  it('jumps to a late answer and excludes transport metadata from the reference count', () => {
+    const jump = vi.fn();
+    const view = render(
+      <Envelope
+        envelope={{ ...question, refs: ['urn:agent-bus:spi:v1?submission=abc', 'doc:guide'] }}
+        answers={{ count: 2, latestId: 'late' }}
+        displayName="alpha"
+        host="cli"
+        selected={false}
+        onSelect={vi.fn()}
+        onJumpParent={jump}
+      />,
+    );
+    expect(view.getByText('AL')).toBeTruthy();
+    expect(view.getByText('1 ref')).toBeTruthy();
+    fireEvent.click(view.getByRole('button', { name: '2 answers' }));
+    expect(jump).toHaveBeenCalledWith('late');
   });
 });

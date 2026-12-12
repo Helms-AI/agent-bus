@@ -32,12 +32,16 @@ func QueueAck(ctx context.Context, r *router.Router, env *envelope.Envelope) err
 	}
 	rec := map[string]any{
 		"submission_id": subID,
+		"from":          r.Self,
 		"to":            env.From,
 		"marker":        "ACK",
 		"subject":       env.Subject,
 		"thread":        env.Thread,
 		"room":          roomPtr,
 		"reply_to":      env.ID,
+	}
+	if refs := inheritCorrelation(env, nil); len(refs) > 0 {
+		rec["refs"] = refs
 	}
 	_, err := r.State.QueueAck(ctx, r.Self, env.ID, rec)
 	return err
@@ -74,6 +78,7 @@ func FlushAcks(ctx context.Context, r *router.Router) (sent []map[string]any, fa
 			Subject:      subj,
 			Thread:       thread,
 			ReplyTo:      &replyTo,
+			Refs:         anyToStrings(rec["refs"]),
 			SubmissionID: subID,
 		})
 		if sendErr != nil {
@@ -129,12 +134,42 @@ func decodeOutboxEnvelope(saved map[string]any) *envelope.Envelope {
 
 // Outstanding inspects sent needs!=none messages awaiting ACK or ANSWER replies.
 func Outstanding(ctx context.Context, r *router.Router) (map[string]any, error) {
+	requests, errs, err := outstandingRequests(ctx, r)
+	if err != nil {
+		return nil, err
+	}
+	pending := make([]map[string]any, 0, len(requests))
+	for _, request := range requests {
+		e := request.Envelope
+		pending = append(pending, map[string]any{
+			"id":       e.ID,
+			"thread":   e.Thread,
+			"subject":  e.Subject,
+			"needs":    e.Needs,
+			"from":     e.From,
+			"awaiting": request.Awaiting,
+			"ts":       e.TS,
+		})
+	}
+	if errs == nil {
+		errs = []router.RouteFailure{}
+	}
+	return map[string]any{"pending": pending, "errors": errs}, nil
+}
+
+type pendingRequest struct {
+	Envelope *envelope.Envelope
+	Awaiting []string
+}
+
+// Use one matching rule for pending requests in the CLI, MCP, SPI and context summaries.
+func outstandingRequests(ctx context.Context, r *router.Router) ([]pendingRequest, []router.RouteFailure, error) {
 	if r.Self == "" {
-		return nil, buserr.New("no_agent", "no agent configured")
+		return nil, nil, buserr.New("no_agent", "no agent configured")
 	}
 	rcv, err := r.Receive(ctx, router.ReceiveFilter{IncludeHandled: true, DryRun: true})
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	replies := map[string][]*envelope.Envelope{}
 	for _, m := range rcv.Messages {
@@ -168,10 +203,13 @@ func Outstanding(ctx context.Context, r *router.Router) (map[string]any, error) 
 	}
 
 	if r.State != nil {
-		savedList, _ := r.State.Outbox(r.Self).List(ctx)
+		savedList, err := r.State.Outbox(r.Self).List(ctx)
+		if err != nil {
+			return nil, nil, err
+		}
 		for _, saved := range savedList {
 			e := decodeOutboxEnvelope(saved)
-			if e == nil || e.Needs == "" || e.Needs == "none" {
+			if e == nil || e.From != r.Self || e.Needs == "" || e.Needs == "none" {
 				continue
 			}
 			if _, dup := seenIDs[e.ID]; dup {
@@ -219,6 +257,7 @@ func Outstanding(ctx context.Context, r *router.Router) (map[string]any, error) 
 		}
 		hist, hErr := ad.History(ctx, adapters.HistoryFilter{Address: r.Self, Box: "outbox"})
 		if hErr != nil {
+			rcv.Errors = append(rcv.Errors, router.RouteFailure{Adapter: ad.Name(), Code: buserr.Classify(hErr).Code, Error: hErr.Error()})
 			continue
 		}
 		for _, item := range hist {
@@ -247,7 +286,7 @@ func Outstanding(ctx context.Context, r *router.Router) (map[string]any, error) 
 		return ""
 	}
 
-	pending := []map[string]any{}
+	pending := []pendingRequest{}
 	for _, sr := range records {
 		e := sr.env
 		recips := slices.Clone(sr.recips)
@@ -272,35 +311,23 @@ func Outstanding(ctx context.Context, r *router.Router) (map[string]any, error) 
 			}
 		}
 		if len(recips) > 0 {
-			pending = append(pending, map[string]any{
-				"id":       e.ID,
-				"thread":   e.Thread,
-				"subject":  e.Subject,
-				"needs":    e.Needs,
-				"from":     e.From,
-				"awaiting": recips,
-				"ts":       e.TS,
-			})
+			pending = append(pending, pendingRequest{Envelope: e, Awaiting: recips})
 		}
 	}
-	errs := rcv.Errors
-	if errs == nil {
-		errs = []router.RouteFailure{}
-	}
-	return map[string]any{"pending": pending, "errors": errs}, nil
+	return pending, rcv.Errors, nil
 }
 
 // WatchOptions configures WatchInbox for `wait`, `watch`, and MCP inbox subscriptions.
 type WatchOptions struct {
-	Filter      router.ReceiveFilter
-	Once        bool
-	Deadline    time.Time
-	Interval    time.Duration
-	Limit       int
-	Claim       bool
-	OnBatch     func([]router.InboxItem)
-	OnError     func(error)
-	OnReady     func()
+	Filter   router.ReceiveFilter
+	Once     bool
+	Deadline time.Time
+	Interval time.Duration
+	Limit    int
+	Claim    bool
+	OnBatch  func([]router.InboxItem)
+	OnError  func(error)
+	OnReady  func()
 }
 
 // WatchInbox subscribes to adapter wake events with periodic fallback reconcile until Deadline or Limit.

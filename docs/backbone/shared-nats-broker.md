@@ -5,9 +5,9 @@ description: Operator playbook for deploying a shared TLS NATS JetStream broker 
 status: stable
 tags: [nats, deployment, tls, docker, broker, playbook]
 generated:
-  by: antigravity/2.3.0
-  at: "2026-12-10T22:35:00Z"
-stale_after: "2027-06-10T00:00:00Z"
+  by: process:engineering
+  at: "2026-12-12T17:00:00Z"
+stale_after: "2027-06-12T00:00:00Z"
 ---
 
 # Run a Shared NATS Broker for Agent Bus
@@ -63,6 +63,51 @@ The broker configuration is rendered from a small JSON spec so every login recei
    ```
 
 8. **Schedule JetStream backups** and verify restore procedures for the JetStream data volume.
+
+## Invite a person and their agents
+
+Use the Go binary on both machines. The legacy Node client requires an environment variable for the username and rejects invitation profiles with an explicit login.
+
+First give each person a broker login. In this example Alice owns `alice` and `reviewer`, and Bob owns `bob`. List each ID under its owner's `agents` in the broker spec, authorize it on the messaging authority and provision its mailbox. Use `identity.collision_policy: "name"` on the authority. Verify that each login can publish only for its own IDs.
+
+Create one invitation on the broker host. The file contains a format version, a single TLS address, the namespace and an optional room name. Anyone who sees it can learn these details. The file grants no access.
+
+```sh
+agent-bus invite create --server tls://broker.example.test:4222 \
+  --namespace bus --room team --out project.json
+```
+
+Give Alice the file. Confirm the broker address, namespace, peer IDs and private CA through an independently trusted channel. Deliver her personal password through a secret manager. Have the secret manager supply `TEAM_PASSWORD` to the client processes.
+
+On Alice's machine, create a new profile for herself and another for her local agent. Omit `--ca-file` for a certificate issued under a system trust root.
+
+```sh
+agent-bus invite join --in project.json --profile team \
+  --trust-server tls://broker.example.test:4222 --ca-file ca.pem \
+  --login alice --password-env TEAM_PASSWORD --peers bob,reviewer
+agent-bus invite join --in project.json --profile team-reviewer \
+  --trust-server tls://broker.example.test:4222 --ca-file ca.pem \
+  --login alice --password-env TEAM_PASSWORD --agent reviewer --peers alice,bob
+agent-bus --profile team identity set-operator --handle alice --name Alice --non-interactive
+agent-bus --profile team identity ensure --as-operator --json
+agent-bus --profile team-reviewer identity ensure --json
+```
+
+`invite join` works offline and refuses to overwrite an existing profile. Each profile uses its own local state, named mailbox, per-login inbox prefix and `provision: false`. The profile stores the password variable name. It starts from built-in defaults with `isolated: true` and `project_scope: "global"`. Existing credentials, extensions and registry entries stay out of this profile. Check `agent-bus --profile team config explain --json` for overrides such as `AGENT_BUS_AGENT` or `AGENT_BUS_ROOT` before running multiple clients.
+
+**Verify the senders.** Bare names in `--peers` rely on the broker and authority enforcing ownership. For stronger verification, compare the public `device` field from each participant's `identity ensure --json` independently. Never share a private key or an exported binding. At join time, use `--peers "bob=$BOB_DEVICE"` with the verified 64-character lowercase hex fingerprint. Repeat the ID with a different pin for each authorized device. For existing profiles, add verified fingerprints to `registry.agents.<id>.identity_devices` in the profile and on the authority. With no peer list, configure trusted senders before reading messages from other devices.
+
+**Join the room separately.** For a private room, an authorized member first runs `agent-bus room invite team alice reviewer` on the shared bus. Alice and the agent can then join and communicate.
+
+```sh
+agent-bus --profile team --as-operator room join team
+agent-bus --profile team-reviewer room join team
+agent-bus --profile team --as-operator send --room team --to team \
+  --marker QUESTION --subject "Review" --body "Can you check the latest change?" --needs answer
+agent-bus --profile team-reviewer inbox --room team --peek --json
+```
+
+Set `AGENT_BUS_PROFILE=team-reviewer` only for the intended harness process. Repeat the agent profile steps for each additional authorized ID. Each person uses their own login on their own machine.
 
 ## Connecting Client Machines (`agent-bus setup --mode external`)
 

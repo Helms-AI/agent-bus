@@ -8,7 +8,6 @@ import {
   scopePath,
   sortRoomsByActivity,
   unreadPriorityCount,
-  unreadRoomCount,
 } from './domain/selectors';
 import type { NavTab, ThemePreference } from './domain/types';
 import { CommandPalette, type PaletteItem } from './organisms/CommandPalette';
@@ -84,8 +83,10 @@ export function App() {
   const resolvedTheme = resolveEffectiveTheme(theme);
   const hasIdentity = Boolean(selfAddr);
 
-  const roomUnread: Record<string, number> = {};
-  for (const r of rooms) roomUnread[r.name] = unreadRoomCount(envelopes, r.name);
+  const roomUnread: Record<string, number> = Object.create(null);
+  for (const env of envelopes) {
+    if (env.room && (!hasIdentity || !env.handled)) roomUnread[env.room] = (roomUnread[env.room] ?? 0) + 1;
+  }
   const direct: DirectEntry[] = directPeers(envelopes, identities).map((d) => {
     const id = idByAddr.get(d.peer);
     const env = envelopes.find((e) => e.from === d.peer);

@@ -55,6 +55,7 @@ type ResolutionPlan struct {
 	Directive     string
 	Selected      []SelectedProvider
 	Candidates    []CandidateTrace
+	userBinding   ContractBinding
 }
 
 // ResolveOptions configures provider candidate discovery.
@@ -96,9 +97,11 @@ type PipelineStageResult[TResult any] struct {
 // PipelineOptions configures pipeline SPI invocations (e.g., policy-guard@1).
 type PipelineOptions[TResult any] struct {
 	InvokeOptions
-	FailClosed   bool
-	ShouldStopFn func(TResult) bool
-	OnStageErrFn func(providerID string, err *WireError) TResult
+	FailClosed     bool
+	ShouldStopFn   func(TResult) bool
+	OnStageErrFn   func(providerID string, err *WireError) TResult
+	IgnoreErrorFn  func(*WireError) bool
+	DecodeResultFn func(json.RawMessage) (TResult, error)
 }
 
 // PipelineResult holds the final verdict and per-stage trace of a pipeline invocation.
@@ -261,6 +264,7 @@ func (c *Container) ResolveCandidates(contractID string, opts ResolveOptions) Re
 	envVar := ContractBindEnvVar(contractID)
 	envVal := strings.TrimSpace(c.env[envVar])
 	userBind, wsBind := loadContractBindings(contractID, c.env, wsRoot)
+	plan.userBinding = userBind
 
 	if envVal == "disabled" || envVal == "builtin" {
 		plan.Tier = TierEnv
@@ -539,7 +543,7 @@ func (c *Container) invokeSelected(ctx context.Context, sp SelectedProvider, op 
 		if drv.RequiresStrictPermissions() && sp.File != "" {
 			if perm := CheckDescriptorPermissions(sp.File); !perm.OK {
 				last.Error = &WireError{Code: ErrPermissionDenied, Message: perm.Reason}
-				continue
+				return last, ""
 			}
 		}
 		resp := drv.Invoke(ctx, TransportInvokeInput{
@@ -557,7 +561,19 @@ func (c *Container) invokeSelected(ctx context.Context, sp SelectedProvider, op 
 			return resp, kind
 		}
 		last = resp
-		if resp.Error != nil && resp.Error.Code == ErrInvalidParams {
+		if messagingWrite(desc.Contract, op) && !resp.beforeDispatch && (kind != "ipc" || resp.Error == nil || resp.Error.Code != errSessionMismatch) {
+			// The other end may already have committed this submission. Neither
+			// callers nor the hybrid router should replay it automatically.
+			if resp.Error == nil {
+				last.Error = &WireError{Code: ErrUnavailable, Message: "messaging write outcome unknown"}
+			} else if resp.Error.Retryable {
+				err := *resp.Error
+				err.Retryable = false
+				last.Error = &err
+			}
+			break
+		}
+		if resp.Error != nil && (resp.Error.Code == ErrInvalidParams || resp.Error.Code == ErrPermissionDenied) {
 			break
 		}
 	}
@@ -604,6 +620,9 @@ func InvokeSingleton[TParams any, TResult any](
 			if len(resp.Result) > 0 {
 				if uErr := json.Unmarshal(resp.Result, &decoded); uErr != nil {
 					lastErr = &WireError{Code: ErrSchemaMismatch, Message: uErr.Error()}
+					if messagingWrite(contractID, op) {
+						break
+					}
 					continue
 				}
 			}
@@ -617,6 +636,9 @@ func InvokeSingleton[TParams any, TResult any](
 			}, nil
 		}
 		lastErr = resp.Error
+		if messagingWrite(contractID, op) || (lastErr != nil && lastErr.Code == ErrPermissionDenied) {
+			break
+		}
 	}
 	return InvokeResult[TResult]{
 		OK:    false,
@@ -701,6 +723,20 @@ func InvokePipeline[TParams any, TResult any](
 		RequiredFeatures: opts.RequiredFeatures,
 		WorkspaceRoot:    opts.WorkspaceRoot,
 	})
+	return invokeResolvedPipeline(ctx, c, plan, op, params, opts)
+}
+
+// Evaluate exactly the plan inspected by the consumer. Re-resolving here could
+// run a different set of providers during a descriptor or binding update.
+func invokeResolvedPipeline[TParams any, TResult any](
+	ctx context.Context,
+	c *Container,
+	plan ResolutionPlan,
+	op string,
+	params TParams,
+	opts PipelineOptions[TResult],
+) (PipelineResult[TResult], error) {
+	var out PipelineResult[TResult]
 	out.Tier = plan.Tier
 	if len(plan.Selected) == 0 {
 		return out, nil
@@ -712,11 +748,28 @@ func InvokePipeline[TParams any, TResult any](
 	out.OK = true
 	for _, sp := range plan.Selected {
 		resp, _ := c.invokeSelected(ctx, sp, op, rawParams, opts.InvokeOptions)
+		var decoded TResult
+		if resp.OK {
+			var err error
+			if opts.DecodeResultFn != nil {
+				decoded, err = opts.DecodeResultFn(resp.Result)
+			} else if len(resp.Result) > 0 {
+				err = json.Unmarshal(resp.Result, &decoded)
+			}
+			if err != nil {
+				resp.OK = false
+				resp.Error = &WireError{Code: ErrSchemaMismatch, Message: err.Error()}
+			}
+		}
 		if !resp.OK {
 			stageRes := PipelineStageResult[TResult]{
 				Provider: sp.Descriptor.ID,
 				OK:       false,
 				Error:    resp.Error,
+			}
+			if opts.IgnoreErrorFn != nil && opts.IgnoreErrorFn(resp.Error) {
+				out.Stages = append(out.Stages, stageRes)
+				continue
 			}
 			if opts.OnStageErrFn != nil {
 				stageRes.Result = opts.OnStageErrFn(sp.Descriptor.ID, resp.Error)
@@ -729,24 +782,6 @@ func InvokePipeline[TParams any, TResult any](
 				return out, nil
 			}
 			continue
-		}
-		var decoded TResult
-		if len(resp.Result) > 0 {
-			if uErr := json.Unmarshal(resp.Result, &decoded); uErr != nil {
-				wErr := &WireError{Code: ErrSchemaMismatch, Message: uErr.Error()}
-				stageRes := PipelineStageResult[TResult]{Provider: sp.Descriptor.ID, OK: false, Error: wErr}
-				if opts.OnStageErrFn != nil {
-					stageRes.Result = opts.OnStageErrFn(sp.Descriptor.ID, wErr)
-					out.Final = stageRes.Result
-				}
-				out.Stages = append(out.Stages, stageRes)
-				if opts.FailClosed {
-					out.OK = false
-					out.ShortCirc = true
-					return out, nil
-				}
-				continue
-			}
 		}
 		out.Stages = append(out.Stages, PipelineStageResult[TResult]{
 			Provider: sp.Descriptor.ID,
@@ -924,7 +959,7 @@ func (d *ExecTransportDriver) Invoke(ctx context.Context, in TransportInvokeInpu
 		return RawWireResponse{SPI: SPIVersion, OK: false, Provider: in.Descriptor.ID, Error: &WireError{Code: ErrInternal, Message: err.Error()}}
 	}
 
-	cmd := exec.CommandContext(callCtx, ExpandTilde(cfg.Command, in.Env), cfg.Args...)
+	command := ExpandTilde(cfg.Command, in.Env)
 	var envSlice []string
 	merged := make(map[string]string, len(in.Env)+len(cfg.Env)+1)
 	for k, v := range in.Env {
@@ -934,9 +969,18 @@ func (d *ExecTransportDriver) Invoke(ctx context.Context, in TransportInvokeInpu
 		merged[k] = v
 	}
 	merged["HARNESS_SPI_VERSION"] = SPIVersion
+	// A local IPC binding belongs only to the socket conversation.
+	delete(merged, bindingEnv)
 	for k, v := range merged {
 		envSlice = append(envSlice, k+"="+v)
 	}
+	if cfg.Pool && in.Env["HARNESS_SPI_EXEC_POOL"] != "0" {
+		sort.Strings(envSlice)
+		worker := exec.Command(command, cfg.Args...)
+		worker.Env = envSlice
+		return providerWorkers.invoke(callCtx, worker, in, reqEnv, reqBytes, cfg.KeepAliveMs)
+	}
+	cmd := exec.CommandContext(callCtx, command, cfg.Args...)
 	cmd.Env = envSlice
 	cmd.Stdin = bytes.NewReader(append(reqBytes, '\n'))
 	var stdout, stderr bytes.Buffer
@@ -962,6 +1006,12 @@ func (d *ExecTransportDriver) Invoke(ctx context.Context, in TransportInvokeInpu
 	}
 	if lastLine == "" {
 		return RawWireResponse{SPI: SPIVersion, OK: false, Provider: in.Descriptor.ID, Error: &WireError{Code: ErrInternal, Message: "empty response from exec provider"}}
+	}
+	if in.Descriptor.Contract == ContractDLPSanitizer || in.Descriptor.Contract == ContractAgentMessaging {
+		if response, ok := validExecResponse([]byte(lastLine), reqEnv, in.Descriptor.ID); ok {
+			return response
+		}
+		return RawWireResponse{SPI: SPIVersion, Provider: in.Descriptor.ID, Error: &WireError{Code: ErrSchemaMismatch, Message: "invalid or uncorrelated exec provider response"}}
 	}
 	var resp RawWireResponse
 	if uErr := json.Unmarshal([]byte(lastLine), &resp); uErr != nil {
@@ -991,10 +1041,20 @@ func (d *UnixIPCTransportDriver) Invoke(ctx context.Context, in TransportInvokeI
 		timeout = 2 * time.Second
 	}
 	sockPath := ExpandTilde(cfg.SocketPath, in.Env)
+	if cfg.SessionBound {
+		path, err := SessionSocket(sockPath, in.Env)
+		if err != nil {
+			return RawWireResponse{beforeDispatch: true, SPI: SPIVersion, Provider: in.Descriptor.ID, Error: &WireError{Code: ErrUnavailable, Message: err.Error()}}
+		}
+		sockPath = path
+		signSessionRequest(&in)
+	} else if in.Descriptor.Contract == ContractAgentMessaging {
+		return RawWireResponse{beforeDispatch: true, SPI: SPIVersion, Provider: in.Descriptor.ID, Error: &WireError{Code: ErrUnavailable, Message: "unbound messaging IPC is disabled"}}
+	}
 	dialer := net.Dialer{Timeout: timeout}
 	conn, err := dialer.DialContext(ctx, "unix", sockPath)
 	if err != nil {
-		return RawWireResponse{SPI: SPIVersion, OK: false, Provider: in.Descriptor.ID, Error: &WireError{Code: ErrUnavailable, Message: err.Error(), Retryable: true}}
+		return RawWireResponse{beforeDispatch: true, SPI: SPIVersion, OK: false, Provider: in.Descriptor.ID, Error: &WireError{Code: ErrUnavailable, Message: err.Error(), Retryable: true}}
 	}
 	defer func() { _ = conn.Close() }()
 	_ = conn.SetDeadline(time.Now().Add(timeout))
@@ -1023,6 +1083,9 @@ func (d *UnixIPCTransportDriver) Invoke(ctx context.Context, in TransportInvokeI
 	var resp RawWireResponse
 	if uErr := json.Unmarshal(bytes.TrimSpace(line), &resp); uErr != nil {
 		return RawWireResponse{SPI: SPIVersion, OK: false, Provider: in.Descriptor.ID, Error: &WireError{Code: ErrSchemaMismatch, Message: uErr.Error()}}
+	}
+	if cfg.SessionBound && (resp.ID != reqEnv.ID || resp.SPI != SPIVersion) {
+		return RawWireResponse{SPI: SPIVersion, Provider: in.Descriptor.ID, Error: &WireError{Code: ErrSchemaMismatch, Message: "IPC response did not match request"}}
 	}
 	return resp
 }

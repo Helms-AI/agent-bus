@@ -190,7 +190,7 @@ describe('server security & operator attribution', () => {
       onResourceUpdated: () => () => {},
       callTool: vi.fn(async (name: string) => {
         called.push(name);
-        if (name === 'status') return { version: '2.3.1', adapters: { nats: { paused: false } }, routes: ['nats'] };
+        if (name === 'status') return { version: '2.3.1', agent: 'console', adapters: { nats: { paused: false } }, routes: ['nats'] };
         return [];
       }) as BusSource['callTool'],
       runCli: vi.fn(async () => ({})) as BusSource['runCli'],
@@ -204,6 +204,7 @@ describe('server security & operator attribution', () => {
     expect(called).toContain('status');
     expect(called).toContain('identity_list');
     expect(facade.getSnapshot().mode).toBe('readonly');
+    expect(facade.getSnapshot().status.identity).toBeNull();
   });
 
   it('scrubs tokens and auth headers cleanly', () => {

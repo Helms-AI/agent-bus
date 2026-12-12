@@ -308,6 +308,14 @@ func LoadConfig(opts LoadOptions) (*Config, error) {
 			return nil, err
 		}
 		resolveTrustedPaths(profObj, filepath.Dir(profPath))
+		// Only a trusted profile may opt out of inheriting user credentials,
+		// extensions and registry entries when connecting to another broker.
+		if isolated, _ := profObj["isolated"].(bool); isolated {
+			raw = BuiltinDefaults()
+			clear(prov)
+			markProvenance(raw, "", "built-in", prov)
+			sources = nil
+		}
 		raw = canonical.DeepMerge(raw, profObj).(map[string]any)
 		markProvenance(profObj, "", profPath, prov)
 		sources = append(sources, profPath)

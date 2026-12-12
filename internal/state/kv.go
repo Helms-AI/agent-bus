@@ -436,6 +436,21 @@ func (k *KVState) MarkHandled(ctx context.Context, agent, id, how string) (bool,
 	return k.rows.Once(ctx, "handled."+id, how)
 }
 
+func (k *KVState) IsDeferred(ctx context.Context, agent, id string) (bool, error) {
+	if err := k.checkAgent(agent); err != nil {
+		return false, err
+	}
+	v, err := k.rows.Value(ctx, "deferred."+id)
+	return v != nil, err
+}
+
+func (k *KVState) MarkDeferred(ctx context.Context, agent, id string) (bool, error) {
+	if err := k.checkAgent(agent); err != nil {
+		return false, err
+	}
+	return k.rows.Once(ctx, "deferred."+id, true)
+}
+
 func (k *KVState) IsAnnounced(ctx context.Context, agent, id string) (bool, error) {
 	if err := k.checkAgent(agent); err != nil {
 		return false, err
@@ -787,7 +802,7 @@ func (o *KVOutbox) Submit(ctx context.Context, key string, input any, envelope m
 			} else {
 				routeRes = map[string]any{"ok": true}
 			}
-			updated, _ := o.kv.rows.Change(ctx, kvKey, func(old any) (any, bool, any, error) {
+			updated, updateErr := o.kv.rows.Change(ctx, kvKey, func(old any) (any, bool, any, error) {
 				cur, _ := old.(map[string]any)
 				if cur == nil {
 					cur = rec
@@ -796,10 +811,17 @@ func (o *KVOutbox) Submit(ctx context.Context, key string, input any, envelope m
 				if d == nil {
 					d = map[string]any{}
 				}
+				if previous, ok := d[r].(map[string]any); ok && previous["ok"] == true {
+					// A failed retry cannot revoke a receipt already confirmed by a peer.
+					return nil, true, cur, nil
+				}
 				d[r] = routeRes
 				cur["destinations"] = d
 				return cur, false, cur, nil
 			})
+			if updateErr != nil {
+				return rec, updateErr
+			}
 			if um, ok := updated.(map[string]any); ok {
 				rec = um
 			}

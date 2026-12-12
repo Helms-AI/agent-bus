@@ -3,6 +3,7 @@ import { useEffect } from 'preact/hooks';
 import {
   buildActorDisplayMap,
   canOperatorAck,
+  indexAnswers,
   isOwnMailboxEnvelope,
   resolveActors,
   waitsForAnswer,
@@ -122,7 +123,7 @@ export function DetailsContext() {
           canReply={mode === 'operator' && (room?.state ?? 'open') === 'open'}
           canAck={mode === 'operator' && canOperatorAck(env, operator, self)}
           ackBusy={isBusy('ack', env.id)}
-          waiting={waitsForAnswer(env, new Set(snap.openRequestIds))}
+          waiting={waitsForAnswer(env, new Set(snap.openRequestIds), indexAnswers(snap.envelopes))}
           showDelivery={isOwnMailboxEnvelope(env, mode, self, operator)}
           activeThreadFilter={route.params['thread'] ?? null}
           onReply={(id) => {

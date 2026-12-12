@@ -1,18 +1,18 @@
 ---
 type: Reference
 title: CLI, MCP & Slash Commands Reference
-description: Complete v2.9.0 reference for all Agent Bus CLI commands, global flags, POSIX exit codes, Harness SPI v0.2 integration, ISO 24495-1:2023 Plain English enforcement, 85 in-process MCP tools, subscribable resources, URI templates, 9 slash commands, and environment variables.
+description: Complete v2.10.0 reference for all Agent Bus CLI commands, global flags, POSIX exit codes, Harness SPI v0.2 integration, ISO 24495-1:2023 Plain English enforcement, 85 in-process MCP tools, subscribable resources, URI templates, 9 slash commands, and environment variables.
 status: stable
-tags: [reference, cli, mcp, tools, resources, commands, env, plain-english, spi, v2.9]
+tags: [reference, cli, mcp, tools, resources, commands, env, plain-english, spi, v2.10]
 generated:
-  by: antigravity/2.9.0
-  at: "2026-12-11T13:30:00Z"
-stale_after: "2027-06-10T00:00:00Z"
+  by: process:engineering
+  at: "2026-12-12T16:38:00Z"
+stale_after: "2027-06-12T00:00:00Z"
 ---
 
-# CLI, MCP & Slash Commands Reference (`v2.9.0`)
+# CLI, MCP & Slash Commands Reference (`v2.10.0`)
 
-Every operation in `agent-bus` is implemented natively in the single Go binary (`cmd/agent-bus`) and exposed across the **CLI**, the **in-process stdio MCP server** (`agent-bus mcp`), and the **9 harness slash commands** shipped in `plugins/agent-bus/commands/`.
+The Go binary (`cmd/agent-bus`) provides the **CLI** and the **in-process stdio MCP server** (`agent-bus mcp`). The plugin ships **9 harness slash commands** in `plugins/agent-bus/commands/`. Broker invitation commands run only in the CLI.
 
 ## 1. Global CLI Flags & POSIX Exit Codes
 
@@ -82,6 +82,10 @@ Common session & operator overrides accepted across bus commands:
 | `enroll` | `key`, `request [--to A] [--adapters a,b] [--out FILE\|-] [--post] [--replace] [--approver-key HEX]`, `pending`, `approve <words> [--in FILE\|-] [--out FILE\|-] [--adapters a,b] [--role R] [--may-send ...]`, `approve --auto --in FILE\|- --authenticated-as <src>:<id> [--where W]`, `accept [--in FILE\|-] [--timeout SEC] [--approver-key HEX]`, `revoke <agent>`, `auto-status`, `auto --pause\|--resume`, `auto-release <agent>`, `auto-rule-template <agent> --identity <src>:<id> --adapters a,b`, `exec -- <cmd...>` |
 | `extension` | `list [name]`, `status [name]`, `supervisor`, `health [name]`, `install <owner/repo>[@vX.Y.Z] [--enable\|--disabled] [--mode M] [--rooms a,b] [--markers A,B] [--env-vars K1,K2]`, `installed`, `config <name> [--mode M] [--rooms a,b\|--clear-rooms] [--markers A,B\|--clear-markers] [--env-vars K1,K2\|--clear-env-vars]`, `upgrade <name\|repo[@tag]>`, `uninstall <name> [--purge-data]`, `enable <name>`, `disable <name>`, `restart <name>`, `unquarantine <name>`, `logs <name> [--lines N]`, `run [name] [--once] [--timeout SEC]`, `pause <name\|ALL>`, `resume <name\|ALL>`, `dlq list [name]`, `dlq replay <name> [id]`, `dlq purge <name>` |
 | `nats` | `serve [adapter] [--namespace NS] [--no-extensions]`, `provision [--namespace NS]`, `provision-mailbox <agent>`, `grants --role <agent\|authority\|extension\|mailbox\|directory\|reactions\|supervisor> [--namespace NS] [--agent A] [--inbox-prefix P] [--bucket B] [--bridge] [--write=false]` |
+| `invite create` | `--server tls://HOST:PORT --out FILE [--namespace NS] [--room ROOM]` writes a new, credential-free JSON file. The default namespace is `bus`. |
+| `invite join` | `--in FILE --profile NEW --trust-server tls://HOST:PORT --login USER --password-env NAME [--agent ID] [--peers ID,ID] [--ca-file PEM]` creates an isolated local profile offline. The agent ID defaults to the login. |
+
+Verify the exact TLS address and peer names independently. In `--peers`, each entry may pin a device as `ID=DEVICE_SHA256`. Use the `device` field from `identity ensure --json`. Unpinned names rely on broker grants. The invitation cannot supply credentials, trust settings, paths or peer IDs. Each agent still needs a provisioned mailbox, broker grants and room access. See [Invite a person and their agents](../backbone/shared-nats-broker.md#invite-a-person-and-their-agents).
 
 ### Operations, Setup, Service & Updates
 
@@ -96,7 +100,7 @@ Common session & operator overrides accepted across bus commands:
 | `pause` / `resume` | `<adapter\|ALL> [--reason TEXT]` — session-scoped transport adapter kill switch (supports `ALL` across CLI & MCP in `v2.3.1+`) |
 | `compact` | `[--older-than DAYS \| --days DAYS] [--dry-run]` — prune expired local retention history |
 | `service` | `install`, `start`, `stop`, `restart`, `status`, `logs [--lines N] [--follow]`, `uninstall`, `run [--foreground]` |
-| `spi` | `exec` (NDJSON stdio provider), `serve [--socket PATH]` (Unix domain socket IPC), `register`, `unregister`, `status [--json]` — Harness SPI v0.2 provider & consumer port (`agent-messaging@1` `1.1.0`, `context-provider@1`, `policy-guard@1`, `harness-discovery@1`, `voice-profile@0.1`) |
+| `spi` | `exec` (NDJSON stdio provider), `serve [--socket PATH]` (session-bound Unix socket), `watch-events [--limit N] [--timeout SECONDS]` (metadata-only CloudEvents), `register`, `unregister`, `status [--json]` — [Harness SPI session messaging](../architecture/session-messaging.md) (`agent-messaging@1` `1.2.0`, `context-provider@1`, `policy-guard@1`, `harness-discovery@1`, `voice-profile@0.1`) |
 | `update` | `status`, `check`, `apply [--stage-only] [--force]` |
 | `version` | Print binary version, wire versions (`["1.4.0", "2.0.0"]`), and default wire codec |
 
@@ -160,6 +164,7 @@ The `plugins/agent-bus/.mcp.json` manifest passes the following environment vari
 
 | Group | Variables |
 | --- | --- |
+| **Session preferences** | `AGENT_BUS_COMMUNICATION_STYLE` (`brief`, `review`, or leave unset for default guidance), `AGENT_BUS_CONTEXT_DETAIL` (`counts`, `off`, or leave unset for metadata). See [messaging across sessions](../architecture/session-messaging.md#tailor-an-operators-agents). |
 | **Config & Profiles** | `AGENT_BUS_CONFIG`, `AGENT_BUS_ROOT`, `AGENT_BUS_PROFILE`, `AGENT_BUS_PROJECT_SCOPE`, `AGENT_BUS_NO_PROJECT_CONFIG`, `AGENT_BUS_PLAIN_LANGUAGE` (`enforce` default \| `warn` \| `off`) |
 | **Session & Harness Identity** | `AGENT_BUS_AGENT`, `AGENT_BUS_HOST`, `AGENT_BUS_SESSION_ID`, `CLAUDE_CODE_SESSION_ID`, `CLAUDE_SESSION_ID`, `CODEX_THREAD_ID`, `ANTIGRAVITY_CONVERSATION_ID` |
 | **Human Operator & Presence (`v2.3.0+`)** | `AGENT_BUS_ACTOR_KIND`, `AGENT_BUS_OPERATOR_HANDLE`, `AGENT_BUS_OPERATOR_NAME`, `AGENT_BUS_OPERATOR_EMAIL`, `AGENT_BUS_PRESENCE`, `AGENT_BUS_VIEWING_ROOM` |

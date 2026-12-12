@@ -36,9 +36,15 @@ Protocol, Enrollment & Backbone:
   enroll <key|request|pending|approve|accept|revoke|auto-status|auto|auto-release|auto-rule-template|exec>
   extension <list|status|health|install|installed|upgrade|uninstall|enable|disable|config|supervisor|restart|unquarantine|logs|pause|resume|dlq|run>
   nats <serve|provision|provision-mailbox|grants>
+  invite create --server tls://HOST:PORT [--namespace NAME] [--room ROOM] --out FILE
+  invite join --in FILE --profile NEW --trust-server tls://HOST:PORT --login USER
+              --password-env NAME [--agent ID] [--peers ID,ID] [--ca-file PEM]
+    Verify the broker address independently. Join writes a local profile offline.
+    Supply --peers with trusted IDs or ID=DEVICE_SHA256 pairs.
+    Broker grants and room membership require separate approval.
 
 Operations & Runtime:
-  mcp | setup | init | doctor | config explain | status | pause | resume | compact | spi <exec|serve|register|unregister|status>
+  mcp | setup | init | doctor | config explain | status | pause | resume | compact | spi <exec|serve|watch-events|register|unregister|status>
   service <install|start|stop|restart|status|logs|uninstall|run>
   update <check|apply>
 `
@@ -81,6 +87,8 @@ func Run(ctx context.Context, argv []string, rt Runtime) int {
 		err = cmdMCP(ctx, &rt, flags)
 	case "init":
 		err = cmdInit(&rt, flags)
+	case "invite":
+		err = cmdInvite(&rt, rest, flags)
 	case "doctor":
 		code, err = cmdDoctor(ctx, &rt, flags)
 	case "config":

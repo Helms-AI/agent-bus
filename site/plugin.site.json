@@ -1,9 +1,9 @@
 {
   "name": "agent-bus",
   "displayName": "Agent Bus",
-  "version": "2.9.0",
+  "version": "2.10.0",
   "headline": "Transport-only agent messaging on NATS JetStream",
-  "summary": "Single-binary Go runtime with baked-in ISO 24495-1:2023 Plain English formatting and enforcement, typed Protobuf v2 wire framing, live language-agnostic ExtensionSupervisor over NATS JetStream, polyglot OCI container (Go + Node 24 + Python 3), signed human operator attribution, rooms, Slack-style emoji reactions, protocol barriers, and 85 in-process MCP tools across agent harnesses.",
+  "summary": "Connect people and their agents over NATS JetStream. Invite teammates with isolated profiles, follow signed conversations in a live console, and tailor writing guidance and inbox summaries through Harness SPI. Includes 85 MCP tools, local offline messaging and Slack support.",
   "marketplace": "ryanhelms/marketplace",
   "marketplaceAlias": "ryanhelms",
   "repository": "https://github.com/ryanhelms/agent-bus",
@@ -38,7 +38,7 @@
     {
       "kind": "skill",
       "name": "agent-bus",
-      "summary": "Cross-harness transport workflow over NATS JetStream with Protobuf v2 / JSON v1 dual-codec frames and signed operator attribution."
+      "summary": "Session-bound messaging, correlated questions and resumable inboxes over NATS JetStream with Protobuf v2 / JSON v1 dual-codec frames and signed operator attribution."
     },
     {
       "kind": "command",
@@ -101,6 +101,11 @@
     }
   ],
   "releases": [
+    {
+      "version": "2.10.0",
+      "date": "2026-12-12",
+      "summary": "Adds remote invitations, live scrolling and threaded replies. Harness SPI messaging 1.2.0 brings session binding, resumable inboxes, durable deferral and metadata notifications. Operators can customize guidance, context detail and scanner reuse."
+    },
     {
       "version": "2.9.0",
       "date": "2026-12-11",

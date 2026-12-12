@@ -282,6 +282,13 @@ func (c *Context) Inbox(ctx context.Context, opts InboxOptions) (*router.Receive
 		row["cursor"] = m.Cursor
 		row["held"] = m.Held
 		row["handled"] = m.Handled
+		if !m.Handled && c.State != nil {
+			if deferred, err := c.State.IsDeferred(ctx, c.Router.Self, m.Envelope.ID); err != nil {
+				return nil, nil, err
+			} else if deferred {
+				row["disposition"] = "deferred"
+			}
+		}
 		row["kind"] = kind
 		if replyIDs[m.Envelope.ID] {
 			row["class"] = "reply"
@@ -294,6 +301,7 @@ func (c *Context) Inbox(ctx context.Context, opts InboxOptions) (*router.Receive
 
 // ReplyOptions parameterizes Reply.
 type ReplyOptions struct {
+	Subject      string
 	ID           string
 	Body         string
 	Marker       string
@@ -307,6 +315,40 @@ type ReplyOptions struct {
 
 // Reply answers an inbound message by ID or unique prefix, marks handled via WithAckClaims if configured, and flushes ACKs.
 func (c *Context) Reply(ctx context.Context, opts ReplyOptions) (map[string]any, error) {
+	target, err := c.resolveReply(ctx, opts.ID, false)
+	if err != nil {
+		return nil, err
+	}
+	result, err := c.sendReply(ctx, opts, target)
+	if err != nil {
+		return nil, err
+	}
+	out := FormatSendResult(result.send, opts.SubmissionID)
+	out["acked"] = result.acked
+	out["ack_sent"] = result.ackSent
+	out["ack_failed"] = result.ackFailed
+	return out, nil
+}
+
+type replyTarget struct {
+	item       router.InboxItem
+	fromOutbox bool
+	address    string
+	room       *string
+}
+
+type replyDelivery struct {
+	send      *router.SendResult
+	acked     []string
+	ackSent   []map[string]any
+	ackFailed []map[string]any
+}
+
+// An SPI caller must match an exact ID. The CLI also supports a unique prefix.
+func (c *Context) resolveReply(ctx context.Context, id string, exact bool) (*replyTarget, error) {
+	matches := func(candidate string) bool {
+		return candidate == id || (!exact && strings.HasPrefix(candidate, id))
+	}
 	if c.Router == nil {
 		return nil, buserr.New("bad_config", "router not initialized")
 	}
@@ -314,9 +356,12 @@ func (c *Context) Reply(ctx context.Context, opts ReplyOptions) (map[string]any,
 	if err != nil {
 		return nil, err
 	}
+	if exact && len(rcv.Errors) > 0 {
+		return nil, buserr.New("network", "incomplete inbox while resolving reply target")
+	}
 	var hits []router.InboxItem
 	for _, m := range rcv.Messages {
-		if m.Envelope != nil && (m.Envelope.ID == opts.ID || strings.HasPrefix(m.Envelope.ID, opts.ID)) {
+		if m.Envelope != nil && matches(m.Envelope.ID) {
 			hits = append(hits, m)
 		}
 	}
@@ -346,10 +391,10 @@ func (c *Context) Reply(ctx context.Context, opts ReplyOptions) (map[string]any,
 				continue
 			}
 			for _, m := range hist {
-				if m.Envelope == nil {
+				if m.Envelope == nil || m.Envelope.From != c.Router.Self {
 					continue
 				}
-				if m.Envelope.ID != opts.ID && !strings.HasPrefix(m.Envelope.ID, opts.ID) {
+				if !matches(m.Envelope.ID) {
 					continue
 				}
 				if _, dup := seen[m.Envelope.ID]; dup {
@@ -367,7 +412,7 @@ func (c *Context) Reply(ctx context.Context, opts ReplyOptions) (map[string]any,
 		fromOutbox = len(hits) > 0
 	}
 	if len(hits) != 1 {
-		return nil, buserr.New("usage", fmt.Sprintf("%s matches %d messages in your inbox or outbox", opts.ID, len(hits)))
+		return nil, buserr.New("usage", fmt.Sprintf("%s matches %d messages in your inbox or outbox", id, len(hits)))
 	}
 	orig := hits[0]
 	e := orig.Envelope
@@ -382,65 +427,89 @@ func (c *Context) Reply(ctx context.Context, opts ReplyOptions) (map[string]any,
 		rm := *e.Room
 		roomPtr = &rm
 	}
+	return &replyTarget{item: orig, fromOutbox: fromOutbox, address: target, room: roomPtr}, nil
+}
+
+func (c *Context) sendReply(ctx context.Context, opts ReplyOptions, target *replyTarget) (*replyDelivery, error) {
+	orig := target.item
+	e := orig.Envelope
 	marker := "ANSWER"
 	if opts.Marker != "" {
 		marker = strings.ToUpper(opts.Marker)
 	}
-	open := !fromOutbox && !orig.Handled && !opts.Keep
+	subject := e.Subject
+	if opts.Subject != "" {
+		subject = opts.Subject
+	}
+	open := !target.fromOutbox && !orig.Handled && !opts.Keep
 
-	var out map[string]any
+	var out *replyDelivery
 	work := func(held []*envelope.Envelope) error {
 		if open && len(held) == 0 {
 			return buserr.New("claimed_elsewhere", "Another session of this agent is handling this message. Nothing was sent.")
 		}
 		res, sErr := c.Router.Send(ctx, router.SendRequest{
 			SubmissionID: opts.SubmissionID,
-			To:           target,
-			Room:         roomPtr,
+			To:           target.address,
+			Room:         target.room,
 			Marker:       marker,
-			Subject:      e.Subject,
+			Subject:      subject,
 			Body:         opts.Body,
 			Thread:       e.Thread,
 			ReplyTo:      &e.ID,
 			Needs:        opts.Needs,
 			TTL:          opts.TTLSeconds,
-			Refs:         opts.Refs,
+			Refs:         inheritCorrelation(e, opts.Refs),
 		})
 		if sErr != nil {
 			return sErr
 		}
-		whole := len(res.Failed) == 0
+		whole := len(res.Failed) == 0 && len(res.Receipts) > 0
 		acked := []string{}
 		var ackSent, ackFailed []map[string]any
-		if whole && len(held) > 0 {
+		if whole && open && len(held) > 0 {
 			if e.Needs == "ack" && !opts.NoReply {
 				_ = QueueAck(ctx, c.Router, e)
 				ackSent, ackFailed, _ = FlushAcks(ctx, c.Router)
 			}
-			_ = c.Router.MarkHandled(ctx, []router.InboxItem{orig}, "accepted")
+			if err := c.Router.MarkHandled(ctx, []router.InboxItem{orig}, "accepted"); err != nil {
+				return err
+			}
 			acked = append(acked, e.ID)
 		}
-		out = FormatSendResult(res, opts.SubmissionID)
 		if ackSent == nil {
 			ackSent = []map[string]any{}
 		}
 		if ackFailed == nil {
 			ackFailed = []map[string]any{}
 		}
-		out["acked"] = acked
-		out["ack_sent"] = ackSent
-		out["ack_failed"] = ackFailed
+		out = &replyDelivery{send: res, acked: acked, ackSent: ackSent, ackFailed: ackFailed}
 		return nil
 	}
 
 	if open && c.Identity != nil {
-		if err := c.Identity.WithAckClaims(ctx, []*envelope.Envelope{e}, work); err != nil {
+		// A shared-mailbox claim becomes terminal on callback success. Keep
+		// partial delivery retryable and still return the per-route receipts.
+		incomplete := buserr.New("partial", "incomplete reply delivery")
+		err := c.Identity.WithAckClaims(ctx, []*envelope.Envelope{e}, func(held []*envelope.Envelope) error {
+			if err := work(held); err != nil {
+				return err
+			}
+			if len(out.send.Failed) > 0 || len(out.send.Receipts) == 0 {
+				return incomplete
+			}
+			return nil
+		})
+		if err != nil && err != incomplete {
 			return nil, err
 		}
 	} else {
 		if err := work([]*envelope.Envelope{e}); err != nil {
 			return nil, err
 		}
+	}
+	if out == nil {
+		return nil, buserr.New("claimed_elsewhere", "another session is handling this message")
 	}
 	return out, nil
 }
@@ -507,6 +576,21 @@ func (c *Context) Ack(ctx context.Context, opts AckOptions) (map[string]any, err
 		}
 	}
 
+	result, err := c.acknowledgeItems(ctx, chosen, "accepted", opts.NoReply)
+	if err != nil {
+		return nil, err
+	}
+	return map[string]any{"acked": result.acked, "failed": result.failed}, nil
+}
+
+type acknowledgment struct {
+	acked  []string
+	failed []map[string]any
+}
+
+// Both native and SPI acknowledgments take the same signed claim before
+// committing a terminal disposition or dispatching a requested receipt.
+func (c *Context) acknowledgeItems(ctx context.Context, chosen []router.InboxItem, how string, noReply bool) (*acknowledgment, error) {
 	envs := make([]*envelope.Envelope, 0, len(chosen))
 	byID := make(map[string]router.InboxItem, len(chosen))
 	for _, m := range chosen {
@@ -523,15 +607,21 @@ func (c *Context) Ack(ctx context.Context, opts AckOptions) (map[string]any, err
 			if it, ok := byID[e.ID]; ok {
 				heldItems = append(heldItems, it)
 			}
-			if !opts.NoReply && e.Needs == "ack" {
-				_ = QueueAck(ctx, c.Router, e)
+			if !noReply && e.Needs == "ack" {
+				if err := QueueAck(ctx, c.Router, e); err != nil {
+					return err
+				}
 			}
 			acked = append(acked, e.ID)
 		}
-		if len(held) > 0 && !opts.NoReply {
-			_, ackFailed, _ = FlushAcks(ctx, c.Router)
+		if len(held) > 0 && !noReply {
+			var err error
+			_, ackFailed, err = FlushAcks(ctx, c.Router)
+			if err != nil {
+				return err
+			}
 		}
-		return c.Router.MarkHandled(ctx, heldItems, "accepted")
+		return c.Router.MarkHandled(ctx, heldItems, how)
 	}
 
 	if c.Identity != nil && len(envs) > 0 {
@@ -547,7 +637,7 @@ func (c *Context) Ack(ctx context.Context, opts AckOptions) (map[string]any, err
 	if ackFailed == nil {
 		ackFailed = []map[string]any{}
 	}
-	return map[string]any{"acked": acked, "failed": ackFailed}, nil
+	return &acknowledgment{acked: acked, failed: ackFailed}, nil
 }
 
 // Threads summarizes inbound+outbox message threads and unhandled counts.

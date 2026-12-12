@@ -4,7 +4,7 @@ import { homedir } from "node:os";
 import { delimiter, dirname, isAbsolute, join, resolve } from "node:path";
 
 export const EXPECTED_WIRE_VERSION = "1.4.0";
-export const MIN_BINARY_VERSION = "2.9.0";
+export const MIN_BINARY_VERSION = "2.10.0";
 
 export function parseSemver(raw) {
   const clean = String(raw || "").trim().replace(/^v/, "").split(/[+-]/)[0];

@@ -555,10 +555,10 @@ async function runGoSetup(
  * (binary install, OS service + TLS + profile setup, connectivity verification),
  * emitting transparent progress lines and returning the final ready-and-connected summary.
  */
-function ensureSpiRegistered(env, version) {
+function ensureSpiRegistered(env, version, trustedBinary) {
   try {
     const pluginRoot = dirname(dirname(fileURLToPath(import.meta.url)));
-    registerAgentBusSpiProviders({ env, pluginRoot, version: version || MIN_BINARY_VERSION });
+    registerAgentBusSpiProviders({ env, pluginRoot, trustedBinary, version: version || MIN_BINARY_VERSION });
   } catch {
     // fail-open: SPI registration never blocks bootstrap readiness
   }
@@ -581,7 +581,7 @@ export async function ensureReady({
 } = {}) {
   const initial = detectState({ env, cwd, profile });
   if (initial.ready && !force) {
-    ensureSpiRegistered(env, initial.binary.version);
+    ensureSpiRegistered(env, initial.binary.version, initial.binary.binPath);
     const st = skipStatusQuery ? null : await queryRuntimeStatus(initial.binary.binPath, env);
     const readyMode = resolveReadyMode(initial);
     const activeNatsUrl = resolveActiveNatsUrl(initial);
@@ -633,6 +633,7 @@ export async function ensureReady({
     async () => {
       const current = detectState({ env, cwd, profile });
       if (current.ready && !force) {
+        ensureSpiRegistered(env, current.binary.version, current.binary.binPath);
         const st = skipStatusQuery ? null : await queryRuntimeStatus(current.binary.binPath, env);
         const readyMode = resolveReadyMode(current);
         const activeNatsUrl = resolveActiveNatsUrl(current);
@@ -698,6 +699,7 @@ export async function ensureReady({
       if (installedBinary && !explicitSetupRequested) {
         const postInstall = detectState({ env, cwd, profile });
         if (postInstall.ready) {
+          ensureSpiRegistered(env, postInstall.binary.version || binVersion, binPath);
           const st = skipStatusQuery ? null : await queryRuntimeStatus(binPath, env);
           const readyMode = resolveReadyMode(postInstall);
           const activeNatsUrl = resolveActiveNatsUrl(postInstall);
@@ -770,7 +772,7 @@ export async function ensureReady({
         identity: setupRes?.identity,
       });
       emit(`[agent-bus] ${readyMessage}`);
-      ensureSpiRegistered(env, setupRes?.version || binVersion);
+      ensureSpiRegistered(env, setupRes?.version || binVersion, binPath);
 
       return {
         ok: true,

@@ -20,6 +20,18 @@ jobs:
         with:
           go-version-file: go.mod
           cache: true
+      - name: Review pinned Harness SPI capabilities
+        run: node scripts/review-spi.mjs
+      - name: Compare published Harness SPI capabilities
+        shell: bash
+        run: |
+          index="$RUNNER_TEMP/harness-spi-index.json"
+          if curl -fsS --proto '=https' --max-time 12 --max-filesize 4194304 \
+            https://harness-spi.helms.ai/v0.1/contracts/index.json -o "$index"; then
+            node scripts/review-spi.mjs --index "$index" | tee -a "$GITHUB_STEP_SUMMARY"
+          else
+            echo "::warning::Published SPI catalog unavailable. Offline checks completed."
+          fi
       - name: Install nats-server for NATS integration tests
         run: |
           NATS_VER=v2.15.3

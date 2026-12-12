@@ -1028,7 +1028,7 @@ func Run(ctx context.Context, opts Options, logOut io.Writer) error {
 
 	spiCtx, spiCancel := context.WithCancel(ctx)
 	spiSockPath := spi.DefaultSocketPath(opts.Env)
-	if spiSockPath != "" && opts.Env["AGENT_BUS_DISABLE_SPI_IPC"] != "1" {
+	if spiSockPath != "" && opts.Env["HARNESS_SPI_SESSION_BINDING"] != "" && opts.Env["AGENT_BUS_DISABLE_SPI_IPC"] != "1" {
 		go func() {
 			if sErr := bus.ServeSPIUnixSocket(spiCtx, bus.SPIProviderOptions{
 				CWD:     opts.CWD,

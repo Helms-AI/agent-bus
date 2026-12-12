@@ -13,6 +13,7 @@ import {
   formatPeerFacts,
   formatRoomPresence,
   groupThreads,
+  indexAnswers,
   isOwnMailboxEnvelope,
   plural,
   scopeKeyOf,
@@ -79,11 +80,13 @@ export function ConversationPage() {
   const threadFilter = route.params['thread'] ?? '';
   const needsOnly = route.params['filter'] === 'needs';
 
+  const chronological = route.params['order'] !== 'threads';
+  const answers = indexAnswers(envelopes);
   const scoped = filterEnvelopesByScope(envelopes, scope, openRequestIds, timeoutIds);
   const threaded = threadFilter ? scoped.filter((e) => e.thread === threadFilter) : scoped;
-  const waitingCount = threaded.filter((e) => waitsForAnswer(e, openSet)).length;
-  const visible = needsOnly ? threaded.filter((e) => waitsForAnswer(e, openSet)) : threaded;
-  const groups = groupThreads(visible, { activeThread: threadFilter });
+  const waitingCount = threaded.filter((e) => waitsForAnswer(e, openSet, answers)).length;
+  const visible = needsOnly ? threaded.filter((e) => waitsForAnswer(e, openSet, answers)) : threaded;
+  const groups = groupThreads(visible, { activeThread: threadFilter, chronological });
   const envById = new Map(envelopes.map((e) => [e.id, e]));
 
   const actorLabels = buildActorDisplayMap(
@@ -140,7 +143,7 @@ export function ConversationPage() {
   let introText = 'Envelopes addressed to this console’s identity, from every room and every agent.';
   if (scope.kind === 'requests') {
     title = introTitle = 'Open requests';
-    introText = 'Envelopes that asked for an answer and have not had one yet.';
+    introText = 'Requests that still need a reply from one or more recipients.';
     subtitle = plural(openRequestIds.length, 'request waits', 'requests wait');
   } else if (scope.kind === 'timeouts') {
     title = introTitle = 'Timeouts';
@@ -191,16 +194,30 @@ export function ConversationPage() {
   const presence = activeRoom ? formatRoomPresence(activeRoom) : null;
   const headActions = (
     <>
+      {!threadFilter && threaded.length > 0 && (scope.kind === 'room' || scope.kind === 'direct') ? (
+        <SegmentedControl
+          label="Message order"
+          value={chronological ? 'live' : 'threads'}
+          options={[
+            { value: 'live', label: 'Timeline' },
+            { value: 'threads', label: 'Threads' },
+          ]}
+          onChange={(v) => setQueryParam('order', v === 'threads' ? 'threads' : '')}
+        />
+      ) : null}
       {threaded.length > 0 && scope.kind !== 'requests' ? (
         <SegmentedControl
           label="Show envelopes"
           value={needsOnly ? 'needs' : 'all'}
           options={[
             { value: 'all', label: 'All' },
-            { value: 'needs', label: 'Needs answer', count: waitingCount },
+            { value: 'needs', label: hasIdentity ? 'Needs answer' : 'Unanswered', count: waitingCount },
           ]}
           onChange={(v) => setQueryParam('filter', v === 'needs' ? 'needs' : '')}
         />
+      ) : null}
+      {activeRoom?.state === 'open' ? (
+        <a className="ck-mini" href={`#/enrollment?room=${encodeURIComponent(activeRoom.name)}`}>Invite</a>
       ) : null}
       {activeRoom ? (
         <button type="button" className="ck-people" onClick={() => selectItem({ kind: 'room', name: activeRoom.name })}>
@@ -281,7 +298,8 @@ export function ConversationPage() {
         index={index}
         selected={selectedId === env.id}
         highlighted={highlightedId === env.id}
-        waiting={waitsForAnswer(env, openSet)}
+        waiting={waitsForAnswer(env, openSet, answers)}
+        answers={answers.get(env.id) ?? null}
         showHeld={env.held && !env.handled && isOwnMailboxEnvelope(env, mode, selfIdentity, operator)}
         rootSubject={rootSubject}
         parentLabel={parentLabel}
@@ -345,7 +363,7 @@ export function ConversationPage() {
       markers={snap?.protocol.head?.markers ?? []}
       draft={drafts[scopeKey] ?? EMPTY_DRAFT}
       replyingTo={
-        replyEnv ? { envelope: replyEnv, displayName: labelOf(replyEnv), waiting: waitsForAnswer(replyEnv, openSet) } : null
+        replyEnv ? { envelope: replyEnv, displayName: labelOf(replyEnv), waiting: waitsForAnswer(replyEnv, openSet, answers) } : null
       }
       sentenceLimit={limitFromConfig ?? DEFAULT_SENTENCE_WORD_LIMIT}
       sentenceLimitFromConfig={limitFromConfig !== null}
@@ -377,7 +395,7 @@ export function ConversationPage() {
           getKey={(g) => g.root.id}
           getChildren={(g) => g.replies}
           getChildKey={(r) => r.id}
-          scopeKey={`${scopeKey}:${threadFilter}:${needsOnly ? 'n' : ''}`}
+          scopeKey={`${scopeKey}:${threadFilter}:${needsOnly ? 'n' : ''}:${chronological}`}
           jumpTargetKey={jump.key}
           jumpNonce={jump.nonce}
           onHighlightKey={flash}

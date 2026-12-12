@@ -43,6 +43,8 @@ type Store interface {
 	SetFloor(ctx context.Context, agent, adapter, cursor string) error
 	AdvanceFloor(ctx context.Context, agent, adapter, expected, next string) error
 	Rejection(ctx context.Context, agent, adapter, cursor string, reason ...any) (any, error)
+	IsDeferred(ctx context.Context, agent, id string) (bool, error)
+	MarkDeferred(ctx context.Context, agent, id string) (bool, error)
 	IsHandled(ctx context.Context, agent, id string) (bool, error)
 	MarkHandled(ctx context.Context, agent, id, how string) (bool, error)
 	HandledHow(ctx context.Context, agent, id string) (string, error)
@@ -316,6 +318,28 @@ func (s *FileState) boolMarkerPath(kind, agent, id string) (string, error) {
 	return filepath.Join(s.root, kind, agent, id), nil
 }
 
+// Deferred markers never advance the contiguous read floor. A terminal handled
+// record always takes precedence when the mailbox is projected.
+func (s *FileState) IsDeferred(_ context.Context, agent, id string) (bool, error) {
+	p, err := s.boolMarkerPath("deferred", agent, id)
+	if err != nil {
+		return false, err
+	}
+	_, err = os.Stat(p)
+	if os.IsNotExist(err) {
+		return false, nil
+	}
+	return err == nil, err
+}
+
+func (s *FileState) MarkDeferred(_ context.Context, agent, id string) (bool, error) {
+	p, err := s.boolMarkerPath("deferred", agent, id)
+	if err != nil {
+		return false, err
+	}
+	return s.createExclusiveJSON(p, s.nowISO())
+}
+
 func (s *FileState) IsAnnounced(_ context.Context, agent, id string) (bool, error) {
 	p, err := s.boolMarkerPath("announced", agent, id)
 	if err != nil {
@@ -384,81 +408,75 @@ func (s *FileState) Once(_ context.Context, key string) (bool, error) {
 	return s.createExclusiveJSON(p, s.nowISO())
 }
 
-func (s *FileState) QueueAck(_ context.Context, _ string, id string, record map[string]any) (bool, error) {
-	// Match Node FileState layout: acks/<adapter>/<sha256(id)>.json (fallback "default" if no adapter in record)
-	adapter := "default"
-	if a, ok := record["adapter"].(string); ok && a != "" {
-		adapter = a
+// Match the Node layout. Only the owning endpoint can flush or retire its
+// pending ACK. Never infer a sender by scanning unrelated agent directories.
+func (s *FileState) ackDirectory(agent string) (string, error) {
+	if err := validateSafeSegment("agent", agent, SafeKeyRe); err != nil {
+		return "", err
 	}
-	if err := validateSafeSegment("adapter", adapter, AdaptKeyRe); err != nil {
-		return false, err
-	}
-	p := filepath.Join(s.root, "acks", adapter, crypto.SHA256Hex([]byte(id))+".json")
-	raw, _ := json.MarshalIndent(record, "", "  ")
-	raw = append(raw, '\n')
-	if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
-		return false, err
-	}
-	f, err := os.OpenFile(p, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
-	if err != nil {
-		if os.IsExist(err) {
-			return false, nil
-		}
-		return false, err
-	}
-	_, _ = f.Write(raw)
-	_ = f.Close()
-	return true, nil
+	return filepath.Join(s.root, "acks", agent), nil
 }
 
-func (s *FileState) PendingAcks(_ context.Context, _ string) ([]map[string]any, error) {
-	base := filepath.Join(s.root, "acks")
-	adapters, err := os.ReadDir(base)
+func (s *FileState) QueueAck(_ context.Context, agent string, id string, record map[string]any) (bool, error) {
+	dir, err := s.ackDirectory(agent)
 	if err != nil {
-		if os.IsNotExist(err) {
-			return []map[string]any{}, nil
-		}
+		return false, err
+	}
+	raw, err := json.Marshal(record)
+	if err != nil {
+		return false, err
+	}
+	return publishIntent(filepath.Join(dir, crypto.SHA256Hex([]byte(id))+".json"), raw)
+}
+
+func (s *FileState) PendingAcks(_ context.Context, agent string) ([]map[string]any, error) {
+	dir, err := s.ackDirectory(agent)
+	if err != nil {
 		return nil, err
 	}
-	var out []map[string]any
-	for _, ad := range adapters {
-		if !ad.IsDir() {
+	files, err := os.ReadDir(dir)
+	if err != nil && !os.IsNotExist(err) {
+		return nil, err
+	}
+	out := make([]map[string]any, 0, len(files))
+	for _, f := range files {
+		if !f.Type().IsRegular() || !strings.HasSuffix(f.Name(), ".json") {
 			continue
 		}
-		files, err := os.ReadDir(filepath.Join(base, ad.Name()))
+		raw, err := os.ReadFile(filepath.Join(dir, f.Name()))
+		if os.IsNotExist(err) {
+			continue // another consumer just retired the same intent
+		}
 		if err != nil {
+			return nil, err
+		}
+		var rec map[string]any
+		if err := json.Unmarshal(raw, &rec); err != nil {
+			return nil, err
+		}
+		if owner, ok := rec["from"].(string); ok && owner != agent {
 			continue
 		}
-		for _, f := range files {
-			if f.IsDir() || !strings.HasSuffix(f.Name(), ".json") {
-				continue
-			}
-			raw, err := os.ReadFile(filepath.Join(base, ad.Name(), f.Name()))
-			if err != nil {
-				continue
-			}
-			var rec map[string]any
-			if json.Unmarshal(raw, &rec) == nil {
-				out = append(out, rec)
-			}
+		if agent == "default" && rec["from"] == nil {
+			// Older Go releases stored records from every agent here. There
+			// is no trustworthy owner on those records.
+			continue
 		}
+		out = append(out, rec)
 	}
 	return out, nil
 }
 
-func (s *FileState) RemoveAck(_ context.Context, _ string, id string) error {
-	base := filepath.Join(s.root, "acks")
-	target := crypto.SHA256Hex([]byte(id)) + ".json"
-	adapters, err := os.ReadDir(base)
+func (s *FileState) RemoveAck(_ context.Context, agent string, id string) error {
+	dir, err := s.ackDirectory(agent)
 	if err != nil {
+		return err
+	}
+	err = os.Remove(filepath.Join(dir, crypto.SHA256Hex([]byte(id))+".json"))
+	if os.IsNotExist(err) {
 		return nil
 	}
-	for _, ad := range adapters {
-		if ad.IsDir() {
-			_ = os.Remove(filepath.Join(base, ad.Name(), target))
-		}
-	}
-	return nil
+	return err
 }
 
 func (s *FileState) IsPaused(ctx context.Context, adapter string) (bool, error) {
@@ -807,7 +825,54 @@ func (o *FileOutbox) List(_ context.Context) ([]map[string]any, error) {
 	return out, nil
 }
 
-func (o *FileOutbox) Submit(_ context.Context, key string, input any, envelope map[string]any, routes []string, sendFn func(route string, rec map[string]any) (map[string]any, error)) (map[string]any, error) {
+// publishIntent claims an immutable intent across separate SPI workers.
+// A process-local mutex alone cannot protect overlapping IPC and exec retries.
+func publishIntent(path string, raw []byte) (bool, error) {
+	dir := filepath.Dir(path)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return false, err
+	}
+	tmp, err := os.CreateTemp(dir, ".submission-*")
+	if err != nil {
+		return false, err
+	}
+	defer os.Remove(tmp.Name())
+	if _, err = tmp.Write(raw); err == nil {
+		err = tmp.Sync()
+	}
+	closeErr := tmp.Close()
+	if err != nil {
+		return false, err
+	}
+	if closeErr != nil {
+		return false, closeErr
+	}
+	if err := os.Link(tmp.Name(), path); err == nil {
+		return true, nil
+	} else if os.IsExist(err) {
+		return false, nil
+	}
+
+	// Some removable filesystems disallow hard links. Use an exclusive
+	// create there. Readers fail closed on an incomplete journal.
+	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	if os.IsExist(err) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	if _, err = f.Write(raw); err == nil {
+		err = f.Sync()
+	}
+	closeErr = f.Close()
+	if err != nil {
+		return false, err
+	}
+	return closeErr == nil, closeErr
+}
+
+func (o *FileOutbox) Submit(ctx context.Context, key string, input any, envelope map[string]any, routes []string, sendFn func(route string, rec map[string]any) (map[string]any, error)) (map[string]any, error) {
 	p, err := o.fileForKey(key)
 	if err != nil {
 		return nil, err
@@ -824,13 +889,9 @@ func (o *FileOutbox) Submit(_ context.Context, key string, input any, envelope m
 	o.mu.Lock()
 	defer o.mu.Unlock()
 
-	var rec map[string]any
-	if raw, err := os.ReadFile(p); err == nil {
-		if json.Unmarshal(raw, &rec) == nil {
-			if recSig, _ := rec["signature"].(string); recSig != sig {
-				return nil, errors.New("submission_conflict", "this submission ID already identifies a different message")
-			}
-		}
+	rec, err := o.Get(ctx, key)
+	if err != nil {
+		return nil, err
 	}
 	if rec == nil {
 		dests := map[string]any{}
@@ -846,8 +907,23 @@ func (o *FileOutbox) Submit(_ context.Context, key string, input any, envelope m
 			"routes":       routeCopy,
 			"destinations": dests,
 		}
-		raw, _ := json.MarshalIndent(rec, "", "  ")
-		_ = o.state.writeAtomicPrivate(p, raw)
+		raw, err := json.MarshalIndent(rec, "", "  ")
+		if err != nil {
+			return nil, err
+		}
+		won, err := publishIntent(p, raw)
+		if err != nil {
+			return nil, err
+		}
+		if !won {
+			rec, err = o.Get(ctx, key)
+			if err != nil {
+				return nil, err
+			}
+		}
+	}
+	if recSig, _ := rec["signature"].(string); recSig != sig {
+		return nil, errors.New("submission_conflict", "this submission ID already identifies a different message")
 	}
 
 	dests, _ := rec["destinations"].(map[string]any)
@@ -871,8 +947,13 @@ func (o *FileOutbox) Submit(_ context.Context, key string, input any, envelope m
 			} else {
 				dests[r] = map[string]any{"ok": true}
 			}
-			raw, _ := json.MarshalIndent(rec, "", "  ")
-			_ = o.state.writeAtomicPrivate(p, raw)
+			raw, encodeErr := json.MarshalIndent(rec, "", "  ")
+			if encodeErr != nil {
+				return rec, encodeErr
+			}
+			if writeErr := o.state.writeAtomicPrivate(p, raw); writeErr != nil {
+				return rec, writeErr
+			}
 			if err != nil {
 				return rec, err
 			}

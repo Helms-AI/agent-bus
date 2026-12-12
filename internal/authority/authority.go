@@ -1321,14 +1321,8 @@ func (a *Authority) execSend(ctx context.Context, actor string, env envelope.Env
 		return adapters.SendReceipt{}, 0, "", errors.New("identity", fmt.Sprintf("connection is bound to %s, not %s", actor, env.From))
 	}
 	dlpConsumer := spi.NewPolicyGuardConsumer(spi.NewContainer(spi.ContainerOptions{Env: a.opts.Env, Caller: "agent-bus/authority"}))
-	if dlpRes, handled := dlpConsumer.ScanPayload(ctx, map[string]string{
-		"subject": env.Subject,
-		"body":    env.Body,
-	}); handled && dlpRes.Decision == spi.PolicyDeny && len(dlpRes.Findings) > 0 {
-		return adapters.SendReceipt{}, 0, "", errors.New("secret_detected", "message blocked: secret pattern "+dlpRes.Findings[0].RuleID)
-	}
-	if hits := secrets.ScanFields(map[string]any{"subject": env.Subject, "body": env.Body}); len(hits) > 0 {
-		return adapters.SendReceipt{}, 0, "", errors.New("secret_detected", "message blocked: secret pattern "+hits[0].Rule)
+	if rule := dlpConsumer.MatchMessage(ctx, spi.MessageFields{Subject: env.Subject, Body: env.Body, Refs: env.Refs}); rule != "" {
+		return adapters.SendReceipt{}, 0, "", errors.New("secret_detected", "message blocked: secret pattern "+rule)
 	}
 	if a.plainLang.Mode == plainenglish.ModeEnforce {
 		isOperator := false

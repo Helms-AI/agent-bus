@@ -11,8 +11,16 @@ import (
 )
 
 func TestHybridColdExecOrderAndUnsupportedOp(t *testing.T) {
-	if os.Getenv("GO_WANT_SPI_HELPER") == "1" {
-		_, _ = os.Stdout.WriteString(`{"spi":"0.2","id":"test","ok":false,"error":{"code":"UNSUPPORTED_OP","message":"unsupported test op"}}` + "\n")
+	if mode := os.Getenv("GO_WANT_SPI_HELPER"); mode != "" {
+		var req WireRequestEnvelope
+		if err := json.NewDecoder(os.Stdin).Decode(&req); err != nil {
+			os.Exit(2)
+		}
+		resp := RawWireResponse{SPI: SPIVersion, ID: req.ID, Provider: "agent-bus", Error: &WireError{Code: ErrUnsupportedOp, Message: "unsupported test op"}}
+		if mode == "stale" {
+			resp = RawWireResponse{SPI: SPIVersion, ID: "previous", Provider: "agent-bus", OK: true, Result: json.RawMessage(`{"delivered":true}`)}
+		}
+		_ = json.NewEncoder(os.Stdout).Encode(resp)
 		os.Exit(0)
 	}
 
@@ -66,6 +74,13 @@ func TestHybridColdExecOrderAndUnsupportedOp(t *testing.T) {
 	}
 	if res.Error.Code != ErrUnsupportedOp {
 		t.Fatalf("expected %s for unknown op on cold hybrid provider, got %s (%s)", ErrUnsupportedOp, res.Error.Code, res.Error.Message)
+	}
+	env["GO_WANT_SPI_HELPER"] = "stale"
+	sent, err := InvokeSingleton[MessagingSendParams, MessagingSendResult](
+		t.Context(), c, ContractAgentMessaging, "send", MessagingSendParams{To: "beta", Body: "Check"}, InvokeOptions{},
+	)
+	if err != nil || sent.OK || sent.Error == nil || sent.Error.Code != ErrSchemaMismatch || sent.Error.Retryable {
+		t.Fatalf("accepted or retried unrelated delivery response: %+v %v", sent, err)
 	}
 }
 
@@ -191,7 +206,7 @@ func TestContainerBindingsOrderAndPermissions(t *testing.T) {
 
 func TestUnixIPCSocketAndHybridFallback(t *testing.T) {
 	// Use /tmp short directory on macOS to avoid 104-byte AF_UNIX path limit
-	sockDir, err := os.MkdirTemp("", "abspi-")
+	sockDir, err := os.MkdirTemp("/tmp", "abspi-")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -201,6 +216,11 @@ func TestUnixIPCSocketAndHybridFallback(t *testing.T) {
 	spiHome := t.TempDir()
 	env := map[string]string{"HARNESS_SPI_HOME": spiHome, "HOME": t.TempDir()}
 
+	env[bindingEnv] = strings.Repeat("af", 32)
+	boundPath, err := SessionSocket(sockPath, env)
+	if err != nil {
+		t.Fatal(err)
+	}
 	srv := NewProviderServer(ContractAgentMessaging, ContractAgentMessagingVersion, "agent-bus")
 	RegisterOp(srv, "status", func(_ context.Context, _ MessagingStatusParams, _ WireRequestContext) (MessagingStatusResult, *WireError) {
 		id := "agent-ipc"
@@ -211,13 +231,13 @@ func TestUnixIPCSocketAndHybridFallback(t *testing.T) {
 	defer cancel()
 	errCh := make(chan error, 1)
 	go func() {
-		errCh <- srv.ServeUnixSocket(ctx, sockPath)
+		errCh <- srv.ServeSessionSocket(ctx, sockPath, env)
 	}()
 
 	// Wait briefly for socket creation
 	deadline := time.Now().Add(2 * time.Second)
 	for time.Now().Before(deadline) {
-		if _, stErr := os.Stat(sockPath); stErr == nil {
+		if _, stErr := os.Stat(boundPath); stErr == nil {
 			break
 		}
 		time.Sleep(10 * time.Millisecond)

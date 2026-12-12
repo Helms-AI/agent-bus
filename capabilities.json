@@ -1,11 +1,11 @@
 {
   "spiVersion": "0.2",
   "plugin": "agent-bus",
-  "version": "2.9.0",
+  "version": "2.10.0",
   "provides": [
     {
       "contract": "agent-messaging@1",
-      "contractVersion": "1.1.0",
+      "contractVersion": "1.2.0",
       "id": "agent-bus",
       "priority": 100,
       "stage": "default",
@@ -16,7 +16,11 @@
         "rooms",
         "peers",
         "ack",
-        "webhook-verify"
+        "webhook-verify",
+        "conversations",
+        "cursor",
+        "dispositions",
+        "watch-events"
       ],
       "transports": ["hybrid", "ipc", "exec"]
     },
@@ -67,11 +71,11 @@
       "fallback": "builtin-iso-24495-plain-english"
     },
     {
-      "contract": "policy-guard@1",
-      "contractRange": "^1.0.0",
+      "contract": "dlp-sanitizer@0.1",
+      "contractRange": "^0.1.0",
       "cardinality": "pipeline",
       "required": false,
-      "requiredFeatures": ["evaluate-command"],
+      "requiredFeatures": ["scan-payload"],
       "fallback": "builtin-secret-scanner"
     }
   ],

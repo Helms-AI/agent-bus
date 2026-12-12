@@ -51,6 +51,7 @@ type OpenOptions struct {
 	HasPresence     bool
 	HasViewingRoom  bool
 	Config          *config.Config
+	ExistingSession bool // Read the bound session without creating or renewing a registration.
 	SkipIdentity    bool
 	NoRegister      bool
 	NeedProtocol    bool
@@ -162,6 +163,9 @@ func Open(ctx context.Context, opts OpenOptions) (*Context, error) {
 		}
 		if dirType == "nats" && dirCfg != nil && !opts.Offline {
 			cc := natsutil.ClientConfigFromMap(dirCfg)
+			if opts.ExistingSession {
+				cc.Provision = false
+			}
 			if fellBackToMailbox {
 				cc.Bucket = ""
 			}
@@ -179,7 +183,7 @@ func Open(ctx context.Context, opts OpenOptions) (*Context, error) {
 	var sess *identity.Session
 	endpoint := principal
 	noRegister := opts.NoRegister || isTruthyEnv(env["AGENT_BUS_NO_REGISTER"])
-	if !opts.SkipIdentity && !noRegister {
+	if opts.ExistingSession || (!opts.SkipIdentity && !noRegister) {
 		idCfg, _ := cfg.Raw["identity"].(map[string]any)
 		policy := ""
 		if idCfg != nil {
@@ -245,6 +249,7 @@ func Open(ctx context.Context, opts OpenOptions) (*Context, error) {
 		}
 
 		sess, err = identity.EnsureIdentity(ctx, identity.EnsureOptions{
+			ExistingOnly:    opts.ExistingSession,
 			Root:            root,
 			CWD:             cwd,
 			Principal:       sessionPrincipal,
@@ -269,9 +274,7 @@ func Open(ctx context.Context, opts OpenOptions) (*Context, error) {
 			Now:             func() int64 { return nowFn().UnixMilli() },
 		})
 		if err != nil {
-			if dir != nil {
-				_ = dir.Close()
-			}
+			cleanupPartial(dir)
 			return nil, err
 		}
 		if sess.Legacy && sess.Principal != "" {
@@ -351,7 +354,7 @@ func Open(ctx context.Context, opts OpenOptions) (*Context, error) {
 
 			if needState {
 				if sErr != nil {
-					if opts.ReadOnly && strings.Contains(sErr.Error(), "bucket not found") {
+					if opts.ReadOnly && !opts.ExistingSession && strings.Contains(sErr.Error(), "bucket not found") {
 						st = fsFallback
 					} else {
 						cleanupPartial(dir)

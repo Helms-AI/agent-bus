@@ -194,6 +194,9 @@ func CheckDescriptorPermissions(filePath string) PermissionCheck {
 	if st.Mode()&os.ModeSymlink != 0 {
 		return PermissionCheck{OK: false, Reason: "invalid-permissions: symlink descriptor rejected"}
 	}
+	if !st.Mode().IsRegular() || !descriptorOwnedByUser(st) {
+		return PermissionCheck{OK: false, Reason: "invalid-permissions: expected a user-owned regular file"}
+	}
 	if st.Mode().Perm()&0o022 != 0 {
 		return PermissionCheck{
 			OK:     false,

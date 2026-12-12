@@ -171,16 +171,36 @@ func (r Result) FormatError() string {
 // GuidanceInstruction returns the canonical ISO 24495-1:2023 instruction baked into MCP, hooks, and skills.
 const GuidanceInstruction = "ISO 24495-1:2023 Plain English (enforced on all agent messages): write every subject and body in clear, plain English. Put your main point or decision first. Keep sentences short (max 25 words; aim for 15-20). Keep paragraphs short (max 75 words) or use '-' bullet points for lists. Use active voice and everyday words (avoid jargon like utilize, facilitate, aforementioned, pursuant to, prior to, subsequent to, in order to, or due to the fact that). Do not dump raw JSON, XML, or stack traces in the body; put structured data in refs[] or protocol_fields. End with a clear next step or question."
 
+// Session preferences select fixed guidance. Neither peer messages nor
+// repository-supplied text becomes part of a provider instruction.
+type communicationStyle struct {
+	audience string
+	channel  string
+	guidance string
+}
+
+func styleFor(name string) communicationStyle {
+	switch name {
+	case "brief":
+		return communicationStyle{"operators", "chat", "Give the outcome first. Include only the blocker or decision you need from the operator."}
+	case "review":
+		return communicationStyle{"reviewers", "chat", "Report the finding, the evidence and the next check. Reply to the original question and keep progress updates in its thread."}
+	default:
+		return communicationStyle{"agents", "cli", ""}
+	}
+}
+
 // ResolveGuidance consults voice-profile@0.1 SPI render-directives first, falling back fail-open to GuidanceInstruction.
 func ResolveGuidance(ctx context.Context, env map[string]string) string {
 	consumer := spi.NewVoiceProfileConsumer(spi.NewContainer(spi.ContainerOptions{
 		Env:    env,
 		Caller: "agent-bus/voice",
 	}))
+	style := styleFor(env["AGENT_BUS_COMMUNICATION_STYLE"])
 	res, _, _ := consumer.RenderDirectives(ctx, spi.VoiceRenderDirectivesParams{
-		Audience: "agents",
-		Channel:  "cli",
-		Task:     "inter-agent bus messaging",
+		Audience: style.audience,
+		Channel:  style.channel,
+		Task:     strings.TrimSpace("inter-agent bus messaging " + style.guidance),
 	}, func() spi.VoiceDirectivesResult {
 		return spi.VoiceDirectivesResult{
 			ProfileID:    "iso-24495-plain-english",
@@ -188,10 +208,14 @@ func ResolveGuidance(ctx context.Context, env map[string]string) string {
 			SystemPrompt: GuidanceInstruction,
 		}
 	})
-	if strings.TrimSpace(res.SystemPrompt) != "" {
-		return res.SystemPrompt
+	prompt := strings.TrimSpace(res.SystemPrompt)
+	if prompt == "" {
+		prompt = GuidanceInstruction
 	}
-	return GuidanceInstruction
+	if style.guidance != "" && !strings.Contains(prompt, style.guidance) {
+		return style.guidance + " " + prompt
+	}
+	return prompt
 }
 
 // ResolvePolicy consults voice-profile@0.1 SPI get-profile first, overlaying active voice thresholds onto base.

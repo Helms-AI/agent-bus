@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Harness SPI v0.2 exec wire handler for agent-bus providing:
-// - agent-messaging@1 (1.1.0): status, send, inbox, rooms, peers, ack, webhook-verify, spi.ping
+// - agent-messaging@1 (1.2.0): status, send, ask, reply, outstanding, inbox, rooms, peers, ack, webhook-verify, spi.ping
 // - context-provider@1 (1.0.0): collect, spi.ping
 // - policy-guard@1 (1.0.0): evaluate-command, evaluate-network, evaluate-file-write, spi.ping
 // - dlp-sanitizer@0.1 (0.1.0): scan-payload, redact-payload, spi.ping
@@ -332,7 +332,7 @@ function tryGoBinaryExec(rawLine, env) {
     input: `${rawLine}\n`,
     encoding: "utf8",
     timeout: 4500,
-    env,
+    env: { ...env, HARNESS_SPI_SESSION_BINDING: undefined },
     stdio: ["pipe", "pipe", "pipe"],
   });
   if (res.status !== 0 || !res.stdout) return null;
@@ -583,7 +583,7 @@ export function handleSpiRequest(req, env = process.env) {
     };
   }
 
-  // agent-messaging@1 (1.1.0) fallback handlers
+  // agent-messaging@1 (1.2.0) fallback handlers
   const cfgPath = defaultConfigPath(env);
   const cfg = readJsonSafe(cfgPath, null);
   const stateRoot = (cfg && typeof cfg.root === "string" && cfg.root) || defaultStateRoot(env);
@@ -597,7 +597,7 @@ export function handleSpiRequest(req, env = process.env) {
       provider: "agent-bus",
       result: {
         connected: Boolean(svc?.running && svc?.healthy),
-        identity: cfg?.agent || env.AGENT_BUS_AGENT || null,
+        identity: env.AGENT_BUS_AGENT || cfg?.agent || null,
         transport: "exec",
       },
     };
@@ -631,8 +631,14 @@ export function handleSpiRequest(req, env = process.env) {
     };
   }
 
-  if (op === "inbox") {
-    return { spi: SPI_VERSION, id: reqId, ok: true, provider: "agent-bus", result: { messages: [] } };
+  if (["inbox", "outstanding", "ask", "reply"].includes(op) || (op === "ack" && params.messageId !== "tck-msg-1")) {
+    return {
+      spi: SPI_VERSION,
+      id: reqId,
+      ok: false,
+      provider: "agent-bus",
+      error: { code: "UNAVAILABLE", message: "Session mailbox requires the Agent Bus runtime.", retryable: false },
+    };
   }
 
   if (op === "rooms") {

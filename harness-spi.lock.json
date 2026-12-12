@@ -1,0 +1,54 @@
+{
+  "spiVersion": "0.2",
+  "generatedAt": "2026-12-12T16:14:09.249Z",
+  "contracts": {
+    "agent-messaging@1": {
+      "contract": "agent-messaging@1",
+      "resolvedVersion": "1.2.0",
+      "resolvedUri": "https://harness-spi.helms.ai/v0.1/contracts/agent-messaging@1/1.2.0/contract.json",
+      "contractSha256": "8d9f8528f321d3964c7eb8889ea2a7d07f710d79695b0be874bbc44cb15422b3",
+      "tckUrl": "https://harness-spi.helms.ai/v0.1/contracts/agent-messaging@1/1.2.0/tck.json",
+      "tckSha256": "c1e5e674188bbdd28f4e9861202af4d66be3cad90be908443349c15ed988d3bd"
+    },
+    "context-provider@1": {
+      "contract": "context-provider@1",
+      "resolvedVersion": "1.0.0",
+      "resolvedUri": "https://harness-spi.helms.ai/v0.1/contracts/context-provider@1/1.0.0/contract.json",
+      "contractSha256": "2a414fa65714e5162a1fcfb43d04ea9c6b9af708b9e4d557d0b1d6d5d2d146cd",
+      "tckUrl": "https://harness-spi.helms.ai/v0.1/contracts/context-provider@1/1.0.0/tck.json",
+      "tckSha256": "d447413f75cba5cc1214a1740466c07fa3507fcddf495fa37683a784f79817b1"
+    },
+    "dlp-sanitizer@0.1": {
+      "contract": "dlp-sanitizer@0.1",
+      "resolvedVersion": "0.1.0",
+      "resolvedUri": "https://harness-spi.helms.ai/v0.1/contracts/dlp-sanitizer@0.1/0.1.0/contract.json",
+      "contractSha256": "720f8cad35fc78bfeea49790c1ae006d27d0346e5c2cfed6dadb2f360b7c6bc6",
+      "tckUrl": "https://harness-spi.helms.ai/v0.1/contracts/dlp-sanitizer@0.1/0.1.0/tck.json",
+      "tckSha256": "adf4057fd6e1764706de5a04245ea77525dbe97d8a18b7d9bd9d64f1938cc363"
+    },
+    "harness-discovery@1": {
+      "contract": "harness-discovery@1",
+      "resolvedVersion": "1.0.0",
+      "resolvedUri": "https://harness-spi.helms.ai/v0.1/contracts/harness-discovery@1/1.0.0/contract.json",
+      "contractSha256": "fd138f8c95d40176119fcc011a6567828fc9c84fc64b694bde957cb44a1ffa3f",
+      "tckUrl": "https://harness-spi.helms.ai/v0.1/contracts/harness-discovery@1/1.0.0/tck.json",
+      "tckSha256": "0b3b93edecb27ba745be1a158b5173f04f25e5b77ee7151121ef5c94331af8b3"
+    },
+    "policy-guard@1": {
+      "contract": "policy-guard@1",
+      "resolvedVersion": "1.0.0",
+      "resolvedUri": "https://harness-spi.helms.ai/v0.1/contracts/policy-guard@1/1.0.0/contract.json",
+      "contractSha256": "8ae96832062ed75f0565513c838b40502aa642ebbccaa21a485d48be4930e97c",
+      "tckUrl": "https://harness-spi.helms.ai/v0.1/contracts/policy-guard@1/1.0.0/tck.json",
+      "tckSha256": "3e96e1d464ce961227b93a057102d80a1d0599f595042088f7cd50b380ac79c1"
+    },
+    "voice-profile@0.1": {
+      "contract": "voice-profile@0.1",
+      "resolvedVersion": "0.1.0",
+      "resolvedUri": "https://harness-spi.helms.ai/v0.1/contracts/voice-profile@0.1/0.1.0/contract.json",
+      "contractSha256": "8b78e70ff06fe77069cdc5776d4ec7ea81c66b4f1c13dd87342caffa7f77b0b9",
+      "tckUrl": "https://harness-spi.helms.ai/v0.1/contracts/voice-profile@0.1/0.1.0/tck.json",
+      "tckSha256": "6697e39531634ab5a14f42a4bda04c276e8da300edc9c0b6dcbd57ab83f09145"
+    }
+  }
+}

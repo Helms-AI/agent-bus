@@ -281,6 +281,31 @@ it('defaults to global plus exact working directory and identifies each effectiv
 });
 
 describe('config: named trusted bus profiles', () => {
+  it('isolates trusted profiles from the base credentials, bridges and adjacent registry', () => {
+    put('user/config.json', {
+      adapters: { nats: { type: 'nats', user_env: 'OLD_USER', password_env: 'OLD_PASSWORD' } },
+      extensions: { bridge: { enabled: true } },
+    });
+    put('user/registry.json', { agents: { previous: {} } });
+    const profile = put('user/profiles/team.json', {
+      isolated: true, project_scope: 'global', agent: 'alice',
+      registry: { agents: { bob: {} } },
+    });
+    const loaded = loadConfig({ cwd: dir, env: env({ AGENT_BUS_PROFILE: 'team' }) });
+    assert.deepEqual(loaded.sources, [profile]);
+    assert.equal(loaded.config.adapters.nats, undefined);
+    assert.equal(loaded.config.extensions?.bridge, undefined);
+    assert.deepEqual(Object.keys(loaded.config.registry.agents), ['bob']);
+    assert.equal(loaded.provenance['adapters.nats.user_env'], undefined);
+    assert.equal(loaded.provenance.agent, profile);
+    put('user/profiles/team.json', {
+      isolated: true,
+      adapters: { nats: { type: 'nats', user: 'alice', password_env: 'TEAM_PASSWORD' } },
+    });
+    assert.throws(() => loadConfig({ cwd: dir, env: env(), profile: 'team' }),
+      (e) => e.code === 'bad_config' && /Go binary/.test(e.message));
+  });
+
   it('layers defaults -> user config -> profile -> project allowlist -> env overrides and resolves relative paths', () => {
     const user = put('user/config.json', { agent: 'default-agent', routes: ['local'], poll_ms: 5000 });
     const prof = put('user/profiles/stadium.json', {

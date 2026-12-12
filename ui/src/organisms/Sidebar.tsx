@@ -138,6 +138,7 @@ export function Sidebar({
         </span>
       }
       count={roomUnread[room.name] ?? 0}
+      countUnit={hasIdentity ? 'unread' : 'messages'}
       active={isScope('room', room.name)}
       onSelect={() => onSelectScope({ kind: 'room', name: room.name })}
     />
@@ -158,7 +159,7 @@ export function Sidebar({
           leaseActive={entry.leaseActive}
         />
       }
-      count={entry.unread}
+      count={hasIdentity ? entry.unread : 0}
       active={isScope('direct', entry.peer)}
       onSelect={() => onSelectScope({ kind: 'direct', peer: entry.peer })}
     />
@@ -308,7 +309,7 @@ export function Sidebar({
           <Avatar host={avatarHostOf(me.actorKind, me.host)} letters={avatarLetters(me.displayName, me.actorKind, me.host)} />
         ) : null}
         <div className="ck-me-t">
-          {me ? <b className="ck-who">{me.displayName}</b> : <b className="ck-who">No mailbox identity</b>}
+          {me ? <b className="ck-who">{me.displayName}</b> : <b className="ck-who">Watching the bus</b>}
           <span className="label">This console · {mode === 'operator' ? 'operator' : 'read only'}</span>
         </div>
       </div>

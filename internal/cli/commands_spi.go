@@ -44,7 +44,7 @@ func buildSPIContractStatus(plan spi.ResolutionPlan) spiContractStatus {
 
 func cmdSPI(ctx context.Context, rt *Runtime, rest []string, flags ParsedFlags) (int, error) {
 	if len(rest) == 0 {
-		return ExitUsage, buserr.New("usage", "usage: agent-bus spi <exec|serve|register|unregister|status>")
+		return ExitUsage, buserr.New("usage", "usage: agent-bus spi <exec|serve|watch-events|register|unregister|status>")
 	}
 	runEnv := copyEnv(rt.Env)
 	if cfg := flags.Str("config"); cfg != "" {
@@ -86,6 +86,9 @@ func cmdSPI(ctx context.Context, rt *Runtime, rest []string, flags ParsedFlags) 
 			return ExitError, err
 		}
 		return ExitOK, nil
+
+	case "watch-events":
+		return watchSPIEvents(ctx, rt, flags)
 
 	case "serve":
 		sockPath := flags.Str("socket")
@@ -145,6 +148,8 @@ func cmdSPI(ctx context.Context, rt *Runtime, rest []string, flags ParsedFlags) 
 		voice := container.ResolveCandidates(spi.ContractVoiceProfile, spi.ResolveOptions{ContractRange: spi.ContractVoiceProfileRange})
 		msg := container.ResolveCandidates(spi.ContractAgentMessaging, spi.ResolveOptions{ContractRange: "^1.0.0"})
 		guard := container.ResolveCandidates(spi.ContractPolicyGuard, spi.ResolveOptions{ContractRange: spi.ContractPolicyGuardRange})
+		dlp := container.ResolveCandidates(spi.ContractDLPSanitizer, spi.ResolveOptions{ContractRange: spi.ContractDLPSanitizerRange})
+		contextPlan := container.ResolveCandidates(spi.ContractContextProvider, spi.ResolveOptions{ContractRange: "^1.0.0"})
 		out := spiStatusOutput{
 			SPIHome: spi.ResolveSPIHome(runEnv),
 			Contracts: map[string]spiContractStatus{
@@ -152,6 +157,8 @@ func cmdSPI(ctx context.Context, rt *Runtime, rest []string, flags ParsedFlags) 
 				spi.ContractVoiceProfile:     buildSPIContractStatus(voice),
 				spi.ContractAgentMessaging:   buildSPIContractStatus(msg),
 				spi.ContractPolicyGuard:      buildSPIContractStatus(guard),
+				spi.ContractDLPSanitizer:     buildSPIContractStatus(dlp),
+				spi.ContractContextProvider:  buildSPIContractStatus(contextPlan),
 			},
 		}
 		rt.print(flags, out, fmt.Sprintf("SPI home: %s", spi.ResolveSPIHome(runEnv)))

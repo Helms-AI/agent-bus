@@ -298,6 +298,7 @@ export interface StatusSummary {
   readonly busMode: string;
   readonly routes: readonly string[];
   readonly endpointHost: string | null;
+  readonly namespace?: string;
   readonly identity: string | null;
 }
 

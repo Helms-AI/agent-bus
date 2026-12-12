@@ -62,6 +62,7 @@ type RouteFailure struct {
 
 // ReceiveFilter selects inbox/room/thread messages and triage behavior.
 type ReceiveFilter struct {
+	After          map[string]string // Per-route read-only checkpoint, independent of handled floors.
 	Thread         string
 	Room           *string
 	Markers        []string
@@ -365,17 +366,9 @@ func (r *Router) buildOutboundPipeline() *interceptors.Pipeline {
 		"core_secret_scan": func(ctx context.Context, st map[string]any, next interceptors.Next) (map[string]any, error) {
 			env := st["envelope"].(*envelope.Envelope)
 			dlpConsumer := spi.NewPolicyGuardConsumer(spi.NewContainer(spi.ContainerOptions{Env: r.Env, Caller: "agent-bus/router"}))
-			if dlpRes, handled := dlpConsumer.ScanPayload(ctx, map[string]string{
-				"subject": env.Subject,
-				"body":    env.Body,
-				"refs":    strings.Join(env.Refs, " "),
-			}); handled && dlpRes.Decision == spi.PolicyDeny && len(dlpRes.Findings) > 0 {
-				r.emit("message.secret_blocked", "router", map[string]any{"rule": dlpRes.Findings[0].RuleID, "id": env.ID})
-				return nil, errors.New("secret_detected", "message blocked: secret pattern "+dlpRes.Findings[0].RuleID)
-			}
-			if hits := secrets.ScanFields(map[string]any{"subject": env.Subject, "body": env.Body, "refs": env.Refs}); len(hits) > 0 {
-				r.emit("message.secret_blocked", "router", map[string]any{"rule": hits[0].Rule, "id": env.ID})
-				return nil, errors.New("secret_detected", "message blocked: secret pattern "+hits[0].Rule)
+			if rule := dlpConsumer.MatchMessage(ctx, spi.MessageFields{Subject: env.Subject, Body: env.Body, Refs: env.Refs}); rule != "" {
+				r.emit("message.secret_blocked", "router", map[string]any{"rule": rule, "id": env.ID})
+				return nil, errors.New("secret_detected", "message blocked: secret pattern "+rule)
 			}
 			req, _ := st["req"].(SendRequest)
 			if plainenglish.ShouldEnforce(env.Marker, req.System, req.Enroll, r.isOperatorSender()) {
@@ -951,6 +944,9 @@ func (r *Router) Receive(ctx context.Context, filter ReceiveFilter) (*ReceiveRes
 		since := floor
 		if filter.IncludeHandled {
 			since = ""
+		}
+		if after := filter.After[adName]; filter.DryRun && after != "" {
+			since = after
 		}
 
 		hist, err := ad.History(ctx, adapters.HistoryFilter{

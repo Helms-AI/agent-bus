@@ -371,6 +371,7 @@ export interface EnvelopeThreadGroup {
 
 export interface GroupThreadsOptions {
   readonly activeThread?: string | null;
+  readonly chronological?: boolean;
 }
 
 /**
@@ -389,7 +390,7 @@ export function groupThreads(
   options: GroupThreadsOptions = {},
 ): readonly EnvelopeThreadGroup[] {
   const activeThread = options.activeThread?.trim() ?? '';
-  if (activeThread) {
+  if (activeThread || options.chronological) {
     return envelopes.map((env) => ({
       root: env,
       replies: [],
@@ -493,7 +494,8 @@ export function filterEnvelopesByScope(
   }
   if (scope.kind === 'requests') {
     const set = new Set(openRequestIds);
-    return envelopes.filter((e) => set.has(e.id) || (e.needs === 'answer' && !e.handled));
+    const answers = indexAnswers(envelopes);
+    return envelopes.filter((e) => waitsForAnswer(e, set, answers));
   }
   if (scope.kind === 'timeouts') {
     const set = new Set(timeoutIds);
@@ -696,7 +698,6 @@ const HOST_LETTERS: Readonly<Partial<Record<string, string>>> = {
   gemini: 'GE',
   cursor: 'CU',
   opencode: 'OC',
-  cli: '>_',
 };
 
 /** Two letters for a tile: the harness for an agent, the handle for an operator. */
@@ -777,8 +778,34 @@ export function busAttention(snapshot: UiSnapshot | null): readonly AttentionIte
   return out;
 }
 
-export function waitsForAnswer(env: Pick<EnvelopeRecord, 'id' | 'needs' | 'handled'>, openRequestIds: ReadonlySet<string>): boolean {
-  return openRequestIds.has(env.id) || (env.needs === 'answer' && !env.handled);
+export interface AnswerSummary {
+  readonly count: number;
+  readonly latestId: string;
+}
+
+export type AnswerIndex = ReadonlyMap<string, AnswerSummary>;
+
+/** Count only answers to this exact question in the same conversation.
+ * The sender's request ledger can still report outstanding recipients. */
+export function indexAnswers(envelopes: readonly EnvelopeRecord[]): AnswerIndex {
+  const questions = new Map(envelopes.filter((e) => e.needs === 'answer').map((e) => [e.id, e]));
+  const answers = new Map<string, AnswerSummary>();
+  for (const reply of envelopes) {
+    if (!reply.replyTo || reply.marker !== 'ANSWER') continue;
+    const question = questions.get(reply.replyTo);
+    if (!question || question.from === reply.from || question.room !== reply.room) continue;
+    if (!question.room && (reply.to !== question.from || reply.from !== question.to)) continue;
+    answers.set(question.id, { count: (answers.get(question.id)?.count ?? 0) + 1, latestId: reply.id });
+  }
+  return answers;
+}
+
+export function waitsForAnswer(
+  env: Pick<EnvelopeRecord, 'id' | 'needs' | 'handled' | 'timedOut'>,
+  openRequestIds: ReadonlySet<string>,
+  answers: AnswerIndex,
+): boolean {
+  return !env.timedOut && (openRequestIds.has(env.id) || (env.needs === 'answer' && !env.handled && !answers.has(env.id)));
 }
 
 /** The light beside an extension's state word. The word is always shown with it. */

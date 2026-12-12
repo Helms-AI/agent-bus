@@ -1,0 +1,980 @@
+{
+  "id": "agent-messaging@1",
+  "name": "Agent Messaging Transport",
+  "version": "1.2.0",
+  "spiVersion": "0.2",
+  "cardinality": "singleton",
+  "failMode": "fail-open",
+  "allowWorkspaceStatic": false,
+  "summary": "Decoupled inter-agent messaging interface bridging local IPC daemons (e.g., agent-bus / NATS), webhooks, or custom queues without coupling orchestrators to a specific bus.",
+  "tags": [
+    "messaging",
+    "ipc",
+    "unix-socket",
+    "agent-bus",
+    "nats",
+    "swarm",
+    "events",
+    "rooms",
+    "peers",
+    "ack",
+    "webhook"
+  ],
+  "synonyms": [
+    "send agent message",
+    "inter-agent communication",
+    "inbox",
+    "room bus",
+    "rooms",
+    "peers",
+    "ack",
+    "webhook verify"
+  ],
+  "supportedTransports": [
+    "ipc",
+    "exec",
+    "hybrid",
+    "injected"
+  ],
+  "features": {
+    "required": [
+      "status",
+      "send"
+    ],
+    "optional": [
+      "inbox",
+      "watch-events",
+      "rooms",
+      "peers",
+      "ack",
+      "webhook-verify",
+      "conversations",
+      "cursor",
+      "dispositions"
+    ]
+  },
+  "models": {
+    "AgentMessage": {
+      "kind": "struct",
+      "type": "object",
+      "additionalProperties": true,
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "from": {
+          "type": "string"
+        },
+        "to": {
+          "type": "string"
+        },
+        "room": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "body": {
+          "type": "string"
+        },
+        "correlationId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "timestamp": {
+          "type": "string"
+        },
+        "subject": {
+          "type": "string"
+        },
+        "marker": {
+          "type": "string"
+        },
+        "needs": {
+          "type": "string"
+        },
+        "refs": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "replyTo": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Exact parent message identifier."
+        },
+        "submissionId": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Idempotency key for one immutable submission."
+        },
+        "conversationId": {
+          "type": "string",
+          "description": "Stable group for related exchanges."
+        },
+        "ttlSeconds": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "deadline": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Absolute RFC 3339 deadline."
+        },
+        "disposition": {
+          "enum": [
+            "handled",
+            "rejected",
+            "deferred"
+          ]
+        }
+      }
+    },
+    "AgentMessagingRoom": {
+      "kind": "struct",
+      "type": "object",
+      "required": [
+        "id"
+      ],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "name": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "topic": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "memberCount": {
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "members": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "createdAt": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      }
+    },
+    "AgentMessagingPeerStatus": {
+      "kind": "closed-enum",
+      "type": "string",
+      "enum": [
+        "online",
+        "idle",
+        "offline",
+        "unknown"
+      ]
+    },
+    "AgentMessagingPeer": {
+      "kind": "struct",
+      "type": "object",
+      "required": [
+        "id"
+      ],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "name": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "harness": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "status": {
+          "$ref": "#/models/AgentMessagingPeerStatus"
+        },
+        "rooms": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "lastSeenAt": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      }
+    }
+  },
+  "errors": [
+    {
+      "code": "INVALID_PARAMS",
+      "summary": "Invalid recipient, messageId, or webhook signature payload.",
+      "retryable": false
+    },
+    {
+      "code": "UNAVAILABLE",
+      "summary": "Messaging bus daemon or IPC socket is unreachable.",
+      "retryable": true
+    },
+    {
+      "code": "PERMISSION_DENIED",
+      "summary": "Caller is not authorized to access the target room or verify secret.",
+      "retryable": false
+    },
+    {
+      "code": "TIMEOUT",
+      "summary": "Messaging bus round-trip timed out.",
+      "retryable": true
+    },
+    {
+      "code": "SESSION_MISMATCH",
+      "summary": "Session binding rejected before dispatch.",
+      "retryable": false
+    }
+  ],
+  "operations": {
+    "status": {
+      "required": true,
+      "summary": "Check messaging transport connectivity and active identity.",
+      "errors": [
+        "UNAVAILABLE"
+      ],
+      "inputSchema": {
+        "type": "object",
+        "properties": {}
+      },
+      "outputSchema": {
+        "type": "object",
+        "required": [
+          "connected"
+        ],
+        "properties": {
+          "connected": {
+            "type": "boolean"
+          },
+          "identity": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "transport": {
+            "type": "string"
+          },
+          "endpoint": {
+            "type": "string",
+            "description": "Resolved mailbox address for this session."
+          }
+        }
+      }
+    },
+    "send": {
+      "required": true,
+      "summary": "Deliver a structured message to a recipient agent or room.",
+      "errors": [
+        "INVALID_PARAMS",
+        "UNAVAILABLE",
+        "TIMEOUT"
+      ],
+      "inputSchema": {
+        "type": "object",
+        "required": [
+          "to",
+          "body"
+        ],
+        "properties": {
+          "to": {
+            "type": "string"
+          },
+          "room": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "body": {
+            "type": "string"
+          },
+          "correlationId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "subject": {
+            "type": "string"
+          },
+          "marker": {
+            "type": "string"
+          },
+          "needs": {
+            "type": "string"
+          },
+          "refs": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "replyTo": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Exact parent message identifier."
+          },
+          "submissionId": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Idempotency key for one immutable submission."
+          },
+          "conversationId": {
+            "type": "string",
+            "description": "Stable group for related exchanges."
+          },
+          "ttlSeconds": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "deadline": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Absolute RFC 3339 deadline."
+          }
+        }
+      },
+      "outputSchema": {
+        "type": "object",
+        "required": [
+          "delivered"
+        ],
+        "properties": {
+          "delivered": {
+            "type": "boolean"
+          },
+          "messageId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "failures": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "receipts": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      }
+    },
+    "inbox": {
+      "required": false,
+      "feature": "inbox",
+      "summary": "Read pending messages. With cursor support, pass the latest nextCursor for changes or omit it to revisit deferred messages.",
+      "errors": [
+        "UNSUPPORTED_OP",
+        "UNAVAILABLE"
+      ],
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "limit": {
+            "type": "integer",
+            "default": 20
+          },
+          "cursor": {
+            "type": "string",
+            "description": "Opaque checkpoint for this session only."
+          }
+        }
+      },
+      "outputSchema": {
+        "type": "object",
+        "required": [
+          "messages"
+        ],
+        "properties": {
+          "messages": {
+            "type": "array",
+            "items": {
+              "$ref": "#/models/AgentMessage"
+            }
+          },
+          "nextCursor": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "rooms": {
+      "required": false,
+      "feature": "rooms",
+      "summary": "List active messaging rooms/channels and their membership metadata.",
+      "errors": [
+        "UNSUPPORTED_OP",
+        "UNAVAILABLE"
+      ],
+      "inputSchema": {
+        "title": "AgentMessagingRoomsParams",
+        "type": "object",
+        "properties": {
+          "includeArchived": {
+            "type": "boolean",
+            "default": false
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "default": 50
+          }
+        }
+      },
+      "outputSchema": {
+        "title": "AgentMessagingRoomsResult",
+        "type": "object",
+        "required": [
+          "rooms"
+        ],
+        "properties": {
+          "rooms": {
+            "type": "array",
+            "items": {
+              "$ref": "#/models/AgentMessagingRoom"
+            }
+          }
+        }
+      }
+    },
+    "peers": {
+      "required": false,
+      "feature": "peers",
+      "summary": "Discover active peer agents/sessions registered on the messaging transport.",
+      "errors": [
+        "UNSUPPORTED_OP",
+        "UNAVAILABLE"
+      ],
+      "inputSchema": {
+        "title": "AgentMessagingPeersParams",
+        "type": "object",
+        "properties": {
+          "room": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "status": {
+            "enum": [
+              "online",
+              "idle",
+              "offline",
+              "all"
+            ],
+            "default": "online"
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "default": 100
+          }
+        }
+      },
+      "outputSchema": {
+        "title": "AgentMessagingPeersResult",
+        "type": "object",
+        "required": [
+          "peers"
+        ],
+        "properties": {
+          "peers": {
+            "type": "array",
+            "items": {
+              "$ref": "#/models/AgentMessagingPeer"
+            }
+          }
+        }
+      }
+    },
+    "ack": {
+      "required": false,
+      "feature": "ack",
+      "summary": "With dispositions, deferred remains pending. Handled and rejected are distinct terminal outcomes.",
+      "errors": [
+        "INVALID_PARAMS",
+        "UNSUPPORTED_OP",
+        "UNAVAILABLE"
+      ],
+      "inputSchema": {
+        "title": "AgentMessagingAckParams",
+        "type": "object",
+        "required": [
+          "messageId"
+        ],
+        "properties": {
+          "messageId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "identity": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "status": {
+            "enum": [
+              "handled",
+              "rejected",
+              "deferred"
+            ],
+            "default": "handled"
+          },
+          "note": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "outputSchema": {
+        "title": "AgentMessagingAckResult",
+        "type": "object",
+        "required": [
+          "acknowledged",
+          "messageId"
+        ],
+        "properties": {
+          "acknowledged": {
+            "type": "boolean"
+          },
+          "messageId": {
+            "type": "string"
+          },
+          "acknowledgedAt": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "status": {
+            "enum": [
+              "handled",
+              "rejected",
+              "deferred"
+            ]
+          }
+        }
+      }
+    },
+    "webhook-verify": {
+      "required": false,
+      "feature": "webhook-verify",
+      "summary": "Verify an inbound messaging webhook payload signature and replay timestamp window.",
+      "errors": [
+        "INVALID_PARAMS",
+        "PERMISSION_DENIED",
+        "UNSUPPORTED_OP"
+      ],
+      "inputSchema": {
+        "title": "AgentMessagingWebhookVerifyParams",
+        "type": "object",
+        "required": [
+          "payload",
+          "signature"
+        ],
+        "properties": {
+          "payload": {
+            "type": "string",
+            "description": "Raw serialized webhook request body."
+          },
+          "signature": {
+            "type": "string",
+            "description": "Signature header value (e.g. sha256=<hex>)."
+          },
+          "timestamp": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Optional timestamp header value for replay-skew protection."
+          },
+          "headers": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Optional normalized lowercase HTTP headers."
+          },
+          "secretRef": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Optional secret alias or endpoint key when verifying multiple webhook sources."
+          },
+          "maxSkewSeconds": {
+            "type": "integer",
+            "minimum": 0,
+            "default": 300
+          }
+        }
+      },
+      "outputSchema": {
+        "title": "AgentMessagingWebhookVerifyResult",
+        "type": "object",
+        "required": [
+          "valid"
+        ],
+        "properties": {
+          "valid": {
+            "type": "boolean"
+          },
+          "reason": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "verifiedAt": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "keyId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      }
+    },
+    "ask": {
+      "required": false,
+      "feature": "conversations",
+      "summary": "Send a question with needs=answer and return its delivery receipt immediately.",
+      "errors": [
+        "INVALID_PARAMS",
+        "UNAVAILABLE",
+        "TIMEOUT"
+      ],
+      "inputSchema": {
+        "type": "object",
+        "required": [
+          "to",
+          "body"
+        ],
+        "properties": {
+          "to": {
+            "type": "string"
+          },
+          "room": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "body": {
+            "type": "string"
+          },
+          "correlationId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "subject": {
+            "type": "string"
+          },
+          "marker": {
+            "type": "string"
+          },
+          "needs": {
+            "type": "string"
+          },
+          "refs": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "replyTo": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Exact parent message identifier."
+          },
+          "submissionId": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Idempotency key for one immutable submission."
+          },
+          "conversationId": {
+            "type": "string",
+            "description": "Stable group for related exchanges."
+          },
+          "ttlSeconds": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "deadline": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Absolute RFC 3339 deadline."
+          }
+        }
+      },
+      "outputSchema": {
+        "type": "object",
+        "required": [
+          "delivered"
+        ],
+        "properties": {
+          "delivered": {
+            "type": "boolean"
+          },
+          "messageId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "failures": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "receipts": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      }
+    },
+    "reply": {
+      "required": false,
+      "feature": "conversations",
+      "summary": "Reply to a received message. Resolve the recipient and correlation from the parent.",
+      "errors": [
+        "INVALID_PARAMS",
+        "UNAVAILABLE",
+        "TIMEOUT"
+      ],
+      "inputSchema": {
+        "type": "object",
+        "required": [
+          "replyTo",
+          "body"
+        ],
+        "properties": {
+          "to": {
+            "type": "string"
+          },
+          "room": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "body": {
+            "type": "string"
+          },
+          "correlationId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "subject": {
+            "type": "string"
+          },
+          "marker": {
+            "type": "string"
+          },
+          "needs": {
+            "type": "string"
+          },
+          "refs": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "replyTo": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Exact parent message identifier."
+          },
+          "submissionId": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Idempotency key for one immutable submission."
+          },
+          "conversationId": {
+            "type": "string",
+            "description": "Stable group for related exchanges."
+          },
+          "ttlSeconds": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "deadline": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Absolute RFC 3339 deadline."
+          }
+        }
+      },
+      "outputSchema": {
+        "type": "object",
+        "required": [
+          "delivered"
+        ],
+        "properties": {
+          "delivered": {
+            "type": "boolean"
+          },
+          "messageId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "failures": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "receipts": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      }
+    },
+    "outstanding": {
+      "required": false,
+      "feature": "conversations",
+      "summary": "List sent requests still awaiting an answer for the active session.",
+      "errors": [
+        "UNSUPPORTED_OP",
+        "UNAVAILABLE"
+      ],
+      "inputSchema": {
+        "type": "object",
+        "properties": {}
+      },
+      "outputSchema": {
+        "type": "object",
+        "required": [
+          "requests"
+        ],
+        "properties": {
+          "requests": {
+            "type": "array",
+            "items": {
+              "$ref": "#/models/AgentMessage"
+            }
+          }
+        }
+      }
+    }
+  },
+  "stateProjection": {
+    "description": "Status and cached inbox projections may optionally be served via atomic state files when daemon IPC is paired with hybrid transport.",
+    "fields": {
+      "registryFile": "Optional path to status/identity snapshot JSON"
+    },
+    "operations": {
+      "status": {
+        "source": "registryFile",
+        "strategy": "direct"
+      }
+    }
+  },
+  "events": [
+    {
+      "type": "message.received",
+      "summary": "A new inbound message arrived for a subscribed agent.",
+      "payload": {
+        "type": "object",
+        "required": [
+          "id",
+          "from"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "from": {
+            "type": "string"
+          },
+          "room": {
+            "type": "string"
+          },
+          "body": {
+            "type": "string"
+          }
+        }
+      }
+    }
+  ],
+  "referenceImplementations": {
+    "providers": [
+      "ryanhelms/agent-bus"
+    ],
+    "consumers": [
+      "ryanhelms/northstar"
+    ]
+  },
+  "related": [
+    "singleton-di",
+    "hybrid-state-exec-ipc",
+    "typed-pubsub-suppression"
+  ],
+  "aiHints": {
+    "constructorRecipe": "Require conversations for ask/reply, cursor for incremental reads, and dispositions before deferring.",
+    "invariants": [
+      "Keep correlationId stable across related messages and use replyTo for an exact parent.",
+      "Reuse submissionId only when retrying the identical message under the same session.",
+      "Treat message.received as a wake-up hint. Reconcile the authorized inbox after reconnecting."
+    ]
+  },
+  "chunkId": "contract:agent-messaging@1",
+  "estimatedTokens": 3067,
+  "tckUrl": "/v0.1/tck/agent-messaging@1.tck.json",
+  "immutableUrl": "/v0.1/contracts/agent-messaging@1/1.2.0/contract.json",
+  "immutableTckUrl": "/v0.1/contracts/agent-messaging@1/1.2.0/tck.json",
+  "versionsUrl": "/v0.1/contracts/agent-messaging@1/versions.json"
+}

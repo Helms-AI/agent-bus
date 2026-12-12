@@ -1,5 +1,5 @@
-import type { ComponentChildren } from 'preact';
-import { useEffect, useRef, useState } from 'preact/hooks';
+import type { ComponentChildren, JSX } from 'preact';
+import { useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { Button } from '../atoms/Button';
 import type { AsyncStatus } from '../domain/types';
 import { AsyncRegion } from '../molecules/AsyncRegion';
@@ -35,6 +35,37 @@ interface TimelineEntryMeta {
   readonly isRoot: boolean;
 }
 
+interface Arrival {
+  readonly key: string;
+  readonly earlier: boolean;
+}
+
+interface ReadingPosition {
+  readonly row: HTMLElement;
+  readonly offset: number;
+}
+
+function atBottom(el: HTMLElement): boolean {
+  // scrollTop is fractional, scrollHeight and clientHeight are rounded.
+  // A small manual scroll up must stop following even on a high-density screen.
+  return el.scrollHeight - el.scrollTop - el.clientHeight <= 1;
+}
+
+/** The first visible row can move when an older thread gains a reply. */
+function readingPosition(el: HTMLElement): ReadingPosition | null {
+  const top = el.getBoundingClientRect().top;
+  const rows = el.querySelectorAll<HTMLElement>('[data-timeline-key]');
+  let first = 0;
+  let end = rows.length;
+  while (first < end) {
+    const middle = Math.floor((first + end) / 2);
+    if (rows.item(middle).getBoundingClientRect().bottom <= top) first = middle + 1;
+    else end = middle;
+  }
+  const row = rows.item(first);
+  return row ? { row, offset: row.getBoundingClientRect().top - top } : null;
+}
+
 function escapeAttrValue(value: string): string {
   if (typeof CSS !== 'undefined' && typeof CSS.escape === 'function') {
     return CSS.escape(value);
@@ -65,24 +96,22 @@ export function Feed<TItem, TChild = TItem>({
   error,
   empty,
   onRetry,
-}: FeedProps<TItem, TChild>) {
+}: FeedProps<TItem, TChild>): JSX.Element {
   const scrollRef = useRef<HTMLDivElement>(null);
+  const contentRef = useRef<HTMLDivElement>(null);
   const pinnedRef = useRef(true);
   const prevScopeRef = useRef(scopeKey);
   const seenKeysRef = useRef<Set<string> | null>(null);
-  const latestArrivalRef = useRef<TimelineEntryMeta | null>(null);
+  const positionRef = useRef<ReadingPosition | null>(null);
   const lastJumpNonceRef = useRef(jumpNonce);
-  const [unseenCount, setUnseenCount] = useState(0);
+  const [following, setFollowing] = useState(true);
+  const [unseen, setUnseen] = useState<readonly Arrival[]>([]);
   const [expandedThreads, setExpandedThreads] = useState<ReadonlySet<string>>(() => new Set());
-  const [pendingReveal, setPendingReveal] = useState<{
-    readonly key: string;
-    readonly focus: boolean;
-  } | null>(null);
+  const [pendingReveal, setPendingReveal] = useState<string | null>(null);
 
   const entries: TimelineEntryMeta[] = [];
   const entryByKey = new Map<string, TimelineEntryMeta>();
-  for (let idx = 0; idx < items.length; idx += 1) {
-    const item = items[idx]!;
+  for (const [idx, item] of items.entries()) {
     const rootKey = getKey(item);
     const rootMeta: TimelineEntryMeta = {
       key: rootKey,
@@ -117,142 +146,146 @@ export function Feed<TItem, TChild = TItem>({
     });
   };
 
-  const scrollToKey = (key: string, focusRow: boolean): boolean => {
+  const handleScroll = (): void => {
+    const el = scrollRef.current;
+    if (!el) return;
+    const pinned = atBottom(el);
+    positionRef.current = pinned ? null : readingPosition(el);
+    if (pinned === pinnedRef.current) return;
+    pinnedRef.current = pinned;
+    setFollowing(pinned);
+    if (pinned) setUnseen((prev) => prev.filter((arrival) => arrival.earlier));
+  };
+
+  const reconcilePosition = (): void => {
+    const el = scrollRef.current;
+    if (!el) return;
+    if (pinnedRef.current) {
+      el.scrollTop = el.scrollHeight;
+      return;
+    }
+    const anchor = positionRef.current;
+    if (anchor && el.contains(anchor.row)) {
+      const nextOffset = anchor.row.getBoundingClientRect().top - el.getBoundingClientRect().top;
+      const shift = nextOffset - anchor.offset;
+      if (shift) el.scrollTop += shift;
+    }
+    if (atBottom(el)) handleScroll();
+  };
+
+  // Text can wrap, a body can grow in place and the composer can resize
+  // without any change in message IDs. Observe both sides of the viewport.
+  useLayoutEffect(() => {
+    const scroll = scrollRef.current;
+    const content = contentRef.current;
+    if (!scroll || !content || typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(reconcilePosition);
+    observer.observe(scroll);
+    observer.observe(content);
+    return () => observer.disconnect();
+  }, []);
+
+  const scrollToKey = (key: string): boolean => {
     const container = scrollRef.current;
     if (!container) return false;
     const selector = `[data-timeline-key="${escapeAttrValue(key)}"]`;
     const targetEl = container.querySelector<HTMLElement>(selector);
     if (!targetEl) return false;
-    if (typeof targetEl.scrollIntoView === 'function') {
-      targetEl.scrollIntoView({ block: 'center', behavior: 'auto' });
-    }
-    if (focusRow) {
-      const selectBtn = targetEl.querySelector<HTMLElement>('.ck-row-tools button:last-child');
-      selectBtn?.focus();
-    }
-    const distanceFromBottom = container.scrollHeight - container.scrollTop - container.clientHeight;
-    pinnedRef.current = distanceFromBottom <= 36;
+    targetEl.scrollIntoView?.({ block: 'center', behavior: 'auto' });
+    const selectBtn = targetEl.querySelector<HTMLElement>('.ck-row-tools button:last-child');
+    (selectBtn ?? container).focus({ preventScroll: true });
+    handleScroll();
     onHighlightKey?.(key);
     return true;
   };
 
-  const revealKey = (key: string, focusRow: boolean): void => {
+  const revealKey = (key: string): void => {
     const meta = entryByKey.get(key);
     if (!meta) return;
-    if (!meta.isRoot) {
-      const item = items[meta.rootIndex];
-      const children = item && getChildren ? getChildren(item) : [];
-      const isCollapsed = children.length > collapseThreshold && !expandedThreads.has(meta.rootKey);
-      if (isCollapsed) {
-        expandThread(meta.rootKey);
-        setPendingReveal({ key, focus: focusRow });
-        return;
-      }
-    }
-    if (!scrollToKey(key, focusRow)) {
-      setPendingReveal({ key, focus: focusRow });
+    if (scrollToKey(key)) return;
+    if (!meta.isRoot && !expandedThreads.has(meta.rootKey)) {
+      expandThread(meta.rootKey);
+      setPendingReveal(key);
     }
   };
 
-  const handleScroll = (): void => {
+  // Reconcile before paint. The scroll event from an earlier DOM update may
+  // already be queued when two or more envelopes arrive in the same frame.
+  useLayoutEffect(() => {
     const el = scrollRef.current;
     if (!el) return;
-    const distanceFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
-    const atBottom = distanceFromBottom <= 36;
-    pinnedRef.current = atBottom;
-    const latest = latestArrivalRef.current;
-    const latestIsTail = !latest || latest.rootIndex === items.length - 1;
-    if (atBottom && unseenCount > 0 && latestIsTail) {
-      setUnseenCount(0);
-      latestArrivalRef.current = null;
-    }
-  };
-
-  useEffect(() => {
-    const currentKeys = new Set(entries.map((e) => e.key));
-    const el = scrollRef.current;
-
     if (prevScopeRef.current !== scopeKey) {
       prevScopeRef.current = scopeKey;
-      seenKeysRef.current = currentKeys;
-      latestArrivalRef.current = null;
+      seenKeysRef.current = null;
+      positionRef.current = null;
       pinnedRef.current = true;
-      setUnseenCount(0);
+      setFollowing(true);
+      setUnseen([]);
       setExpandedThreads(new Set());
       setPendingReveal(null);
-      if (el) el.scrollTop = el.scrollHeight;
+    }
+    if (status !== 'ready') return;
+    const previous = seenKeysRef.current;
+    const current = new Set(entryByKey.keys());
+    seenKeysRef.current = current;
+    if (!previous?.size) {
+      if (pinnedRef.current) el.scrollTop = el.scrollHeight;
       return;
     }
 
-    if (seenKeysRef.current === null) {
-      seenKeysRef.current = currentKeys;
-      if (currentKeys.size > 0 && el && pinnedRef.current) {
-        el.scrollTop = el.scrollHeight;
-      }
-      return;
-    }
+    // Every row after the last retained entry belongs to the live end,
+    // including multiple newly appended roots. Earlier replies need a link
+    // even when a batch also appends visible messages at the bottom.
+    const boundary = entries.findLastIndex((entry) => previous.has(entry.key));
+    const arrivals: Arrival[] = [];
+    entries.forEach(({ key }, index) => {
+      if (previous.has(key)) return;
+      const earlier = index < boundary;
+      if (earlier || !pinnedRef.current) arrivals.push({ key, earlier });
+    });
+    setUnseen((prev) => {
+      if (!arrivals.length && !prev.length) return prev;
+      return [...prev.filter(({ key }) => current.has(key)), ...arrivals];
+    });
+    reconcilePosition();
+  }, [entriesSignature, scopeKey, status]);
 
-    if (seenKeysRef.current.size === 0 && currentKeys.size > 0) {
-      seenKeysRef.current = currentKeys;
-      if (el && pinnedRef.current) {
-        el.scrollTop = el.scrollHeight;
-      }
-      return;
-    }
-
-    const prevKeys = seenKeysRef.current;
-    const newArrivals = entries.filter((entry) => !prevKeys.has(entry.key));
-    seenKeysRef.current = currentKeys;
-
-    if (newArrivals.length === 0) return;
-
-    const lastRootIndex = items.length - 1;
-    const allAtTail = newArrivals.every((entry) => entry.rootIndex === lastRootIndex);
-
-    if (pinnedRef.current && allAtTail && unseenCount === 0) {
-      if (el) el.scrollTop = el.scrollHeight;
-      latestArrivalRef.current = null;
-      return;
-    }
-
-    const newest = newArrivals[newArrivals.length - 1]!;
-    latestArrivalRef.current = newest;
-    setUnseenCount((prev) => prev + newArrivals.length);
-  }, [entriesSignature, scopeKey]);
-
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (jumpNonce === lastJumpNonceRef.current) return;
     lastJumpNonceRef.current = jumpNonce;
-    if (!jumpTargetKey) return;
-    revealKey(jumpTargetKey, true);
+    if (jumpTargetKey) revealKey(jumpTargetKey);
   }, [jumpNonce, jumpTargetKey]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!pendingReveal) return;
-    if (scrollToKey(pendingReveal.key, pendingReveal.focus)) {
+    if (!entryByKey.has(pendingReveal) || scrollToKey(pendingReveal)) {
       setPendingReveal(null);
     }
   }, [pendingReveal, expandedThreads, entriesSignature]);
 
+  const earlierReply = unseen.findLast((arrival) => arrival.earlier);
   const jumpToLatest = (): void => {
-    const target = latestArrivalRef.current;
-    setUnseenCount(0);
-    latestArrivalRef.current = null;
-    if (target) {
-      revealKey(target.key, false);
+    if (earlierReply) {
+      setUnseen((prev) => prev.filter((item) => item.key !== earlierReply.key));
+      revealKey(earlierReply.key);
       return;
     }
     const el = scrollRef.current;
     if (!el) return;
-    el.scrollTop = el.scrollHeight;
+    setPendingReveal(null);
+    setUnseen([]);
+    positionRef.current = null;
     pinnedRef.current = true;
+    setFollowing(true);
+    el.scrollTop = el.scrollHeight;
+    el.focus({ preventScroll: true });
   };
 
   let rowIndex = 0;
   return (
     <div className="ab-feed-wrap">
       <div className="ck-feed" ref={scrollRef} onScroll={handleScroll} role="log" aria-label={label} tabIndex={0}>
-        <div className="ck-feed-in">
+        <div className="ck-feed-in" ref={contentRef}>
           {intro}
           <AsyncRegion
             status={status}
@@ -302,10 +335,15 @@ export function Feed<TItem, TChild = TItem>({
         </div>
       </div>
 
-      {unseenCount > 0 ? (
-        <div className="ab-latest">
-          <Button variant="primary" size="sm" onClick={jumpToLatest}>
-            Latest ({unseenCount} new)
+      {unseen.length > 0 || !following ? (
+        <div className="ab-latest" aria-live="polite" aria-atomic="true">
+          <Button
+            variant="primary"
+            size="sm"
+            title={earlierReply ? 'Jump to a new reply in an earlier thread' : 'Follow live messages'}
+            onClick={jumpToLatest}
+          >
+            {unseen.length > 0 ? `Latest (${unseen.length} new)` : 'Back to live'}
           </Button>
         </div>
       ) : null}

@@ -1,3 +1,4 @@
+import { RemoteInvite } from '../organisms/RemoteInvite';
 import { Avatar } from '../atoms/Avatar';
 import { Badge } from '../atoms/Badge';
 import { Time } from '../atoms/Time';
@@ -81,10 +82,18 @@ export function EnrollmentPage() {
       header={
         <ViewHeader
           title="Enrollment"
-          subtitle="Identities asking to join the bus. Approval happens out of band, from the CLI."
+          subtitle="Prepare a remote invitation or review requests for approval."
         />
       }
     >
+      {snap ? (
+        <RemoteInvite
+          key={route.params['room'] ?? ''}
+          endpoint={snap.status.endpointHost ?? ''}
+          namespace={snap.status.namespace ?? 'bus'}
+          initialRoom={snap.rooms.find((r) => r.name === route.params['room'] && r.state === 'open')?.name ?? ''}
+        />
+      ) : null}
       <p className="status-note" data-tone={auto.tone}>
         {auto.text}
       </p>

@@ -30,7 +30,7 @@ export function NavItem({
 }: NavItemProps) {
   const showCount = typeof count === 'number' && count > 0;
   const display = truncate && label.length > truncate ? middleTruncate(label, truncate) : label;
-  const unread = showCount && countTone === 'neutral';
+  const unread = showCount && countTone === 'neutral' && countUnit === 'unread';
   return (
     <li>
       <a

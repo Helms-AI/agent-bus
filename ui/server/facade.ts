@@ -902,7 +902,11 @@ export class BusBridgeFacade {
       busMode: asStr(backbone?.['type']) ?? (routes[0] ?? 'local'),
       routes,
       endpointHost,
-      identity: asStr(obj['agent']) ?? asStr(obj['address']) ?? asStr(obj['mailbox']),
+      namespace: this.busNamespace,
+      // Passive status still names the configured principal. Only an actual
+      // session address or mailbox can own unread messages and acknowledgements.
+      identity: asStr(asObj(obj['identity'])?.['address']) ?? asStr(obj['address']) ?? asStr(obj['mailbox'])
+        ?? (this.config.mode === 'operator' ? asStr(obj['agent']) : null),
     };
 
     return { summary, adapters };

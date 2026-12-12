@@ -35,10 +35,16 @@ body { padding-bottom:0; }
   font:var(--weight-regular) var(--font-size-caption)/var(--leading-ui) var(--font-mono); white-space:pre-wrap; overflow-wrap:anywhere; }
 .ab-link { padding:0; border:0; background:none; cursor:pointer; text-align:left; }
 .ab-link:hover { color:var(--text-100); text-decoration:underline; }
+.ck-meta.ab-answers { color:var(--accent-text); text-decoration:underline; text-underline-offset:var(--space-1); }
 .ab-people-meta { margin-left:auto; }
 .ab-head-thread { margin:0; display:flex; align-items:center; flex-wrap:wrap; gap:var(--space-2); color:var(--text-200); font-size:var(--font-size-small); }
 
 /* ---------- organisms ---------- */
+.ab-invite { display:grid; gap:var(--space-3); min-width:0; }
+.ab-invite p, .ab-invite h2, .ab-invite h3 { margin:0; overflow-wrap:anywhere; }
+.ab-invite-grid { display:grid; grid-template-columns:repeat(auto-fit, minmax(min(100%, 12rem), 1fr)); gap:var(--space-3); }
+.ab-invite-grid .input { width:100%; }
+.ab-invite .ab-copy-v { white-space:normal; overflow-wrap:anywhere; }
 /* the rail: a long text stays short until asked, and a jumped-to envelope flashes once */
 .ck-text.is-clamped { display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:4; line-clamp:4; overflow:hidden; }
 .ck-row.is-flash { animation:flash var(--dur-pulse) var(--ease-out); }

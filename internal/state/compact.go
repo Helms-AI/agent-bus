@@ -139,6 +139,7 @@ func CompactRoot(opts CompactOptions) (*CompactResult, error) {
 		filepath.Join(opts.Root, "state", "acks"),
 		filepath.Join(opts.Root, "state", "claims"),
 		filepath.Join(opts.Root, "state", "announced"),
+		filepath.Join(opts.Root, "state", "deferred"),
 		filepath.Join(opts.Root, "state", "timedout"),
 		filepath.Join(opts.Root, "state", "receipted"),
 		filepath.Join(opts.Root, "state", "rejections"),

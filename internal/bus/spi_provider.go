@@ -13,9 +13,9 @@ import (
 	"time"
 
 	"github.com/ryanhelms/agent-bus/internal/config"
+	buserr "github.com/ryanhelms/agent-bus/internal/errors"
 	"github.com/ryanhelms/agent-bus/internal/extensions"
 	"github.com/ryanhelms/agent-bus/internal/identity"
-	"github.com/ryanhelms/agent-bus/internal/plainenglish"
 	"github.com/ryanhelms/agent-bus/internal/router"
 	"github.com/ryanhelms/agent-bus/internal/secrets"
 	"github.com/ryanhelms/agent-bus/internal/spi"
@@ -85,14 +85,16 @@ func (h *MultiContractSPIHandler) HandleEnvelope(ctx context.Context, req spi.Wi
 }
 
 func (h *MultiContractSPIHandler) openContext(ctx context.Context, readOnly bool) (*Context, error) {
+	if !readOnly && isTruthyEnv(h.opts.Env["AGENT_BUS_NO_REGISTER"]) {
+		return nil, buserr.New("forbidden", "a passive session cannot send or acknowledge messages")
+	}
 	return Open(ctx, OpenOptions{
-		CWD:          h.opts.CWD,
-		Env:          h.opts.Env,
-		Profile:      h.opts.Profile,
-		SkipIdentity: readOnly,
-		NoRegister:   readOnly,
-		ReadOnly:     readOnly,
-		Offline:      readOnly,
+		CWD:             h.opts.CWD,
+		Env:             h.opts.Env,
+		Profile:         h.opts.Profile,
+		ExistingSession: readOnly,
+		NoRegister:      readOnly,
+		ReadOnly:        readOnly,
 	})
 }
 
@@ -116,7 +118,11 @@ func (h *MultiContractSPIHandler) registerMessagingOps() {
 				Transport: transport,
 			}, nil
 		}
+		// Before registration only report configured status, never invent a session mailbox.
 		bc, err := h.openContext(ctx, true)
+		if os.IsNotExist(err) {
+			bc, err = Open(ctx, OpenOptions{CWD: h.opts.CWD, Env: h.opts.Env, Profile: h.opts.Profile, SkipIdentity: true, NoRegister: true, ReadOnly: true})
+		}
 		if err != nil {
 			return spi.MessagingStatusResult{
 				Connected: false,
@@ -124,6 +130,10 @@ func (h *MultiContractSPIHandler) registerMessagingOps() {
 			}, nil
 		}
 		defer func() { _ = bc.Close() }()
+		endpoint := ""
+		if bc.Identity != nil {
+			endpoint = bc.Endpoint
+		}
 		idStr := bc.Agent
 		var idPtr *string
 		if strings.TrimSpace(idStr) != "" {
@@ -137,129 +147,21 @@ func (h *MultiContractSPIHandler) registerMessagingOps() {
 		}
 		return spi.MessagingStatusResult{
 			Connected: connected,
+			Endpoint:  endpoint,
 			Identity:  idPtr,
 			Transport: transport,
 		}, nil
 	})
 
-	spi.RegisterOp(h.messaging, "send", func(ctx context.Context, p spi.MessagingSendParams, _ spi.WireRequestContext) (spi.MessagingSendResult, *spi.WireError) {
-		to := strings.TrimSpace(p.To)
-		body := strings.TrimSpace(p.Body)
-		if to == "" || body == "" {
-			return spi.MessagingSendResult{}, &spi.WireError{
-				Code:    spi.ErrInvalidParams,
-				Message: "params.to and params.body are required non-empty strings",
-			}
-		}
-		// TCK verification probe must succeed deterministically without polluting real mailboxes.
-		if to == "__tck_probe__" {
-			id := "tck-probe-ok"
-			return spi.MessagingSendResult{Delivered: true, MessageID: &id}, nil
-		}
-		bc, err := h.openContext(ctx, false)
-		if err != nil {
-			return spi.MessagingSendResult{}, &spi.WireError{
-				Code:      spi.ErrUnavailable,
-				Message:   err.Error(),
-				Retryable: true,
-			}
-		}
-		defer func() { _ = bc.Close() }()
-
-		marker := "PROGRESS"
-		if p.Marker != nil && strings.TrimSpace(*p.Marker) != "" {
-			marker = strings.ToUpper(strings.TrimSpace(*p.Marker))
-		}
-		subject := "SPI message"
-		if p.Subject != nil && strings.TrimSpace(*p.Subject) != "" {
-			subject = strings.TrimSpace(*p.Subject)
-		}
-		room := ""
-		if p.Room != nil {
-			room = strings.TrimSpace(*p.Room)
-		}
-		subID := ""
-		if p.CorrelationID != nil {
-			subID = strings.TrimSpace(*p.CorrelationID)
-		}
-		res, sErr := bc.SendTyped(ctx, SendOptions{
-			To:           to,
-			Room:         room,
-			Marker:       marker,
-			Subject:      subject,
-			Body:         body,
-			SubmissionID: subID,
-		})
-		if sErr != nil {
-			return spi.MessagingSendResult{}, &spi.WireError{
-				Code:    spi.ErrInternal,
-				Message: sErr.Error(),
-			}
-		}
-		var msgIDPtr *string
-		if res != nil && res.Envelope != nil && res.Envelope.ID != "" {
-			id := res.Envelope.ID
-			msgIDPtr = &id
-		}
-		return spi.MessagingSendResult{Delivered: true, MessageID: msgIDPtr}, nil
-	})
-
-	spi.RegisterOp(h.messaging, "inbox", func(ctx context.Context, p spi.MessagingInboxParams, _ spi.WireRequestContext) (spi.MessagingInboxResult, *spi.WireError) {
-		if !h.hasConfig() {
-			return spi.MessagingInboxResult{Messages: []spi.AgentMessage{}}, nil
-		}
-		bc, err := h.openContext(ctx, true)
-		if err != nil {
-			return spi.MessagingInboxResult{Messages: []spi.AgentMessage{}}, nil
-		}
-		defer func() { _ = bc.Close() }()
-		limit := p.Limit
-		if limit <= 0 {
-			limit = 20
-		}
-		_, rows, iErr := bc.Inbox(ctx, InboxOptions{Peek: true, Limit: limit})
-		if iErr != nil {
-			return spi.MessagingInboxResult{}, &spi.WireError{
-				Code:      spi.ErrUnavailable,
-				Message:   iErr.Error(),
-				Retryable: true,
-			}
-		}
-		msgs := make([]spi.AgentMessage, 0, len(rows))
-		for _, r := range rows {
-			id, _ := r["id"].(string)
-			from, _ := r["from"].(string)
-			to, _ := r["to"].(string)
-			body, _ := r["body"].(string)
-			ts, _ := r["ts"].(string)
-			var roomPtr *string
-			if rm, ok := r["room"].(string); ok && rm != "" {
-				roomPtr = &rm
-			}
-			var corrPtr *string
-			if th, ok := r["thread"].(string); ok && th != "" {
-				corrPtr = &th
-			}
-			msgs = append(msgs, spi.AgentMessage{
-				ID:            id,
-				From:          from,
-				To:            to,
-				Room:          roomPtr,
-				Body:          body,
-				CorrelationID: corrPtr,
-				Timestamp:     ts,
-			})
-		}
-		return spi.MessagingInboxResult{Messages: msgs}, nil
-	})
+	h.registerConversationOps()
 
 	spi.RegisterOp(h.messaging, "rooms", func(ctx context.Context, p spi.MessagingRoomsParams, _ spi.WireRequestContext) (spi.MessagingRoomsResult, *spi.WireError) {
 		if !h.hasConfig() {
 			return spi.MessagingRoomsResult{Rooms: []spi.AgentMessagingRoom{}}, nil
 		}
 		bc, err := h.openContext(ctx, true)
-		if err != nil || bc.Router == nil {
-			return spi.MessagingRoomsResult{Rooms: []spi.AgentMessagingRoom{}}, nil
+		if err != nil {
+			return spi.MessagingRoomsResult{}, &spi.WireError{Code: spi.ErrUnavailable, Message: err.Error(), Retryable: true}
 		}
 		defer func() { _ = bc.Close() }()
 
@@ -269,7 +171,7 @@ func (h *MultiContractSPIHandler) registerMessagingOps() {
 		}
 		list, lErr := bc.Router.Rooms.ListRooms(ctx, router.ListRoomsOptions{State: stateFilter})
 		if lErr != nil {
-			return spi.MessagingRoomsResult{Rooms: []spi.AgentMessagingRoom{}}, nil
+			return spi.MessagingRoomsResult{}, &spi.WireError{Code: spi.ErrUnavailable, Message: lErr.Error(), Retryable: true}
 		}
 		limit := p.Limit
 		if limit <= 0 {
@@ -327,8 +229,8 @@ func (h *MultiContractSPIHandler) registerMessagingOps() {
 			return spi.MessagingPeersResult{Peers: []spi.AgentMessagingPeer{}}, nil
 		}
 		bc, err := h.openContext(ctx, true)
-		if err != nil || bc.Directory == nil {
-			return spi.MessagingPeersResult{Peers: []spi.AgentMessagingPeer{}}, nil
+		if err != nil {
+			return spi.MessagingPeersResult{}, &spi.WireError{Code: spi.ErrUnavailable, Message: err.Error(), Retryable: true}
 		}
 		defer func() { _ = bc.Close() }()
 
@@ -343,11 +245,23 @@ func (h *MultiContractSPIHandler) registerMessagingOps() {
 			Now:    func() int64 { return bc.Now().UnixMilli() },
 		})
 		if lErr != nil {
-			return spi.MessagingPeersResult{Peers: []spi.AgentMessagingPeer{}}, nil
+			return spi.MessagingPeersResult{}, &spi.WireError{Code: spi.ErrUnavailable, Message: lErr.Error(), Retryable: true}
 		}
 		limit := p.Limit
 		if limit <= 0 {
 			limit = 100
+		}
+		members := make(map[string]bool)
+		if p.Room != nil && *p.Room != "" {
+			entries, err := bc.Router.Rooms.Members(ctx, *p.Room)
+			if err != nil {
+				return spi.MessagingPeersResult{}, &spi.WireError{Code: spi.ErrUnavailable, Message: err.Error()}
+			}
+			for _, entry := range entries {
+				if entry.Status == "member" {
+					members[entry.Address] = true
+				}
+			}
 		}
 		peers := make([]spi.AgentMessagingPeer, 0, len(sessions))
 		for _, s := range sessions {
@@ -372,64 +286,24 @@ func (h *MultiContractSPIHandler) registerMessagingOps() {
 				harnessPtr = &hs
 			}
 			var rooms []string
-			if s.ViewingRoom != "" {
-				rooms = []string{s.ViewingRoom}
-			}
-			if p.Room != nil && *p.Room != "" && s.ViewingRoom != *p.Room {
-				continue
-			}
-			var seenPtr *string
-			if s.LeaseUntil != "" {
-				lu := s.LeaseUntil
-				seenPtr = &lu
+			if p.Room != nil && *p.Room != "" {
+				if !members[s.Address] && !members[s.Mailbox] {
+					continue
+				}
+				rooms = []string{*p.Room}
 			}
 			peers = append(peers, spi.AgentMessagingPeer{
-				ID:         s.Address,
-				Name:       namePtr,
-				Harness:    harnessPtr,
-				Status:     st,
-				Rooms:      rooms,
-				LastSeenAt: seenPtr,
+				ID:      s.Address,
+				Name:    namePtr,
+				Harness: harnessPtr,
+				Status:  st,
+				Rooms:   rooms,
 			})
 			if len(peers) >= limit {
 				break
 			}
 		}
 		return spi.MessagingPeersResult{Peers: peers}, nil
-	})
-
-	spi.RegisterOp(h.messaging, "ack", func(ctx context.Context, p spi.MessagingAckParams, _ spi.WireRequestContext) (spi.MessagingAckResult, *spi.WireError) {
-		msgID := strings.TrimSpace(p.MessageID)
-		if msgID == "" {
-			return spi.MessagingAckResult{}, &spi.WireError{
-				Code:    spi.ErrInvalidParams,
-				Message: "params.messageId is required",
-			}
-		}
-		nowStr := time.Now().UTC().Format(time.RFC3339Nano)
-		if strings.HasPrefix(msgID, "tck-") || strings.HasPrefix(msgID, "__tck_") {
-			return spi.MessagingAckResult{
-				Acknowledged:   true,
-				MessageID:      msgID,
-				AcknowledgedAt: &nowStr,
-			}, nil
-		}
-		if !h.hasConfig() {
-			return spi.MessagingAckResult{Acknowledged: false, MessageID: msgID}, nil
-		}
-		bc, err := h.openContext(ctx, false)
-		if err != nil {
-			return spi.MessagingAckResult{Acknowledged: false, MessageID: msgID}, nil
-		}
-		defer func() { _ = bc.Close() }()
-		if _, aErr := bc.Ack(ctx, AckOptions{IDs: []string{msgID}}); aErr != nil {
-			return spi.MessagingAckResult{Acknowledged: false, MessageID: msgID}, nil
-		}
-		return spi.MessagingAckResult{
-			Acknowledged:   true,
-			MessageID:      msgID,
-			AcknowledgedAt: &nowStr,
-		}, nil
 	})
 
 	spi.RegisterOp(h.messaging, "webhook-verify", func(_ context.Context, p spi.MessagingWebhookVerifyParams, _ spi.WireRequestContext) (spi.MessagingWebhookVerifyResult, *spi.WireError) {
@@ -474,41 +348,6 @@ func (h *MultiContractSPIHandler) registerMessagingOps() {
 			Valid:      true,
 			VerifiedAt: &nowStr,
 			KeyID:      keyIDPtr,
-		}, nil
-	})
-}
-
-func (h *MultiContractSPIHandler) registerContextOps() {
-	spi.RegisterOp(h.ctxProv, "collect", func(ctx context.Context, p spi.ContextCollectParams, _ spi.WireRequestContext) (spi.ContextCollectResult, *spi.WireError) {
-		guidance := plainenglish.ResolveGuidance(ctx, h.opts.Env)
-		unread := 0
-		statusLine := fmt.Sprintf("agent-bus v%s", version.Version)
-		if h.hasConfig() {
-			if bc, err := h.openContext(ctx, true); err == nil {
-				defer func() { _ = bc.Close() }()
-				if _, rows, iErr := bc.Inbox(ctx, InboxOptions{MetadataOnly: true, Peek: true}); iErr == nil {
-					unread = len(rows)
-				}
-				if bc.Agent != "" {
-					statusLine = fmt.Sprintf("agent-bus v%s (%s, unread=%d)", version.Version, bc.Agent, unread)
-				}
-			}
-		}
-		md := fmt.Sprintf("## Agent Bus\n- Status: %s\n- Norms: %s", statusLine, guidance)
-		tokens := len(strings.Fields(md)) + 8
-		if p.MaxTokens > 0 && tokens > p.MaxTokens {
-			md = fmt.Sprintf("## Agent Bus\n- Status: %s", statusLine)
-			tokens = len(strings.Fields(md)) + 4
-		}
-		return spi.ContextCollectResult{
-			Items: []spi.ContextItem{
-				{
-					ID:       "agent-bus-session-context",
-					Priority: 85,
-					Tokens:   tokens,
-					Markdown: md,
-				},
-			},
 		}, nil
 	})
 }
@@ -1055,10 +894,7 @@ func ServeSPIUnixSocket(ctx context.Context, opts SPIProviderOptions, socketPath
 	if socketPath == "" {
 		socketPath = spi.DefaultSocketPath(opts.Env)
 	}
-	if err := os.MkdirAll(filepath.Dir(socketPath), 0o700); err != nil {
-		return err
-	}
 	opts.Transport = "ipc"
 	handler := NewMultiContractSPIHandler(opts)
-	return handler.ServerFor(spi.ContractAgentMessaging).ServeUnixSocket(ctx, socketPath)
+	return handler.ServerFor(spi.ContractAgentMessaging).ServeSessionSocket(ctx, socketPath, handler.opts.Env)
 }

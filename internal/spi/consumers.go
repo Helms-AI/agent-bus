@@ -2,7 +2,6 @@ package spi
 
 import (
 	"context"
-	"encoding/json"
 	"strings"
 )
 
@@ -181,104 +180,4 @@ func (v *VoiceProfileConsumer) AuditText(
 		return res.Result, res.Tier, res.Provider, true
 	}
 	return VoiceAuditResult{}, TierFallback, "builtin", false
-}
-
-// PolicyGuardConsumer consults policy-guard@1 / dlp-sanitizer@0.1 SPI pipelines when registered.
-type PolicyGuardConsumer struct {
-	container *Container
-}
-
-// NewPolicyGuardConsumer creates a PolicyGuardConsumer backed by container.
-func NewPolicyGuardConsumer(container *Container) *PolicyGuardConsumer {
-	return &PolicyGuardConsumer{container: container}
-}
-
-// ScanPayload consults dlp-sanitizer@0.1 providers if any are registered; returns handled=false when zero providers exist.
-func (p *PolicyGuardConsumer) ScanPayload(
-	ctx context.Context,
-	fields map[string]string,
-) (DLPScanResult, bool) {
-	if p == nil || p.container == nil {
-		return DLPScanResult{}, false
-	}
-	plan := p.container.ResolveCandidates(ContractDLPSanitizer, ResolveOptions{
-		ContractRange: ContractDLPSanitizerRange,
-	})
-	if len(plan.Selected) == 0 {
-		return DLPScanResult{}, false
-	}
-	rawPayload, err := json.Marshal(fields)
-	if err != nil {
-		msg := err.Error()
-		return DLPScanResult{
-			Decision:     PolicyDeny,
-			Clean:        false,
-			Findings:     []DLPFinding{{RuleID: "DLP_MARSHAL_ERROR", Category: "internal", Severity: "critical", Message: &msg}},
-			FindingCount: 1,
-			Reason:       &msg,
-			FailClosed:   true,
-		}, true
-	}
-	ch := "agent-bus"
-	res, err := InvokePipeline[DLPScanPayloadParams, DLPScanResult](
-		ctx,
-		p.container,
-		ContractDLPSanitizer,
-		"scan-payload",
-		DLPScanPayloadParams{
-			Payload:        rawPayload,
-			Direction:      "egress",
-			Channel:        &ch,
-			FailOnSeverity: "high",
-		},
-		PipelineOptions[DLPScanResult]{
-			InvokeOptions: InvokeOptions{
-				ContractRange: ContractDLPSanitizerRange,
-			},
-			FailClosed: true,
-			ShouldStopFn: func(r DLPScanResult) bool {
-				return r.Decision == PolicyDeny
-			},
-			OnStageErrFn: func(_ string, wErr *WireError) DLPScanResult {
-				msg := "dlp-sanitizer stage unavailable"
-				if wErr != nil && wErr.Message != "" {
-					msg = wErr.Message
-				}
-				pathStr := "payload"
-				return DLPScanResult{
-					Decision: PolicyDeny,
-					Clean:    false,
-					Findings: []DLPFinding{{
-						RuleID:   "DLP_STAGE_UNAVAILABLE",
-						Category: "security",
-						Severity: "critical",
-						Path:     &pathStr,
-						Message:  &msg,
-					}},
-					FindingCount: 1,
-					Reason:       &msg,
-					FailClosed:   true,
-				}
-			},
-		},
-	)
-	if err != nil {
-		msg := err.Error()
-		pathStr := "payload"
-		return DLPScanResult{
-			Decision: PolicyDeny,
-			Clean:    false,
-			Findings: []DLPFinding{{
-				RuleID:   "DLP_PIPELINE_ERROR",
-				Category: "security",
-				Severity: "critical",
-				Path:     &pathStr,
-				Message:  &msg,
-			}},
-			FindingCount: 1,
-			Reason:       &msg,
-			FailClosed:   true,
-		}, true
-	}
-	return res.Final, true
 }

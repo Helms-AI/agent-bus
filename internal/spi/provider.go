@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"sync"
+	"syscall"
 	"time"
 )
 
@@ -21,6 +22,7 @@ type rawOpHandler func(ctx context.Context, rawParams json.RawMessage, reqCtx Wi
 
 // ProviderServer dispatches SPI v0.2 wire envelopes over stdio exec or Unix domain socket IPC.
 type ProviderServer struct {
+	guard           *sessionGuard
 	contract        string
 	contractVersion string
 	providerID      string
@@ -70,6 +72,14 @@ func (s *ProviderServer) HandleEnvelope(ctx context.Context, req WireRequestEnve
 	reqID := req.ID
 	if reqID == "" {
 		reqID = "req"
+	}
+	if s.guard != nil {
+		if req.Contract != s.contract || req.SPI != SPIVersion {
+			return RawWireResponse{SPI: SPIVersion, ID: reqID, Provider: s.providerID, Error: &WireError{Code: ErrInvalidRequest, Message: "contract or wire version mismatch"}}
+		}
+		if err := s.guard.check(req, time.Now().UnixMilli()); err != nil {
+			return RawWireResponse{SPI: SPIVersion, ID: reqID, Provider: s.providerID, Error: err}
+		}
 	}
 	if req.Op == "" {
 		return RawWireResponse{
@@ -157,7 +167,20 @@ func (s *ProviderServer) ServeUnixSocket(ctx context.Context, socketPath string)
 		return err
 	}
 	_ = os.Chmod(dir, 0o700)
-	_ = os.Remove(socketPath)
+	if info, statErr := os.Lstat(socketPath); statErr == nil {
+		if info.Mode()&os.ModeSocket == 0 {
+			return fmt.Errorf("refusing to replace a non-socket path")
+		}
+		if conn, dialErr := net.DialTimeout("unix", socketPath, 250*time.Millisecond); dialErr == nil {
+			_ = conn.Close()
+			return fmt.Errorf("session socket already in use")
+		} else if !errors.Is(dialErr, syscall.ECONNREFUSED) {
+			return dialErr
+		}
+		if err := os.Remove(socketPath); err != nil {
+			return err
+		}
+	}
 
 	ln, err := net.Listen("unix", socketPath)
 	if err != nil {
@@ -174,7 +197,6 @@ func (s *ProviderServer) ServeUnixSocket(ctx context.Context, socketPath string)
 	defer func() {
 		_ = ln.Close()
 		wg.Wait()
-		_ = os.Remove(socketPath)
 	}()
 
 	for {
@@ -189,6 +211,8 @@ func (s *ProviderServer) ServeUnixSocket(ctx context.Context, socketPath string)
 		go func(c net.Conn) {
 			defer wg.Done()
 			defer func() { _ = c.Close() }()
+			stop := context.AfterFunc(ctx, func() { _ = c.Close() })
+			defer stop()
 			scanner := bufio.NewScanner(c)
 			scanner.Buffer(make([]byte, 0, 64*1024), 4*1024*1024)
 			for scanner.Scan() {
@@ -229,12 +253,12 @@ type AgentMessagingDescriptorOptions struct {
 	HealthPath string
 }
 
-// BuildAgentMessagingDescriptor builds the hybrid (Unix IPC + exec fallback) agent-messaging@1 (1.1.0) descriptor.
+// BuildAgentMessagingDescriptor builds the hybrid (Unix IPC + exec fallback) agent-messaging@1 (1.2.0) descriptor.
 func BuildAgentMessagingDescriptor(opts AgentMessagingDescriptorOptions) ProviderDescriptor {
 	enabled := true
 	ver := opts.Version
 	if ver == "" {
-		ver = "2.9.0"
+		ver = "2.10.0"
 	}
 	healthPath := opts.HealthPath
 	if healthPath == "" && len(opts.Args) > 0 {
@@ -265,13 +289,15 @@ func BuildAgentMessagingDescriptor(opts AgentMessagingDescriptorOptions) Provide
 			"peers",
 			"ack",
 			"webhook-verify",
+			"conversations", "cursor", "dispositions", "watch-events",
 		},
 		Transport: "hybrid",
 		Transports: &ProviderTransports{
 			IPC: &IPCTransportConfig{
-				Protocol:   "unix",
-				SocketPath: opts.SocketPath,
-				TimeoutMs:  1500,
+				Protocol:     "unix",
+				SessionBound: true,
+				SocketPath:   opts.SocketPath,
+				TimeoutMs:    1500,
 			},
 			Exec: &ExecTransportConfig{
 				Command:   opts.Command,
@@ -282,6 +308,9 @@ func BuildAgentMessagingDescriptor(opts AgentMessagingDescriptorOptions) Provide
 		OpRouting: map[string][]string{
 			"status":         {"ipc", "exec"},
 			"send":           {"ipc", "exec"},
+			"ask":            {"ipc", "exec"},
+			"reply":          {"ipc", "exec"},
+			"outstanding":    {"ipc", "exec"},
 			"inbox":          {"ipc", "exec"},
 			"rooms":          {"ipc", "exec"},
 			"peers":          {"ipc", "exec"},
@@ -309,7 +338,7 @@ func BuildContextProviderDescriptor(opts DescriptorOptions) ProviderDescriptor {
 	enabled := true
 	ver := opts.Version
 	if ver == "" {
-		ver = "2.9.0"
+		ver = "2.10.0"
 	}
 	healthPath := opts.HealthPath
 	if healthPath == "" && len(opts.Args) > 0 {
@@ -352,7 +381,7 @@ func BuildPolicyGuardDescriptor(opts DescriptorOptions) ProviderDescriptor {
 	enabled := true
 	ver := opts.Version
 	if ver == "" {
-		ver = "2.9.0"
+		ver = "2.10.0"
 	}
 	healthPath := opts.HealthPath
 	if healthPath == "" && len(opts.Args) > 0 {
@@ -395,7 +424,7 @@ func BuildDLPSanitizerDescriptor(opts DescriptorOptions) ProviderDescriptor {
 	enabled := true
 	ver := opts.Version
 	if ver == "" {
-		ver = "2.9.0"
+		ver = "2.10.0"
 	}
 	healthPath := opts.HealthPath
 	if healthPath == "" && len(opts.Args) > 0 {
@@ -436,6 +465,10 @@ func BuildDLPSanitizerDescriptor(opts DescriptorOptions) ProviderDescriptor {
 // RegisterProvider writes a validated descriptor atomically into ~/.config/harness-spi/contracts/<contract>/providers/<id>.json.
 // Never writes to global user SPI home when running under go test without isolated HARNESS_SPI_HOME / HOME.
 func RegisterProvider(desc ProviderDescriptor, env map[string]string) (string, error) {
+	if (desc.Exec != nil && desc.Exec.Env[bindingEnv] != "") ||
+		(desc.Transports != nil && desc.Transports.Exec != nil && desc.Transports.Exec.Env[bindingEnv] != "") {
+		return "", fmt.Errorf("session binding must never be persisted in an SPI descriptor")
+	}
 	if !IsValidContractID(desc.Contract) {
 		return "", fmt.Errorf("invalid SPI contract ID %q", desc.Contract)
 	}

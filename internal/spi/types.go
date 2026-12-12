@@ -8,7 +8,7 @@ import "encoding/json"
 const (
 	SPIVersion                    = "0.2"
 	ContractAgentMessaging        = "agent-messaging@1"
-	ContractAgentMessagingVersion = "1.1.0"
+	ContractAgentMessagingVersion = "1.2.0"
 	ContractHarnessDiscovery      = "harness-discovery@1"
 	ContractHarnessDiscoveryRange = "^1.0.0"
 	ContractVoiceProfile          = "voice-profile@0.1"
@@ -53,11 +53,12 @@ func (e *WireError) Error() string {
 
 // WireRequestContext carries optional correlation and deadline metadata.
 type WireRequestContext struct {
-	Caller     string `json:"caller,omitempty"`
-	Workspace  string `json:"workspace,omitempty"`
-	Harness    string `json:"harness,omitempty"`
-	TraceID    string `json:"traceId,omitempty"`
-	DeadlineMs int    `json:"deadlineMs,omitempty"`
+	SessionBinding string `json:"sessionBinding,omitempty"`
+	Caller         string `json:"caller,omitempty"`
+	Workspace      string `json:"workspace,omitempty"`
+	Harness        string `json:"harness,omitempty"`
+	TraceID        string `json:"traceId,omitempty"`
+	DeadlineMs     int    `json:"deadlineMs,omitempty"`
 }
 
 // WireRequestEnvelope is the Harness SPI v0.2 NDJSON request frame.
@@ -94,29 +95,33 @@ type WireResponse[TResult any] struct {
 
 // RawWireResponse carries an unparsed JSON result for transport decoupling.
 type RawWireResponse struct {
-	SPI      string          `json:"spi"`
-	ID       string          `json:"id"`
-	OK       bool            `json:"ok"`
-	Provider string          `json:"provider"`
-	Result   json.RawMessage `json:"result,omitempty"`
-	Error    *WireError      `json:"error,omitempty"`
+	beforeDispatch bool            // transport-local, never trusted from wire JSON
+	SPI            string          `json:"spi"`
+	ID             string          `json:"id"`
+	OK             bool            `json:"ok"`
+	Provider       string          `json:"provider"`
+	Result         json.RawMessage `json:"result,omitempty"`
+	Error          *WireError      `json:"error,omitempty"`
 }
 
 // ExecTransportConfig configures subprocess stdio NDJSON invocation.
 type ExecTransportConfig struct {
-	Command   string            `json:"command"`
-	Args      []string          `json:"args,omitempty"`
-	TimeoutMs int               `json:"timeoutMs,omitempty"`
-	Env       map[string]string `json:"env,omitempty"`
+	Command     string            `json:"command"`
+	Args        []string          `json:"args,omitempty"`
+	TimeoutMs   int               `json:"timeoutMs,omitempty"`
+	Env         map[string]string `json:"env,omitempty"`
+	Pool        bool              `json:"pool,omitempty"`
+	KeepAliveMs int               `json:"keepAliveMs,omitempty"`
 }
 
 // IPCTransportConfig configures Unix domain socket or local IPC invocation.
 type IPCTransportConfig struct {
-	Protocol   string `json:"protocol"`
-	SocketPath string `json:"socketPath,omitempty"`
-	PipeName   string `json:"pipeName,omitempty"`
-	Endpoint   string `json:"endpoint,omitempty"`
-	TimeoutMs  int    `json:"timeoutMs,omitempty"`
+	SessionBound bool   `json:"sessionBound,omitempty"`
+	Protocol     string `json:"protocol"`
+	SocketPath   string `json:"socketPath,omitempty"`
+	PipeName     string `json:"pipeName,omitempty"`
+	Endpoint     string `json:"endpoint,omitempty"`
+	TimeoutMs    int    `json:"timeoutMs,omitempty"`
 }
 
 // StateTransportConfig configures state-file projection transport.
@@ -348,53 +353,83 @@ type VoiceTransformResult struct {
 	Metrics         VoiceTextMetrics `json:"metrics"`
 }
 
-// --- agent-messaging@1 (1.1.0) ---
+// --- agent-messaging@1 (1.2.0) ---
 
 // MessagingStatusParams is the empty parameter struct for status.
 type MessagingStatusParams struct{}
 
 // MessagingStatusResult is the output of agent-messaging@1 status.
 type MessagingStatusResult struct {
+	Endpoint  string  `json:"endpoint,omitempty"`
 	Connected bool    `json:"connected"`
 	Identity  *string `json:"identity,omitempty"`
 	Transport string  `json:"transport"`
 }
 
-// MessagingSendParams parameterizes agent-messaging@1 send.
+// MessagingSendParams represents send, ask (needs=answer), and reply (replyTo required).
 type MessagingSendParams struct {
-	To            string  `json:"to"`
-	Room          *string `json:"room,omitempty"`
-	Body          string  `json:"body"`
-	CorrelationID *string `json:"correlationId,omitempty"`
-	Subject       *string `json:"subject,omitempty"`
-	Marker        *string `json:"marker,omitempty"`
+	To             string   `json:"to"`
+	Room           *string  `json:"room,omitempty"`
+	Body           string   `json:"body"`
+	CorrelationID  *string  `json:"correlationId,omitempty"`
+	Subject        *string  `json:"subject,omitempty"`
+	Marker         *string  `json:"marker,omitempty"`
+	Needs          string   `json:"needs,omitempty"`
+	Refs           []string `json:"refs,omitempty"`
+	ReplyTo        string   `json:"replyTo,omitempty"`
+	SubmissionID   string   `json:"submissionId,omitempty"`
+	ConversationID string   `json:"conversationId,omitempty"`
+	TTLSeconds     *float64 `json:"ttlSeconds,omitempty"`
+	Deadline       string   `json:"deadline,omitempty"`
 }
 
 // MessagingSendResult is the output of agent-messaging@1 send.
 type MessagingSendResult struct {
-	Delivered bool    `json:"delivered"`
-	MessageID *string `json:"messageId,omitempty"`
+	Delivered bool     `json:"delivered"`
+	MessageID *string  `json:"messageId,omitempty"`
+	Receipts  []string `json:"receipts,omitempty"`
+	Failures  []string `json:"failures,omitempty"`
 }
 
 // MessagingInboxParams parameterizes agent-messaging@1 inbox.
 type MessagingInboxParams struct {
-	Limit int `json:"limit,omitempty"`
+	Cursor string `json:"cursor,omitempty"`
+	Limit  int    `json:"limit,omitempty"`
 }
 
 // AgentMessage is a canonical message record for agent-messaging@1 inbox.
 type AgentMessage struct {
-	ID            string  `json:"id"`
-	From          string  `json:"from"`
-	To            string  `json:"to"`
-	Room          *string `json:"room,omitempty"`
-	Body          string  `json:"body"`
-	CorrelationID *string `json:"correlationId,omitempty"`
-	Timestamp     string  `json:"timestamp"`
+	ID             string             `json:"id"`
+	From           string             `json:"from"`
+	To             string             `json:"to"`
+	Room           *string            `json:"room,omitempty"`
+	Body           string             `json:"body"`
+	CorrelationID  *string            `json:"correlationId,omitempty"`
+	Timestamp      string             `json:"timestamp"`
+	Subject        string             `json:"subject,omitempty"`
+	Marker         string             `json:"marker,omitempty"`
+	Needs          string             `json:"needs,omitempty"`
+	Refs           []string           `json:"refs,omitempty"`
+	ReplyTo        string             `json:"replyTo,omitempty"`
+	SubmissionID   string             `json:"submissionId,omitempty"`
+	ConversationID string             `json:"conversationId,omitempty"`
+	TTLSeconds     *float64           `json:"ttlSeconds,omitempty"`
+	Deadline       string             `json:"deadline,omitempty"`
+	Disposition    MessageDisposition `json:"disposition,omitempty"`
 }
 
 // MessagingInboxResult is the output of agent-messaging@1 inbox.
 type MessagingInboxResult struct {
-	Messages []AgentMessage `json:"messages"`
+	Messages   []AgentMessage `json:"messages"`
+	NextCursor string         `json:"nextCursor,omitempty"`
+}
+
+// MessagingOutstandingParams lists sent requests still awaiting answers or acknowledgments.
+type MessagingOutstandingParams struct{}
+
+// MessagingOutstandingResult carries full authorized outbound requests.
+type MessagingOutstandingResult struct {
+	Requests []AgentMessage `json:"requests"`
 }
 
 // MessagingRoomsParams parameterizes agent-messaging@1 rooms (1.1.0).
@@ -450,19 +485,29 @@ type MessagingPeersResult struct {
 	Peers []AgentMessagingPeer `json:"peers"`
 }
 
-// MessagingAckParams parameterizes agent-messaging@1 ack (1.1.0).
+// MessageDisposition distinguishes terminal outcomes from a pending deferral.
+type MessageDisposition string
+
+const (
+	DispositionHandled  MessageDisposition = "handled"
+	DispositionRejected MessageDisposition = "rejected"
+	DispositionDeferred MessageDisposition = "deferred"
+)
+
+// MessagingAckParams parameterizes agent-messaging@1 ack.
 type MessagingAckParams struct {
-	MessageID string  `json:"messageId"`
-	Identity  *string `json:"identity,omitempty"`
-	Status    string  `json:"status,omitempty"`
-	Note      *string `json:"note,omitempty"`
+	MessageID string             `json:"messageId"`
+	Identity  *string            `json:"identity,omitempty"`
+	Status    MessageDisposition `json:"status,omitempty"`
+	Note      *string            `json:"note,omitempty"`
 }
 
 // MessagingAckResult is the output of agent-messaging@1 ack.
 type MessagingAckResult struct {
-	Acknowledged   bool    `json:"acknowledged"`
-	MessageID      string  `json:"messageId"`
-	AcknowledgedAt *string `json:"acknowledgedAt,omitempty"`
+	Status         MessageDisposition `json:"status,omitempty"`
+	Acknowledged   bool               `json:"acknowledged"`
+	MessageID      string             `json:"messageId"`
+	AcknowledgedAt *string            `json:"acknowledgedAt,omitempty"`
 }
 
 // MessagingWebhookVerifyParams parameterizes agent-messaging@1 webhook-verify (1.1.0).

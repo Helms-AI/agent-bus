@@ -3,7 +3,7 @@ import { Avatar } from '../atoms/Avatar';
 import { Marker } from '../atoms/Marker';
 import { StatusLight } from '../atoms/StatusLight';
 import { Time } from '../atoms/Time';
-import { avatarHostOf, avatarLetters, formatAbsoluteTime, plural, priorityOf } from '../domain/selectors';
+import { avatarHostOf, avatarLetters, formatAbsoluteTime, plural, priorityOf, type AnswerSummary } from '../domain/selectors';
 import type { EnvelopeRecord } from '../domain/types';
 
 export interface EnvelopeProps {
@@ -19,6 +19,7 @@ export interface EnvelopeProps {
   readonly highlighted?: boolean;
   /** The envelope waits for an answer (needs=answer and still open). */
   readonly waiting?: boolean;
+  readonly answers?: AnswerSummary | null;
   readonly showHeld?: boolean;
   /** The thread root's subject; a reply with the same subject does not repeat it. */
   readonly rootSubject?: string | null;
@@ -49,6 +50,7 @@ export function Envelope({
   selected,
   highlighted = false,
   waiting = false,
+  answers = null,
   showHeld = false,
   rootSubject = null,
   parentLabel = null,
@@ -62,6 +64,7 @@ export function Envelope({
 }: EnvelopeProps) {
   const [expanded, setExpanded] = useState(false);
   const pri = priorityOf(envelope);
+  const refCount = envelope.refs.filter((ref) => !ref.startsWith('urn:agent-bus:spi:v1?')).length;
   const longBody = envelope.body.length > 320 || envelope.body.split('\n').length > 4;
   const expiresLabel = envelope.expiresAt ? formatAbsoluteTime(envelope.expiresAt) : '';
 
@@ -102,10 +105,20 @@ export function Envelope({
             <span className="ck-sess">for @{envelope.operator.handle}</span>
           ) : null}
           <Marker marker={envelope.marker} priority={pri} />
+          {answers ? (
+            <button
+              type="button"
+              className="ck-meta ab-link ab-answers"
+              title="Go to the latest answer"
+              onClick={() => onJumpParent?.(answers.latestId)}
+            >
+              {plural(answers.count, 'answer', 'answers')}
+            </button>
+          ) : null}
           {waiting ? (
             <span className="ck-needs">
               <StatusLight state="live" />
-              Needs answer
+              {answers ? 'More replies due' : 'Needs answer'}
             </span>
           ) : envelope.needs === 'ack' && !envelope.handled ? (
             <span className="ck-needs">
@@ -129,14 +142,14 @@ export function Envelope({
         {envelope.body ? (
           <p className={longBody && !expanded ? 'ck-text is-clamped' : 'ck-text'}>{envelope.body}</p>
         ) : null}
-        {longBody || envelope.refs.length > 0 || showHeld || expiresLabel ? (
+        {longBody || refCount > 0 || showHeld || expiresLabel ? (
           <div className="ck-row-f">
             {longBody ? (
               <button type="button" className="ck-mini" aria-expanded={expanded} onClick={() => setExpanded((v) => !v)}>
                 {expanded ? 'Show less' : 'Show all'}
               </button>
             ) : null}
-            {envelope.refs.length > 0 ? <span className="ck-meta">{plural(envelope.refs.length, 'ref', 'refs')}</span> : null}
+            {refCount > 0 ? <span className="ck-meta">{plural(refCount, 'ref', 'refs')}</span> : null}
             {showHeld ? <span className="ck-meta">Held for quiet hours</span> : null}
             {expiresLabel ? <span className="ck-meta">Expires {expiresLabel}</span> : null}
           </div>

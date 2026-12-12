@@ -116,6 +116,11 @@ describe("Harness SPI Wave 2 JS integration", () => {
     assert.equal(fb.fromSpi, false);
     assert.match(fb.result.systemPrompt, /ISO 24495-1/);
 
+    const brief = resolveVoiceDirectivesViaSpi({ env: { ...env, AGENT_BUS_COMMUNICATION_STYLE: "brief" } });
+    assert.match(brief.result.systemPrompt, /Give the outcome first/);
+    const invalid = resolveVoiceDirectivesViaSpi({ env: { ...env, AGENT_BUS_COMMUNICATION_STYLE: "unknown text" } });
+    assert.doesNotMatch(invalid.result.systemPrompt, /unknown text/);
+
     // 2. Swapped mock voice-profile@0.1 provider
     registerSpiProviderDescriptor(
       {
@@ -158,6 +163,8 @@ describe("Harness SPI Wave 2 JS integration", () => {
     assert.equal(swapped.fromSpi, true);
     assert.equal(swapped.provider, "asd-ste100-mock");
     assert.match(swapped.result.systemPrompt, /ASD-STE100/);
+    const review = resolveVoiceDirectivesViaSpi({ env: { ...env, AGENT_BUS_COMMUNICATION_STYLE: "review" } });
+    assert.match(review.result.systemPrompt, /Report the finding.*ASD-STE100/);
 
     // Verify hooks/session-start.mjs emits swapped voice guidance
     const rootDir = path.join(home, "bus-root");
@@ -307,5 +314,39 @@ describe("Harness SPI Wave 2 JS integration", () => {
     assert.equal(dlpRedact.result.redactedText.includes(tok), false);
     assert.equal(dlpRedact.result.redactedPayload.privateKey, "[REDACTED]");
     assert.equal(dlpRedact.result.redactedPayload.ok, "yes");
+  });
+});
+
+describe("Session-bound messaging capabilities", () => {
+  it("keeps both plugins and the registered messaging provider in sync", () => {
+    const home = makeTmp("ab-parity-");
+    const env = { HOME: home, HARNESS_SPI_HOME: path.join(home, "spi") };
+    const root = JSON.parse(fs.readFileSync("capabilities.json", "utf8"));
+    assert.deepEqual(JSON.parse(fs.readFileSync("plugins/agent-bus/capabilities.json", "utf8")), root);
+    assert.ok(root.consumes.some(c => c.contract === "dlp-sanitizer@0.1"));
+    const registered = registerAgentBusSpiProviders({
+      env, pluginRoot: path.resolve("plugins/agent-bus"), trustedBinary: process.execPath,
+    });
+    const descriptors = registered.files.map(file => JSON.parse(fs.readFileSync(file, "utf8")));
+    const msg = descriptors.find(d => d.contract === "agent-messaging@1");
+    const spec = root.provides.find(d => d.contract === msg.contract);
+    assert.equal(msg.contractVersion, "1.2.0");
+    assert.equal(msg.contractVersion, spec.contractVersion);
+    assert.deepEqual(msg.features, spec.features);
+    assert.equal(msg.transports.ipc.sessionBound, true);
+    assert.deepEqual(msg.transports.exec.args, ["spi", "exec"]);
+    for (const op of ["ask", "reply", "outstanding"]) assert.deepEqual(msg.opRouting[op], ["ipc", "exec"]);
+    assert.throws(() => registerSpiProviderDescriptor({
+      ...msg, exec: { command: process.execPath, env: { HARNESS_SPI_SESSION_BINDING: "do-not-store" } },
+    }, { env }), /never be persisted/);
+  });
+
+  it("reports an unavailable runtime instead of an empty mailbox or lost write", () => {
+    const env = { HOME: makeTmp("ab-absent-") };
+    for (const op of ["ask", "reply", "inbox", "outstanding", "ack"]) {
+      const out = handleSpiRequest({ contract: "agent-messaging@1", op, params: {} }, env);
+      assert.equal(out.ok, false);
+      assert.equal(out.error.code, "UNAVAILABLE");
+    }
   });
 });

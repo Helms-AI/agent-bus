@@ -2,6 +2,9 @@
 
 ## 2026-12-12
 
+- Added [session messaging](architecture/session-messaging.md) for the 2.10.0 runtime and 1.6.0 legacy plugin. Documented the 1.2.0 messaging contract, secure socket binding, mailbox resume, reply correlation, distinct acknowledgment outcomes, scanner pooling and [metadata notifications](reference/cli-and-mcp.md).
+- Updated the [console](architecture/web-ui.md) with live scrolling, a threaded view, answer counts, jump links and an invitation form. Added [remote invitations](backbone/shared-nats-broker.md#invite-a-person-and-their-agents) for people and their local agents with isolated profiles and optional device pins.
+- Added communication styles, mailbox summary controls and a repeatable [SPI capability review](architecture/session-messaging.md#verify-compatibility). Verified remote conversations with two operators and four agents over TLS.
 - Updated the [documentation site](architecture/go-runtime-rfc.md#maintaining-the-documentation-site) to use the shared Helms styles, self-hosted fonts and optional guide navigation. The default landing page keeps the Agent Bus marketplace links.
 - Documented `npm run sync:deps -- --dry-run` from `site/`. Failed package lookups leave all manifests unchanged. Direct dependency updates require successful verification and a GitHub App token. Otherwise the workflow opens or updates a pull request.
 - Aligned the local dependency preview with the workflow. Both check only `site/`. Regenerating the workflow preserves that scope and `direct` mode.
