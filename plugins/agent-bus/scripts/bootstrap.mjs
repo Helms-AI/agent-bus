@@ -26,7 +26,7 @@ import {
 } from "./locate-binary.mjs";
 import { defaultConfigPath, detectState, isPidAlive, mapPlatformArch } from "./detect-state.mjs";
 
-export const DEFAULT_RELEASE_REPO = "ryanhelms/agent-bus";
+export const DEFAULT_RELEASE_REPO = "Helms-AI/agent-bus";
 
 // Mirrors internal/updater/keys.go DefaultReleasePublicKeyPEM.
 export const DEFAULT_RELEASE_PUBLIC_KEY_PEM = `-----BEGIN PUBLIC KEY-----

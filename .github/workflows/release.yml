@@ -12,6 +12,7 @@ permissions:
 
 jobs:
   release:
+    if: github.repository == 'Helms-AI/agent-bus'
     runs-on: ubuntu-latest
     outputs:
       tag: ${{ steps.resolve-tag.outputs.tag }}
@@ -96,6 +97,7 @@ jobs:
             exit 1
           fi
           echo "ref=${IMAGE}@${DIGEST}" >> "${GITHUB_OUTPUT}"
+          echo "ui_image=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/agent-bus-ui" >> "$GITHUB_OUTPUT"
           echo "Resolved ${IMAGE}@${DIGEST}"
       - name: Build and push multi-arch agent-bus-ui image
         uses: docker/build-push-action@v6
@@ -109,8 +111,8 @@ jobs:
           build-args: |
             AGENT_BUS_IMAGE=${{ steps.bus-digest.outputs.ref }}
           tags: |
-            ghcr.io/${{ github.repository_owner }}/agent-bus-ui:${{ needs.release.outputs.tag }}
-            ghcr.io/${{ github.repository_owner }}/agent-bus-ui:latest
+            ${{ steps.bus-digest.outputs.ui_image }}:${{ needs.release.outputs.tag }}
+            ${{ steps.bus-digest.outputs.ui_image }}:latest
           labels: |
             org.opencontainers.image.source=https://github.com/${{ github.repository }}
             org.opencontainers.image.version=${{ needs.release.outputs.tag }}

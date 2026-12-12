@@ -65,38 +65,40 @@ signs:
 
 release:
   github:
-    owner: ryanhelms
+    owner: Helms-AI
     name: agent-bus
   extra_files:
     - glob: /tmp/agent-bus-release/release-manifest.json
 
 dockers:
   - image_templates:
-      - "ghcr.io/ryanhelms/agent-bus:v{{ .Version }}-amd64"
+      - "ghcr.io/helms-ai/agent-bus:v{{ .Version }}-amd64"
     use: buildx
     dockerfile: deploy/Dockerfile.goreleaser
     build_flag_templates:
       - "--platform=linux/amd64"
       - "--label=org.opencontainers.image.title={{ .ProjectName }}"
+      - "--label=org.opencontainers.image.source=https://github.com/Helms-AI/agent-bus"
       - "--label=org.opencontainers.image.version={{ .Version }}"
       - "--label=org.opencontainers.image.revision={{ .FullCommit }}"
   - image_templates:
-      - "ghcr.io/ryanhelms/agent-bus:v{{ .Version }}-arm64"
+      - "ghcr.io/helms-ai/agent-bus:v{{ .Version }}-arm64"
     use: buildx
     goarch: arm64
     dockerfile: deploy/Dockerfile.goreleaser
     build_flag_templates:
       - "--platform=linux/arm64"
       - "--label=org.opencontainers.image.title={{ .ProjectName }}"
+      - "--label=org.opencontainers.image.source=https://github.com/Helms-AI/agent-bus"
       - "--label=org.opencontainers.image.version={{ .Version }}"
       - "--label=org.opencontainers.image.revision={{ .FullCommit }}"
 
 docker_manifests:
-  - name_template: "ghcr.io/ryanhelms/agent-bus:v{{ .Version }}"
+  - name_template: "ghcr.io/helms-ai/agent-bus:v{{ .Version }}"
     image_templates:
-      - "ghcr.io/ryanhelms/agent-bus:v{{ .Version }}-amd64"
-      - "ghcr.io/ryanhelms/agent-bus:v{{ .Version }}-arm64"
-  - name_template: "ghcr.io/ryanhelms/agent-bus:latest"
+      - "ghcr.io/helms-ai/agent-bus:v{{ .Version }}-amd64"
+      - "ghcr.io/helms-ai/agent-bus:v{{ .Version }}-arm64"
+  - name_template: "ghcr.io/helms-ai/agent-bus:latest"
     image_templates:
-      - "ghcr.io/ryanhelms/agent-bus:v{{ .Version }}-amd64"
-      - "ghcr.io/ryanhelms/agent-bus:v{{ .Version }}-arm64"
+      - "ghcr.io/helms-ai/agent-bus:v{{ .Version }}-amd64"
+      - "ghcr.io/helms-ai/agent-bus:v{{ .Version }}-arm64"

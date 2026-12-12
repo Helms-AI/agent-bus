@@ -6,11 +6,10 @@ on:
       - main
     paths:
       - "ui/**"
-      - ".github/workflows/publish-ui.yml"
   workflow_dispatch:
     inputs:
       agent_bus_tag:
-        description: "Base ghcr.io/ryanhelms/agent-bus tag to bundle (default: latest)"
+        description: "Base ghcr.io/helms-ai/agent-bus tag to bundle (default: latest)"
         required: false
         default: "latest"
         type: string
@@ -30,6 +29,7 @@ concurrency:
 
 jobs:
   publish-ui:
+    if: github.repository == 'Helms-AI/agent-bus'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -68,9 +68,9 @@ jobs:
           if [[ -n "${EXTRA_UI_TAG}" ]]; then
             TAGS+=$'\n'"ghcr.io/${OWNER}/agent-bus-ui:${EXTRA_UI_TAG}"
           fi
-          echo "bus_ref=${BASE_IMAGE}@${DIGEST}" >> "${GITHUB_OUTPUT}"
-          echo "version=${EXTRA_UI_TAG:-${BASE_TAG}}" >> "${GITHUB_OUTPUT}"
           {
+            echo "bus_ref=${BASE_IMAGE}@${DIGEST}"
+            echo "version=${EXTRA_UI_TAG:-${BASE_TAG}}"
             echo "tags<<EOF"
             echo "${TAGS}"
             echo "EOF"

@@ -134,7 +134,7 @@ func BuiltinDefaults() map[string]any {
 			"policy":               "notify",
 			"channel":              "stable",
 			"check_interval_hours": float64(24),
-			"repo":                 "ryanhelms/agent-bus",
+			"repo":                 "Helms-AI/agent-bus",
 		},
 	}
 }
@@ -881,7 +881,7 @@ func (c *Config) UpdatePolicy() UpdateConfig {
 		Policy:             "notify",
 		Channel:            "stable",
 		CheckIntervalHours: 24,
-		Repo:               "ryanhelms/agent-bus",
+		Repo:               "Helms-AI/agent-bus",
 	}
 	upd, _ := c.Raw["update"].(map[string]any)
 	if upd == nil {

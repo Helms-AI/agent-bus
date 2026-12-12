@@ -6,8 +6,8 @@ status: stable
 tags: [architecture, go, runtime, crypto, protobuf, mcp, plugin, supervisor, v2.5]
 generated:
   by: process:codex
-  at: "2026-12-12T19:50:00Z"
-stale_after: "2027-06-12T19:50:00Z"
+  at: "2026-12-12T19:53:00Z"
+stale_after: "2027-06-12T19:53:00Z"
 ---
 
 # Agent Bus Go v2 Runtime Architecture (`v2.10.0`)
@@ -95,9 +95,9 @@ To reproduce the gate from the repository root with the GitHub CLI and jq, use a
 
 ```sh
 dir=$(mktemp -d)
-gh api repos/ryanhelms/agent-bus/releases/latest > "$dir/release.json"
+gh api repos/Helms-AI/agent-bus/releases/latest > "$dir/release.json"
 tag=$(jq -er .tag_name "$dir/release.json")
-gh release download "$tag" --repo ryanhelms/agent-bus --dir "$dir" \
+gh release download "$tag" --repo Helms-AI/agent-bus --dir "$dir" \
   --pattern release-manifest.json --pattern checksums.txt --pattern checksums.txt.sig
 node scripts/check-marketplace-release.mjs "$dir" &&
   bash scripts/smoke-marketplace-install.sh "$tag"
@@ -108,6 +108,8 @@ Exit code 2 from the Node check means the verified release is too old for this l
 For a clean installation while the marketplace is ahead of the published binary, use the thin plugin from the matching stable Git tag. In a trusted checkout of that tag, run `node plugins/agent-bus/scripts/bootstrap.mjs --mode local --json` for the standalone CLI. The launcher verifies the downloaded binary before installation. Features added after the tag require a newer release.
 
 ### Maintaining the documentation site
+
+Use [Helms-AI/agent-bus](https://github.com/Helms-AI/agent-bus) as the repository in both `site/plugin.site.json` and `site/deploy.config.json`. The shared packages still use the `@ryanhelms` scope.
 
 The static site in `site/` uses the shared Helms design system. `@ryanhelms/tokens` supplies the light and dark themes. `@ryanhelms/ui` supplies the page components and local WOFF2 files for Space Grotesk, Geist and Geist Mono. Vite bundles the fonts and their licenses with the site. `@ryanhelms/docs` builds the searchable `/docs` browser from this OKF bundle and the read-only skills and commands in `plugins/agent-bus/`.
 

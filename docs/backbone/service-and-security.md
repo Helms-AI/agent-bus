@@ -6,8 +6,8 @@ status: stable
 tags: [service, setup, security, secrets, updater, doctor, hooks, v2.3]
 generated:
   by: antigravity/2.3.0
-  at: "2026-12-10T22:35:00Z"
-stale_after: "2027-06-10T00:00:00Z"
+  at: "2026-12-12T19:38:43Z"
+stale_after: "2027-06-12T19:38:43Z"
 ---
 
 # Service Lifecycle, Setup & Security
@@ -120,7 +120,7 @@ The thin plugin (`plugins/agent-bus/hooks/`) wires two cross-harness lifecycle h
 
 ## 6. Ed25519-Verified Binary Updates
 
-`internal/updater/updater.go` checks and applies signed GitHub Releases (`ryanhelms/agent-bus`) using embedded release verification keys (`internal/updater/keys.go`):
+`internal/updater/updater.go` checks and applies signed GitHub Releases (`Helms-AI/agent-bus`) using embedded release verification keys (`internal/updater/keys.go`):
 
 ```sh
 agent-bus update status --json

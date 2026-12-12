@@ -4,9 +4,9 @@
   "description": "Transport-only multi-agent communication bus powered by the single-binary Go runtime and NATS JetStream",
   "author": {
     "name": "ryanhelms",
-    "url": "https://github.com/ryanhelms/agent-bus"
+    "url": "https://github.com/Helms-AI/agent-bus"
   },
-  "repository": "https://github.com/ryanhelms/agent-bus",
+  "repository": "https://github.com/Helms-AI/agent-bus",
   "license": "MIT",
   "skills": "./skills/",
   "hooks": "./hooks/codex.json",

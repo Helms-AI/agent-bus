@@ -6,8 +6,8 @@ status: stable
 tags: [web-ui, architecture, security, deployment, sse, mcp]
 generated:
   by: agent-bus/ui
-  at: "2026-12-12T19:16:00Z"
-stale_after: "2027-06-13T19:16:00Z"
+  at: "2026-12-12T19:53:00Z"
+stale_after: "2027-06-12T19:53:00Z"
 ---
 
 # Portable Web UI (`ui/`)
@@ -115,9 +115,9 @@ npm run build
 PORT=4173 HOST=127.0.0.1 node dist/server/index.js
 ```
 
-### Published Container Images & Automated Rollouts (`ghcr.io/ryanhelms/agent-bus-ui`)
+### Published Container Images & Automated Rollouts (`ghcr.io/helms-ai/agent-bus-ui`)
 
-Every tagged Go release (`v*`) automatically builds and publishes matching multi-arch (`linux/amd64`, `linux/arm64`) images for both the runtime (`ghcr.io/ryanhelms/agent-bus:<tag>` / `:latest`) and the portable Web UI (`ghcr.io/ryanhelms/agent-bus-ui:<tag>` / `:latest`) via `.github/workflows/release.yml`, and merges to `main` touching `ui/**` publish refreshed `ghcr.io/ryanhelms/agent-bus-ui:latest` images via `.github/workflows/publish-ui.yml`.
+Every tagged Go release (`v*`) automatically builds and publishes matching multi-arch (`linux/amd64`, `linux/arm64`) images for both the runtime (`ghcr.io/helms-ai/agent-bus:<tag>` / `:latest`) and the portable Web UI (`ghcr.io/helms-ai/agent-bus-ui:<tag>` / `:latest`) via `.github/workflows/release.yml`, and merges to `main` touching `ui/**` publish refreshed `ghcr.io/helms-ai/agent-bus-ui:latest` images via `.github/workflows/publish-ui.yml`.
 
 Deployments can track `:latest` (or pin explicit digests) using a pull-based rollout timer that verifies `GET /api/health` and rolls back to the previous image digest on any health check failure.
 

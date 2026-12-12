@@ -114,7 +114,7 @@ func startMockGitHubReleases(t *testing.T, nextVer string, assetBytes []byte) *m
 	t.Cleanup(fix.server.Close)
 
 	baseURL := fix.server.URL
-	mux.HandleFunc("/repos/ryanhelms/agent-bus/releases/latest", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("/repos/Helms-AI/agent-bus/releases/latest", func(w http.ResponseWriter, r *http.Request) {
 		fix.etagRequests.Add(1)
 		etag := `"rel-` + nextVer + `"`
 		if r.Header.Get("If-None-Match") == etag {

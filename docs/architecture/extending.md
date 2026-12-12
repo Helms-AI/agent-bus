@@ -6,8 +6,8 @@ status: stable
 tags: [extending, plugins, supervisor, webhooks, subprocess, wiretap, interceptors, v2.10]
 generated:
   by: process:engineering
-  at: "2026-12-12T19:10:00Z"
-stale_after: "2027-06-12T19:10:00Z"
+  at: "2026-12-12T19:53:00Z"
+stale_after: "2027-06-12T19:53:00Z"
 ---
 
 # Extending `agent-bus`
@@ -438,9 +438,9 @@ Each release publishes three assets:
   - `${EXTENSION_ENTRYPOINT}` — absolute path `${EXTENSION_DIR}/${runtime.entrypoint}` (automatically prepended for interpreter commands such as `node`/`python3` when omitted from `args`).
 - **Six JetStream supervisor buckets**: `nats provision` / MCP `nats_provision` and `service.Run` pre-provision `ABEXT_REGISTRY_<ns>` (desired package records), `ABEXT_BLOBS_<ns>` (Object Store verified tarballs), `ABEXT_STATE_<ns>` (live FSM state + `_supervisor.<id>` node heartbeats & runtime capabilities), `ABEXT_LEASES_<ns>` (distributed TTL exclusive execution leases), `ABEXT_CHECKPOINT_<ns>` (durable sequence checkpoints & pause flags), and `ABEXT_DLQ_<ns>` (dead-letter records).
 - **Zero-restart hot reconciliation & blue/green upgrades**: `ExtensionSupervisor` (`internal/extensions/supervisor.go`) watches `ABEXT_REGISTRY_<ns>` over JetStream KV Watch, evaluates host runtime capability via the GoF `RuntimeDriver` Strategy (`subprocess` + clean `wasm`/`oci` capability checks) *before* claiming a lease, hydrates missing/tampered caches offline from `ABEXT_BLOBS_<ns>`, executes blue/green swaps with automatic rollback if a new version fails handshake, isolates crash loops via exponential backoff + quarantine circuit breaking, cleans up entire process groups (`PGID`) on shutdown, captures 200-line scrubbed `stderr` ring buffers, and serves Control Bus Request-Reply RPCs on `<ns>.ext.ctrl.<name>.<op>` (`restart`, `unquarantine`, `logs`, `health`, `drain`, `dlq_replay`, `dlq_purge`).
-- **Polyglot container deployment**: The default `ghcr.io/ryanhelms/agent-bus` image (`deploy/Dockerfile.goreleaser` and root `Dockerfile`) bundles the static Go binary with **Node 24 LTS** and **Python 3** as non-root `65532:65532` so Go/native, Node.js, and Python extensions run out of the box in one deployable unit (`deploy/Dockerfile.distroless` remains available for lean Go-only deployments).
+- **Polyglot container deployment**: The default `ghcr.io/helms-ai/agent-bus` image (`deploy/Dockerfile.goreleaser` and root `Dockerfile`) bundles the static Go binary with **Node 24 LTS** and **Python 3** as non-root `65532:65532` so Go/native, Node.js, and Python extensions run out of the box in one deployable unit (`deploy/Dockerfile.distroless` remains available for lean Go-only deployments).
 - **Lifecycle & supervisor commands**: `extension install`, `extension installed`, `extension config` (`--mode`, `--rooms`/`--clear-rooms`, `--markers`/`--clear-markers`, `--env-vars`/`--clear-env-vars`), `extension upgrade` (preserving overrides and garbage-collecting superseded blobs/caches), `extension uninstall [--purge-data]`, `extension enable`, `extension disable`, `extension supervisor`, `extension restart`, `extension unquarantine`, and `extension logs [--lines N]` (plus matching MCP tools `extension_install`, `extension_installed`, `extension_update_config`, `extension_upgrade`, `extension_uninstall`, `extension_enable`, `extension_disable`, `extension_supervisor_status`, `extension_restart`, `extension_unquarantine`, and `extension_logs`).
-- **Extension Marketplace & Signed Index (`agent-bus.helms.ai/marketplace`)**: Community and official deployable extension packages are published and scanned via [Agent Bus Extension Marketplace](https://agent-bus.helms.ai/marketplace) (`ryanhelms/agent-bus-marketplace`), distributing Ed25519-signed `https://agent-bus.helms.ai/marketplace/index.json` + `.sig`, signed `revocations.json`, and content-addressed Cloudflare R2 tarball mirrors.
+- **Extension Marketplace & Signed Index (`agent-bus.helms.ai/marketplace`)**: Community and official deployable extension packages are published and scanned via [Agent Bus Extension Marketplace](https://agent-bus.helms.ai/marketplace) (`Helms-AI/agent-bus-marketplace`), distributing Ed25519-signed `https://agent-bus.helms.ai/marketplace/index.json` + `.sig`, signed `revocations.json`, and content-addressed Cloudflare R2 tarball mirrors.
 
 ---
 

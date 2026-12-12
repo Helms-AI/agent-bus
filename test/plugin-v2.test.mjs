@@ -325,7 +325,7 @@ async function startMockReleaseServer(binBytes, { version = "2.10.0", tamperSig 
 
   let baseUrl = "";
   const server = http.createServer((req, res) => {
-    if (req.url === "/repos/ryanhelms/agent-bus/releases/latest") {
+    if (req.url === "/repos/Helms-AI/agent-bus/releases/latest") {
       res.writeHead(200, { "Content-Type": "application/json" });
       res.end(
         JSON.stringify({

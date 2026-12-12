@@ -19,7 +19,7 @@ describe('Local deployment configuration and validation', () => {
           {
             configured: false,
             pluginName: '__PLUGIN_NAME__',
-            repository: 'https://github.com/ryanhelms/__PLUGIN_NAME__',
+            repository: 'https://github.com/Helms-AI/__PLUGIN_NAME__',
             marketplace: 'ryanhelms/marketplace',
             cloudflare: { workerName: '__WORKER_NAME__', customDomain: '' },
           },
@@ -52,7 +52,10 @@ describe('Local deployment configuration and validation', () => {
     expect(res.vault?.repository).toBe('ryanhelms/plugin-deploy-vault');
   });
 
-  it('configures templated files to repo-specific values, writes vault + dependabot config, and passes strict validation', () => {
+  it.each([
+    [undefined, 'Helms-AI/my-cool-plugin'],
+    ['https://github.com/ryanhelms/my-cool-plugin', 'ryanhelms/my-cool-plugin'],
+  ] as const)('configures and validates deployment for %s using %s', (repository, slug) => {
     const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'site-template-cfg-'));
     try {
       for (const f of ['deploy.config.json', 'wrangler.jsonc', 'plugin.site.json', 'package.json', '.npmrc', 'index.html']) {
@@ -62,11 +65,12 @@ describe('Local deployment configuration and validation', () => {
         siteDir: tmp,
         repoRoot: tmp,
         pluginName: 'my-cool-plugin',
-        repository: 'https://github.com/ryanhelms/my-cool-plugin',
+        repository,
         customDomain: 'my-cool-plugin.helms.ai',
       });
       expect(res.ok).toBe(true);
       expect(res.config.configured).toBe(true);
+      expect(res.config.repository).toBe(`https://github.com/${slug}`);
       expect(res.config.cloudflare.workerName).toBe('my-cool-plugin-site');
       expect(res.config.cloudflare.customDomain).toBe('my-cool-plugin.helms.ai');
       expect(res.config.vault.repository).toBe('ryanhelms/plugin-deploy-vault');
@@ -82,7 +86,7 @@ describe('Local deployment configuration and validation', () => {
       const plan = setupGithubDeploy({ siteDir: tmp, dryRun: true, env: {} });
       expect(plan.ok).toBe(true);
       expect(plan.mode).toBe('dispatch');
-      expect(plan.repoSlug).toBe('ryanhelms/my-cool-plugin');
+      expect(plan.repoSlug).toBe(slug);
     } finally {
       fs.rmSync(tmp, { recursive: true, force: true });
     }

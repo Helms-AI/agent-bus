@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { createHash, generateKeyPairSync, sign } from 'node:crypto';
-import { appendFileSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { appendFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -126,4 +126,20 @@ test('rejects incompatible releases and incomplete uploads instead of deferring 
     assert.equal(result.code, 1, String(expected));
     assert.match(result.message, expected);
   }
+});
+
+test('GitHub release, updater and container ownership agree after the transfer', () => {
+  const config = readFileSync(new URL('../.goreleaser.yml', import.meta.url), 'utf8');
+  const release = readFileSync(new URL('../.github/workflows/release.yml', import.meta.url), 'utf8');
+  const ui = readFileSync(new URL('../.github/workflows/publish-ui.yml', import.meta.url), 'utf8');
+  assert.equal(DEFAULT_RELEASE_REPO, 'Helms-AI/agent-bus');
+  assert.match(config, /github:\s+owner: Helms-AI\s+name: agent-bus/);
+  const images = config.match(/ghcr\.io\/[^:]+:/g) ?? [];
+  assert.ok(images.length > 0);
+  assert.deepEqual([...new Set(images)], ['ghcr.io/helms-ai/agent-bus:']);
+  assert.equal(config.split('org.opencontainers.image.source=https://github.com/' + DEFAULT_RELEASE_REPO).length, 3);
+  assert.ok(release.includes('ui_image=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/agent-bus-ui'));
+  assert.equal(release.split('${{ steps.bus-digest.outputs.ui_image }}:').length, 3);
+  assert.ok(ui.includes('OWNER="${GITHUB_REPOSITORY_OWNER,,}"'));
+  assert.ok(ui.includes('ghcr.io/${OWNER}/agent-bus-ui:latest'));
 });

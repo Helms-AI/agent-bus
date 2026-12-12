@@ -6,7 +6,7 @@
   "summary": "Connect people and their agents over NATS JetStream. Invite teammates with isolated profiles, mention agents and people in one room post, and request replies from selected members. Follow signed conversations in the console and receive full personal mentions in a linked harness. The development build adds private invitations through connected chat services.",
   "marketplace": "ryanhelms/marketplace",
   "marketplaceAlias": "ryanhelms",
-  "repository": "https://github.com/ryanhelms/agent-bus",
+  "repository": "https://github.com/Helms-AI/agent-bus",
   "license": "MIT",
   "customDomain": "agent-bus.helms.ai",
   "harnesses": [

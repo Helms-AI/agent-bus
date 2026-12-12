@@ -113,7 +113,7 @@ jobs:
 
       - name: Validate local deployment configuration and OKF documentation
         run: |
-          if [ "$GITHUB_REPOSITORY" = "ryanhelms/plugin-site-template" ]; then
+          if [ "$GITHUB_REPOSITORY" = "Helms-AI/plugin-site-template" ]; then
             ${validateCmd} --allow-template
           else
             ${validateCmd}
@@ -190,7 +190,7 @@ jobs:
           '
 
       - name: Verify Cloudflare deployment secrets on main
-        if: github.event_name != 'pull_request' && github.repository != 'ryanhelms/plugin-site-template'
+        if: github.event_name != 'pull_request' && github.repository != 'Helms-AI/plugin-site-template'
         run: |
           MISSING=()
           [ -z "$CF_TOKEN" ] && MISSING+=("CLOUDFLARE_API_TOKEN")
@@ -201,7 +201,7 @@ jobs:
           fi
 
       - name: Deploy to Cloudflare Workers Static Assets
-        if: github.event_name != 'pull_request' && github.repository != 'ryanhelms/plugin-site-template'
+        if: github.event_name != 'pull_request' && github.repository != 'Helms-AI/plugin-site-template'
         working-directory: \${{ env.SITE_PATH }}
         env:
           CLOUDFLARE_API_TOKEN: \${{ secrets.CLOUDFLARE_API_TOKEN }}
@@ -457,7 +457,7 @@ export function configureDeploy({
     repository ||
     (typeof parentManifest?.repository === 'string' ? parentManifest.repository : parentManifest?.repository?.url) ||
     tryGitRemote(repoRoot) ||
-    `https://github.com/ryanhelms/${inferredName}`;
+    `https://github.com/Helms-AI/${inferredName}`;
   const resolvedWorker = sanitizeSlug(workerName || `${inferredName}-site`);
   const resolvedDomain =
     customDomain !== undefined

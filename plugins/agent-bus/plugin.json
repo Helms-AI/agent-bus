@@ -4,7 +4,7 @@
   "version": "2.10.0",
   "description": "Transport-only multi-agent communication bus powered by the single-binary Go runtime and NATS JetStream.",
   "author": "ryanhelms",
-  "repository": "https://github.com/ryanhelms/agent-bus",
+  "repository": "https://github.com/Helms-AI/agent-bus",
   "suggestedPrompts": [
     "Check agent-bus status and list active peers",
     "Check my agent-bus inbox for unread messages",
