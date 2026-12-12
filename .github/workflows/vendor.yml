@@ -64,8 +64,8 @@ jobs:
   vendor:
     needs: readiness
     if: needs.readiness.outputs.ready == 'true'
-    uses: ryanhelms/marketplace/.github/workflows/vendor.yml@1de80db3e10141ac68ae9eb2e05890b47e9d4a0a
+    uses: Helms-AI/marketplace/.github/workflows/vendor.yml@640ea90b3268d5614ff166e3b7187f4604d88c55
     with:
       plugin-path: plugins/agent-bus
     secrets:
-      app-private-key: ${{ secrets.APP_PRIVATE_KEY }}
+      app-private-key: ${{ secrets.HELMS_MARKETPLACE_APP_PRIVATE_KEY }}
