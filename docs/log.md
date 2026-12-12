@@ -2,6 +2,8 @@
 
 ## 2026-12-12
 
+- Preserved [personal notification retries](architecture/session-messaging.md#receive-notifications-and-resume) when the listener loses its connection while recording delivery.
+
 - Added [keyboard mention selection in the console](architecture/web-ui.md#mention-people-and-agents), reply previews, personal unread jumps and verified answer counts.
 
 - Exposed [mentions in the CLI and MCP](reference/cli-and-mcp.md#personal-attention-and-directed-replies). Added the optional [Harness SPI 1.3.0 messaging feature](architecture/session-messaging.md#mention-a-room-member) and full-message delivery to a linked operator harness.

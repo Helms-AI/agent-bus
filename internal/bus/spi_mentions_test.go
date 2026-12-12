@@ -1,6 +1,7 @@
 package bus
 
 import (
+	"context"
 	"fmt"
 	"maps"
 	"os"
@@ -12,7 +13,10 @@ import (
 
 	"github.com/ryanhelms/agent-bus/internal/adapters"
 	"github.com/ryanhelms/agent-bus/internal/envelope"
+	buserr "github.com/ryanhelms/agent-bus/internal/errors"
+	"github.com/ryanhelms/agent-bus/internal/router"
 	"github.com/ryanhelms/agent-bus/internal/spi"
+	"github.com/ryanhelms/agent-bus/internal/state"
 )
 
 type roomPeer struct {
@@ -305,5 +309,46 @@ func TestSPIRejectsInjectedAttentionReference(t *testing.T) {
 	ref := envelope.Attention{Mentions: []string{"beta"}}.Reference()
 	if got := messageRequest(t, alpha, "send", spi.MessagingSendParams{To: "beta", Body: "Hello.", Refs: []string{ref}}); got.OK || got.Error.Code != spi.ErrInvalidParams {
 		t.Fatalf("accepted forged attention metadata: %+v", got)
+	}
+}
+
+type interruptedAnnouncements struct {
+	state.Store
+	attempts int
+}
+
+func (s *interruptedAnnouncements) MarkAnnounced(ctx context.Context, agent, id string) (bool, error) {
+	s.attempts++
+	if s.attempts == 1 {
+		return false, buserr.New("network", "lost connection while claiming notification")
+	}
+	return s.Store.MarkAnnounced(ctx, agent, id)
+}
+
+func TestPersonalListenerRetriesClaimBeforeMovingPastMention(t *testing.T) {
+	peer := conversationPeerFactory(t, true)
+	room := "messaging"
+	sender := joinSPIConversation(t, room, peer("alpha"), true)
+	receiver := joinSPIConversation(t, room, peer("beta"), false)
+	post := sender.post(t, "send", spi.MessagingSendParams{To: room, Room: &room, Body: "Check the log.", Mentions: []string{receiver.address}})
+	bc, err := receiver.openContext(t.Context(), false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer bc.Close()
+	store := &interruptedAnnouncements{Store: bc.Router.State}
+	bc.Router.State = store
+	var ids []string
+	n, err := WatchInbox(t.Context(), bc.Router, WatchOptions{
+		Filter: router.ReceiveFilter{DryRun: true, MentionedOnly: true}, Announce: true, Once: true,
+		Interval: 10 * time.Millisecond, Deadline: time.Now().Add(3 * time.Second),
+		OnBatch: func(items []router.InboxItem) {
+			for _, item := range items {
+				ids = append(ids, item.Envelope.ID)
+			}
+		},
+	})
+	if err != nil || n != 1 || store.attempts != 2 || !slices.Equal(ids, []string{*post.MessageID}) {
+		t.Fatalf("lost or duplicated a mention: %v attempts=%d err=%v", ids, store.attempts, err)
 	}
 }

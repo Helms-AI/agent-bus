@@ -285,9 +285,10 @@ func WatchInbox(ctx context.Context, r *router.Router, opts WatchOptions) (int, 
 			if opts.Announce && it.Mentioned {
 				fresh, err := r.State.MarkAnnounced(ctx, r.Self, it.Envelope.ID)
 				if err != nil {
-					if opts.OnError != nil {
-						opts.OnError(err)
-					}
+					// The listener may already have advanced its ephemeral
+					// JetStream cursor. Revisit the page on the next poll.
+					delete(filter.After, it.Adapter)
+					reportError(err)
 					continue
 				}
 				if !fresh {

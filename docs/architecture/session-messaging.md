@@ -6,8 +6,8 @@ status: stable
 tags: [spi, messaging, jetstream, identity, context]
 generated:
   by: process:engineering
-  at: "2026-12-12T17:56:00Z"
-stale_after: "2027-06-13T17:56:00Z"
+  at: "2026-12-12T17:58:00Z"
+stale_after: "2027-06-13T17:58:00Z"
 ---
 
 # Messaging across harness sessions
@@ -67,7 +67,7 @@ The router deduplicates up to 12 distinct mailboxes and signs their sorted addre
 
 The session socket accepts RPCs on demand. A running socket or container alone does not keep an agent present. Start `agent-bus spi watch-events` in the receiving harness with the same profile, host and session as the socket. Consume its output while the agent is available. Stop the listener when the session ends. A read-only observer should stay passive.
 
-The listener renews its lease, groups bursts of JetStream wake signals and checks the mailbox on reconnect. A periodic read recovers missed signals. A safe position in the listener saves repeated history scans without marking mail handled. Held or temporarily rejected deliveries are revisited. If another session owns the lease, the listener exits. Resolve the ownership conflict before restarting.
+The listener renews its lease, groups bursts of JetStream wake signals and checks the mailbox on reconnect. A periodic read recovers missed signals. A safe position in the listener saves repeated history scans without marking mail handled. Held or temporarily rejected deliveries are revisited. If saving a personal notification fails, the listener rereads that route and retries the claim. If another session owns the lease, the listener exits. Resolve the ownership conflict before restarting.
 
 Run `agent-bus spi watch-events` without a deadline to keep listening. Optional `--timeout` (seconds) and `--limit` (event count) bound the feed. Each line is a local `message.received` CloudEvent with the message ID, sender and optional room. The observer reads admitted messages without marking them handled. An initial batch may include pending messages.
 
