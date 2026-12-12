@@ -66,6 +66,46 @@ describe('live console reconciliation', () => {
   beforeEach(() => { vi.useFakeTimers(); });
   afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); });
 
+  it.each(['status', 'update_status'])('keeps the release version stable when %s arrives first', async (first) => {
+    const { facade, read, watch, frames, notify } = fixture();
+    const gate = deferred();
+    const sender = 'ab12cd34ef56';
+    let release = '2.11.1';
+    read.mockImplementation(async name => {
+      if (name !== 'status' && name !== 'update_status') return [];
+      if (name !== first) await gate.promise;
+      return { version: name === 'status' ? sender : release };
+    });
+    const start = facade.start();
+    const stop = watch();
+    try {
+      await vi.advanceTimersByTimeAsync(100);
+      const initial = first === 'status' ? sender : release;
+      expect(facade.getHealth().version).toBe(initial);
+      expect(facade.getSnapshot().status.version).toBe(initial);
+      gate.resolve();
+      await start;
+      expect(facade.getSnapshot().status.version).toBe(release);
+      expect(facade.getHealth().version).toBe(release);
+      const count = frames.length;
+      for (let i = 0; i < 12; i++) {
+        notify();
+        await vi.advanceTimersByTimeAsync(5000);
+      }
+      expect(frames).toHaveLength(count);
+      expect(facade.getSnapshot().status.version).toBe(release);
+      release = '2.11.2';
+      await vi.advanceTimersByTimeAsync(5100);
+      expect(frames).toHaveLength(count + 1);
+      expect(facade.getHealth().version).toBe(release);
+      expect(facade.getSnapshot().status.version).toBe(release);
+    } finally {
+      gate.resolve();
+      stop();
+      await facade.stop();
+    }
+  });
+
   it('orders fractional timestamps by time and sequence when a burst crosses a precision boundary', async () => {
     const { facade, read } = fixture();
     read.mockImplementation(async name => name === 'inbox' ? [

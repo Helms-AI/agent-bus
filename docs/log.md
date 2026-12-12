@@ -2,6 +2,8 @@
 
 ## 2026-12-12
 
+- Aligned the version shown in [console health and snapshots](architecture/web-ui.md#how-live-conversations-recover) so an idle signed build no longer alternates between its release number and sender commit.
+
 - Serialized [concurrent MCP session writes](architecture/go-runtime-rfc.md#concurrent-session-writes) by key and decoupled [room navigation](architecture/web-ui.md#how-live-conversations-recover) from extension inventory reads.
 
 - Separated the [console connection check](architecture/web-ui.md#how-live-conversations-recover) from optional extension probes. [Transport-only status](reference/cli-and-mcp.md#3-in-process-mcp-server-surface-agent-bus-mcp) works with the host's existing access.

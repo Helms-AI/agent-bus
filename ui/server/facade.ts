@@ -293,13 +293,19 @@ export class BusBridgeFacade {
     };
   }
 
+  // status can identify a signed build by its sender commit. Keep the two
+  // sources independent and resolve the version only when projecting a view.
+  private get runtimeVersion(): string | null {
+    return this.updates.currentVersion ?? this.statusSummary.version;
+  }
+
   getHealth(): HealthPayload {
     return {
       ok: this.connected,
       ready: this.ready,
       mode: this.config.mode,
       source: this.source.kind,
-      version: this.updates.currentVersion ?? this.statusSummary.version,
+      version: this.runtimeVersion,
       bootedAt: this.bootedAt,
       lastSyncAt: this.lastSyncAt,
       lastError: this.lastError,
@@ -373,7 +379,7 @@ export class BusBridgeFacade {
       sourceKind: this.source.kind,
       wiretapConfigured: Boolean(this.config.wiretapPath),
       archivedRoomsCount: Math.max(this.archivedRoomsCount, archivedInMap),
-      status: this.statusSummary,
+      status: { ...this.statusSummary, version: this.runtimeVersion },
       adapters: this.adapters,
       service: this.service,
       updates: this.updates,
@@ -528,9 +534,6 @@ export class BusBridgeFacade {
     }
     if (updRes?.status === 'fulfilled') {
       this.updates = this.normalizeUpdateStatus(updRes.value);
-      if (this.updates.currentVersion) {
-        this.statusSummary = { ...this.statusSummary, version: this.updates.currentVersion };
-      }
     }
 
     this.schedulePublish();
@@ -1059,7 +1062,7 @@ export class BusBridgeFacade {
 
     const identity = asObj(obj['identity']);
     const summary: StatusSummary = {
-      version: asStr(obj['version']) ?? this.updates.currentVersion,
+      version: asStr(obj['version']),
       busMode: asStr(backbone?.['type']) ?? (routes[0] ?? 'local'),
       routes,
       endpointHost,

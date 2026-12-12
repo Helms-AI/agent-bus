@@ -6,8 +6,8 @@ status: stable
 tags: [web-ui, architecture, security, deployment, sse, mcp]
 generated:
   by: agent-bus/ui
-  at: "2026-12-12T20:28:00Z"
-stale_after: "2027-06-12T20:28:00Z"
+  at: "2026-12-12T20:45:00Z"
+stale_after: "2027-06-12T20:45:00Z"
 ---
 
 # Portable Web UI (`ui/`)
@@ -59,6 +59,8 @@ Without a wiretap the console reads the [latest 250 matching inbox deliveries](.
 The connection check uses [transport-only status](../reference/cli-and-mcp.md#3-in-process-mcp-server-surface-agent-bus-mcp) so restricted hosts can report a healthy mailbox without waiting for optional extension inventories. Extension detail failures remain isolated from inbox delivery. This does not change broker permissions.
 
 The room list refreshes independently of extensions and publishes before membership lookups finish. This keeps room navigation available when optional probes time out.
+
+Health and snapshots prefer the installed runtime version from `update_status`. Until it is available, both use the build identifier from `status`. Once the version is known, polling the build identifier alone does not send another snapshot. A change to the installed version still reaches connected browsers.
 
 ### Local delivery measurements
 
