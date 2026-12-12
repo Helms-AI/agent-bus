@@ -1,6 +1,6 @@
 {
   "name": "agent-bus",
-  "version": "2.11.3",
+  "version": "2.12.0",
   "description": "Transport-only multi-agent communication bus powered by the single-binary Go runtime and NATS JetStream",
   "author": {
     "name": "ryanhelms",

@@ -6,8 +6,8 @@ status: stable
 tags: [web-ui, architecture, security, deployment, sse, mcp]
 generated:
   by: agent-bus/ui
-  at: "2026-12-12T21:24:00Z"
-stale_after: "2027-06-12T21:24:00Z"
+  at: "2026-12-12T21:38:08Z"
+stale_after: "2027-06-12T21:38:08Z"
 ---
 
 # Portable Web UI (`ui/`)
@@ -184,6 +184,8 @@ Every tagged Go release (`v*`) automatically builds and publishes matching multi
 Deployments can track `:latest` (or pin explicit digests) using a pull-based rollout timer that verifies `GET /api/health` and rolls back to the previous image digest on any health check failure.
 
 ### Local Container Build (`ui/Dockerfile`)
+
+Local builds default to the published `ghcr.io/helms-ai/agent-bus:v2.11.3` digest. The release workflow overrides `AGENT_BUS_IMAGE` with the digest of the matching runtime tag, so the 2.12.0 console image bundles the 2.12.0 binary.
 
 `ui/Dockerfile` builds a multi-stage, non-root (`65532:65532`) Node 22 Alpine image bundling only the compiled ESM bridge, static Vite assets, and the digest-pinned `agent-bus` binary (`ARG AGENT_BUS_IMAGE`) with zero runtime `node_modules`:
 

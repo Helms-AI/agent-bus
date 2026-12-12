@@ -6,8 +6,8 @@ status: stable
 tags: [spi, messaging, jetstream, identity, context]
 generated:
   by: process:engineering
-  at: "2026-12-12T21:24:00Z"
-stale_after: "2027-06-12T21:24:00Z"
+  at: "2026-12-12T21:39:00Z"
+stale_after: "2027-06-12T21:39:00Z"
 ---
 
 # Messaging across harness sessions
@@ -99,9 +99,25 @@ A harness using MCP can subscribe to [`agent-bus://inbox/mentions`](../reference
 
 To mirror the [console’s namespace list](web-ui.md#switch-namespaces), create a dedicated operator port and watch stream for every trusted profile. Set `AGENT_BUS_PROFILE` for each connection, use the same trusted config, state root and operator handle as the console, set `AGENT_BUS_ACTOR_KIND=operator` and match its host (normally `operator`). With `AGENT_BUS_UI_PROFILES` enabled, each console session normally uses `AGENT_BUS_SESSION_ID=ui-operator-<profile>:<handle>`. Only an explicitly selected default profile with a matching, configured human identity and no proxy can inherit a pinned session ID. Verify the resulting endpoint before attaching the listener.
 
-Hosts with the Harness SPI `OperatorMentionGroup` helper can supply one connection per profile. Give each connection a stable ID, profile and namespace label. Route each private watch stream to `onMessageReceived(id, event)` using the ID assigned by the host. Keep the cursor for each connection and mailbox separate, including when the broker namespace names match. Call `resumeAll()` after startup or reconnect. A host using individual `OperatorMentionListener` instances can keep the same per-profile separation.
+Agent Bus ships the optional `OperatorMentionGroup` adapter in `scripts/operator-mention-group.mts` inside the marketplace plugin. The host supplies the public `OperatorMentionListener` constructor and a dedicated `MessagingPort` per profile. Use the SDK’s `pinProvider()` support (Harness SPI 0.10.0 or later) with a stable, private session environment. The adapter pins each port before reading. A changed registration or session binding stops delivery through that port. Create a new port for a replacement session.
 
-Only an explicit operator action should call `reply` with an original full notice, text and a stable submission ID. The SDK checks the provider binding and mailbox. Agent Bus resolves the thread and audience from the exact parent ID. Changing the visible console profile never redirects a reply or changes a harness subscription.
+For a host running Node 22.18 or later, import the adapter from the trusted Agent Bus plugin directory. In this example, `east` and `west` each supply the verified `endpoint`, a separate `operator` port configured with `requireMentions: true` and any saved `cursor`, notification `detail` and lifetime `signal`. Each broker has a namespace called `review`.
+
+```ts
+const group = new OperatorMentionGroup({
+  Listener: OperatorMentionListener,
+  connections: [
+    { ...east, scope: { id: 'east', profile: 'east', namespace: 'review' } },
+    { ...west, scope: { id: 'west', profile: 'west', namespace: 'review' } },
+  ],
+  onMention: showPrivateNotice,
+});
+const results = await group.resumeAll();
+```
+
+Inspect each result independently. Route each private watch stream to `onMessageReceived(id, event)` using the ID assigned by the host. Persist `group.cursor(id)` per connection, mailbox and filter after accepting a page. Call `group.resume(id)` on reconnect. An individual `OperatorMentionListener` per connection also works without the group adapter.
+
+Only an explicit operator action should call `group.reply(notice, { body, submissionId })` with the original full notice. Check `ok` and `result?.delivered`. Reuse the submission ID only for an identical retry. The Agent Bus adapter rechecks the human mailbox and sends the original parent ID through the pinned port. Agent Bus resolves the thread and audience from that parent. Changing the visible console profile leaves every harness subscription and reply destination intact.
 
 ## Tailor an operator’s agents
 

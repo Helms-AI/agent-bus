@@ -3,16 +3,16 @@ type: Reference
 title: CLI, MCP & Slash Commands Reference
 description: Reference for all Agent Bus CLI commands, global flags, POSIX exit codes, Harness SPI v0.2 integration, ISO 24495-1:2023 Plain English enforcement, 105 in-process MCP tools, subscribable resources, URI templates, 9 slash commands, and environment variables.
 status: stable
-tags: [reference, cli, mcp, tools, resources, commands, env, plain-english, spi, v2.11]
+tags: [reference, cli, mcp, tools, resources, commands, env, plain-english, spi, v2.12]
 generated:
   by: process:engineering
-  at: "2026-12-12T21:00:00Z"
-stale_after: "2027-06-12T21:00:00Z"
+  at: "2026-12-12T21:38:08Z"
+stale_after: "2027-06-12T21:38:08Z"
 ---
 
 # CLI, MCP & Slash Commands Reference
 
-The Go binary (`cmd/agent-bus`) provides the **CLI** and the **in-process stdio MCP server** (`agent-bus mcp`). The plugin ships **9 harness slash commands** in `plugins/agent-bus/commands/`. Agent Bus 2.11.3 includes chat invitations. Released v2.10.0 supports the same invitation document through the CLI. Check `tools/list` on the connected binary before using a new tool.
+The Go binary (`cmd/agent-bus`) provides the **CLI** and the **in-process stdio MCP server** (`agent-bus mcp`). The plugin ships **9 harness slash commands** in `plugins/agent-bus/commands/`. Agent Bus 2.12.0 includes chat invitations. Released v2.10.0 supports the same invitation document through the CLI. Check `tools/list` on the connected binary before using a new tool.
 
 ## 1. Global CLI Flags & POSIX Exit Codes
 
@@ -147,7 +147,7 @@ Use `mentioned_only: true` on MCP `inbox` or `wait`, or `--mentioned-only` on th
 
 ### Complete Live MCP Tool Catalog (105 Tools)
 
-This catalog describes version 2.11.3. The Go server validates named tool input schemas. The parity tests compare the CLI command dispatch and console requests against the live registry. CLI aliases share tools. Process control and approval boundaries are listed below.
+This catalog describes version 2.12.0. The Go server validates named tool input schemas. The parity tests compare the CLI command dispatch and console requests against the live registry. CLI aliases share tools. Process control and approval boundaries are listed below.
 
 | Category | Tools in `internal/mcp` |
 | --- | --- |

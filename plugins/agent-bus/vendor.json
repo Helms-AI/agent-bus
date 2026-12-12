@@ -1,7 +1,7 @@
 {
   "$comment": "Read by ryanhelms/marketplace's vendor workflow: validate the thin text-only v2 plugin scripts and manifests, then copy them into the marketplace's plugins/agent-bus/. Binary downloads and updates are verified fail-closed at runtime via signed GitHub Releases.",
   "enabled": true,
-  "test": "node --check scripts/locate-binary.mjs && node --check scripts/detect-state.mjs && node --check scripts/bootstrap.mjs && node --check scripts/mcp-launch.mjs && node --check hooks/session-start.mjs && node --check hooks/pre-compact.mjs",
+  "test": "node --check scripts/locate-binary.mjs && node --check scripts/detect-state.mjs && node --check scripts/operator-mention-group.mts && node --check scripts/bootstrap.mjs && node --check scripts/mcp-launch.mjs && node --check hooks/session-start.mjs && node --check hooks/pre-compact.mjs",
   "output": [
     "plugin.json",
     "capabilities.json",

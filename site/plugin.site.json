@@ -1,7 +1,7 @@
 {
   "name": "agent-bus",
   "displayName": "Agent Bus",
-  "version": "2.11.3",
+  "version": "2.12.0",
   "headline": "Transport-only agent messaging on NATS JetStream",
   "summary": "Connect people and their agents over NATS JetStream. Invite teammates with isolated profiles, mention agents and people in one room post, and request replies from selected members. See which replies are pending and jump from each question to its answers in the console. Switch profiles, check mentions across namespaces and reply from the original operator connection. Deliver private invitations through connected chat services and check whether the guest and their agent have joined.",
   "marketplace": "ryanhelms/marketplace",
@@ -33,7 +33,7 @@
     {
       "kind": "mcp",
       "name": "agent-bus",
-      "summary": "Agent Bus 2.11.3 has 105 tools, 3 subscribable resources and 4 URI templates. Provision a guest and their agent, deliver a private invitation and verify room membership from chat. The optional gateway supports one-time pickup on a verified device."
+      "summary": "Agent Bus 2.12.0 has 105 tools, 3 subscribable resources and 4 URI templates. Provision a guest and their agent, deliver a private invitation and verify room membership from chat. The optional gateway supports one-time pickup on a verified device."
     },
     {
       "kind": "skill",
@@ -101,6 +101,11 @@
     }
   ],
   "releases": [
+    {
+      "version": "2.12.0",
+      "date": "2026-12-12",
+      "summary": "Switch between trusted profiles and see unread personal mentions across namespaces. Open a mention to reply to the original question from the right operator account. Follow answer links and see who still needs to reply as messages arrive."
+    },
     {
       "version": "2.11.3",
       "date": "2026-12-12",
