@@ -29,7 +29,8 @@ import {
   routeSignal,
   runOperatorAction,
   selectItem,
-  setQueryParam,
+  navigate,
+  detailsOpenSignal,
   snapshotSignal,
 } from '../state/store';
 import { APPROVE_TEMPLATE } from './EnrollmentPage';
@@ -69,6 +70,9 @@ function roomContext(snap: UiSnapshot, name: string): ComponentChildren {
         <h3 className="ck-sec-t">#{room.name}</h3>
       </section>
       <RoomDetail
+        key={room.name}
+        envelopes={snap.envelopes}
+        onSelectMessage={(id) => selectItem({ kind: 'env', id })}
         room={room}
         identities={snap.identities}
         mode={mode}
@@ -118,6 +122,9 @@ export function DetailsContext() {
           <Back label={route.trace.kind === 'room' ? 'Room details' : 'Back'} />
         </div>
         <EnvelopeDetail
+          key={env.id}
+          envelopes={snap.envelopes}
+          onSelectMessage={(id) => selectItem({ kind: 'env', id })}
           envelope={env}
           displayName={display}
           canReply={mode === 'operator' && (room?.state ?? 'open') === 'open'}
@@ -132,7 +139,10 @@ export function DetailsContext() {
             document.getElementById('c-body')?.focus();
           }}
           onAck={(id) => void runOperatorAction('ack', { id }, { success: 'Acknowledged.', failure: 'Could not acknowledge' })}
-          onShowThread={(thread) => setQueryParam('thread', thread)}
+          onShowThread={(thread) => {
+            navigate({ selection: null, params: { thread } });
+            if (window.matchMedia?.('(max-width: 1179px)').matches) detailsOpenSignal.value = false;
+          }}
         />
       </section>
     );

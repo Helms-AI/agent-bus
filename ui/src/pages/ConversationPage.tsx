@@ -1,7 +1,8 @@
-import type { ComponentChildren } from 'preact';
+import type { ComponentChildren, JSX } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { Avatar } from '../atoms/Avatar';
 import { Button } from '../atoms/Button';
+import { Icon } from '../atoms/Icon';
 import { Kbd } from '../atoms/Primitives';
 import {
   avatarHostOf,
@@ -36,6 +37,7 @@ import {
   isBusy,
   loadErrorSignal,
   loadStatusSignal,
+  messageJumpSignal,
   modeSignal,
   refreshSnapshot,
   replyTargetIdSignal,
@@ -52,7 +54,7 @@ import { ConversationTemplate } from '../templates/ConversationTemplate';
 const IS_MAC = typeof navigator !== 'undefined' && /Mac|iP(hone|ad|od)/.test(navigator.platform || navigator.userAgent);
 
 /** The inbox, open requests, timeouts, a room or a direct line: envelopes on the bus rail and a composer. */
-export function ConversationPage() {
+export function ConversationPage(): JSX.Element {
   const snap = snapshotSignal.value;
   const status = loadStatusSignal.value;
   const loadError = loadErrorSignal.value;
@@ -83,14 +85,16 @@ export function ConversationPage() {
   const chronological = route.params['order'] !== 'threads';
   const answers = indexAnswers(envelopes);
   const scoped = filterEnvelopesByScope(envelopes, scope, openRequestIds, timeoutIds);
-  const threaded = threadFilter ? scoped.filter((e) => e.thread === threadFilter) : scoped;
+  const senderFilter = scope.kind === 'room' ? route.params['from'] ?? '' : '';
+  const bySender = senderFilter ? scoped.filter((e) => e.from === senderFilter) : scoped;
+  const threaded = threadFilter ? bySender.filter((e) => e.thread === threadFilter) : bySender;
   const waitingCount = threaded.filter((e) => waitsForAnswer(e, openSet, answers)).length;
   const visible = needsOnly ? threaded.filter((e) => waitsForAnswer(e, openSet, answers)) : threaded;
   const groups = groupThreads(visible, { activeThread: threadFilter, chronological });
   const envById = new Map(envelopes.map((e) => [e.id, e]));
 
   const actorLabels = buildActorDisplayMap(
-    visible.map((e) => {
+    scoped.map((e) => {
       const id = idByAddr.get(e.from);
       return {
         address: e.from,
@@ -130,6 +134,14 @@ export function ConversationPage() {
     else selectItem({ kind: 'env', id });
   };
 
+  const messageJump = messageJumpSignal.value;
+  useEffect(() => {
+    if (!messageJump) return;
+    messageJumpSignal.value = null;
+    jumpTo(messageJump);
+    document.querySelector<HTMLElement>('.ck-feed')?.focus({ preventScroll: true });
+  }, [messageJump]);
+
   const activeRoom = scope.kind === 'room' ? rooms.find((r) => r.name === scope.name) ?? null : null;
   const directIdentity =
     scope.kind === 'direct'
@@ -140,14 +152,11 @@ export function ConversationPage() {
   let title: ComponentChildren = 'Inbox';
   let subtitle: ComponentChildren = null;
   let introTitle = 'Inbox';
-  let introText = 'Envelopes addressed to this console’s identity, from every room and every agent.';
   if (scope.kind === 'requests') {
     title = introTitle = 'Open requests';
-    introText = 'Requests that still need a reply from one or more recipients.';
     subtitle = plural(openRequestIds.length, 'request waits', 'requests wait');
   } else if (scope.kind === 'timeouts') {
     title = introTitle = 'Timeouts';
-    introText = 'Requests whose time to live ran out before anyone answered.';
     subtitle = plural(timeoutIds.length, 'request', 'requests') + ' timed out';
   } else if (scope.kind === 'room') {
     title = (
@@ -159,12 +168,7 @@ export function ConversationPage() {
       </>
     );
     introTitle = `#${scope.name}`;
-    subtitle = activeRoom?.purpose ?? (activeRoom?.state === 'archived' ? 'Archived room' : null);
-    introText = activeRoom
-      ? `${activeRoom.purpose ? `${activeRoom.purpose}. ` : ''}A ${activeRoom.isPrivate ? 'private' : 'public'} room${
-          activeRoom.owner ? `, owned by ${idByAddr.get(activeRoom.owner)?.alias ?? activeRoom.owner}` : ''
-        }.${activeRoom.state === 'archived' ? ' It is archived: it keeps its history but takes no new envelopes.' : ''}`
-      : 'This room is not in the snapshot.';
+    subtitle = activeRoom?.state === 'archived' ? 'Archived room' : activeRoom?.purpose;
   } else if (scope.kind === 'direct') {
     const label = directIdentity?.alias ?? actorLabels.get(scope.peer) ?? scope.peer;
     const kind = directIdentity?.actorKind ?? 'agent';
@@ -179,7 +183,6 @@ export function ConversationPage() {
       </>
     );
     introTitle = label;
-    introText = 'A direct line between this console and this identity.';
     const facts = formatPeerFacts(directIdentity);
     subtitle = directIdentity ? (
       <StateLine state={directIdentity.active ? 'ok' : 'idle'} word={facts ?? (directIdentity.active ? 'lease active' : 'lease ended')} />
@@ -192,9 +195,11 @@ export function ConversationPage() {
 
   const viewers = activeRoom?.viewers ?? [];
   const presence = activeRoom ? formatRoomPresence(activeRoom) : null;
-  const headActions = (
-    <>
-      {!threadFilter && threaded.length > 0 && (scope.kind === 'room' || scope.kind === 'direct') ? (
+  const showOrder = !threadFilter && scoped.length > 0 && (scope.kind === 'room' || scope.kind === 'direct');
+  const showWaiting = needsOnly || (waitingCount > 0 && scope.kind !== 'requests');
+  const toolbar = (showOrder || showWaiting || senderFilter || threadFilter) && (
+    <div className="ab-feed-toolbar">
+      {showOrder && (
         <SegmentedControl
           label="Message order"
           value={chronological ? 'live' : 'threads'}
@@ -204,44 +209,59 @@ export function ConversationPage() {
           ]}
           onChange={(v) => setQueryParam('order', v === 'threads' ? 'threads' : '')}
         />
-      ) : null}
-      {threaded.length > 0 && scope.kind !== 'requests' ? (
-        <SegmentedControl
-          label="Show envelopes"
-          value={needsOnly ? 'needs' : 'all'}
-          options={[
-            { value: 'all', label: 'All' },
-            { value: 'needs', label: hasIdentity ? 'Needs answer' : 'Unanswered', count: waitingCount },
-          ]}
-          onChange={(v) => setQueryParam('filter', v === 'needs' ? 'needs' : '')}
-        />
-      ) : null}
-      {activeRoom?.state === 'open' ? (
-        <a className="ck-mini" href={`#/enrollment?room=${encodeURIComponent(activeRoom.name)}`}>Invite</a>
-      ) : null}
-      {activeRoom ? (
-        <button type="button" className="ck-people" onClick={() => selectItem({ kind: 'room', name: activeRoom.name })}>
-          {viewers.length > 0 ? (
-            <span className="ck-stack" aria-hidden="true">
-              {viewers.slice(0, 5).map((v, k) => (
-                <span key={v.address} style={{ '--k': String(k) }}>
-                  <Avatar
-                    host={avatarHostOf(v.actorKind, idByAddr.get(v.address)?.host)}
-                    letters={avatarLetters(v.alias, v.actorKind, idByAddr.get(v.address)?.host)}
-                    small
-                  />
-                </span>
-              ))}
-            </span>
-          ) : null}
-          <span>{presence ?? 'Room details'}</span>
+      )}
+      {threadFilter && (
+        <button className="ck-mini ab-filter" type="button" onClick={() => setQueryParam('thread', '')}>
+          <span>Thread · {threaded[0]?.subject || threadFilter}</span><Icon name="close" />
         </button>
-      ) : null}
+      )}
+      {senderFilter && (
+        <button className="ck-mini ab-filter" type="button" onClick={() => setQueryParam('from', '')}>
+          <span>From {actorLabels.get(senderFilter) ?? senderFilter}</span><Icon name="close" />
+        </button>
+      )}
+      {showWaiting && (
+        <button className="ck-mini ab-waiting" type="button" aria-pressed={needsOnly}
+          onClick={() => setQueryParam('filter', needsOnly ? '' : 'needs')}>
+          <Icon name="requests" />{hasIdentity ? 'Needs answer' : 'Unanswered'} {waitingCount}
+        </button>
+      )}
+    </div>
+  );
+  const headActions = activeRoom && (
+    <>
+      <button type="button" className="ck-people" aria-label={presence ?? 'Room details'} onClick={() => selectItem({ kind: 'room', name: activeRoom.name })}>
+        <Icon name="people" />
+        {viewers.length > 0 ? (
+          <span className="ck-stack" aria-hidden="true">
+            {viewers.slice(0, 5).map((v, k) => (
+              <span key={v.address} style={{ '--k': String(k) }}>
+                <Avatar
+                  host={avatarHostOf(v.actorKind, idByAddr.get(v.address)?.host)}
+                  letters={avatarLetters(v.alias, v.actorKind, idByAddr.get(v.address)?.host)}
+                  small
+                />
+              </span>
+            ))}
+          </span>
+        ) : null}
+        <span>{presence ?? 'Room details'}</span>
+      </button>
+      {activeRoom.state === 'open' && (
+        <a className="ck-mini ab-add" href={`#/enrollment?room=${encodeURIComponent(activeRoom.name)}`}>
+          <Icon name="invite" />Invite
+        </a>
+      )}
     </>
   );
 
   /* ---------- empty ---------- */
-  const empty: EmptyStateProps = threadFilter
+  const empty: EmptyStateProps = senderFilter && !bySender.length
+    ? {
+        title: 'No messages from this sender',
+        action: <Button size="sm" onClick={() => setQueryParam('from', '')}>Show all senders</Button>,
+      }
+    : threadFilter
     ? {
         title: 'No envelopes in this thread',
         description: 'No loaded envelopes match this thread here.',
@@ -344,12 +364,7 @@ export function ConversationPage() {
           { failure: 'The envelope was not sent' },
         );
 
-  const composer = !canWrite ? (
-    <p className="ck-readonly" role="note">
-      <i className="led" aria-hidden="true" />
-      Read only. This console can watch the bus but cannot send.
-    </p>
-  ) : roomArchived ? (
+  const composer = !canWrite ? null : roomArchived ? (
     <p className="ck-readonly" role="note">
       <i className="led" aria-hidden="true" />
       This room is archived. It takes no new envelopes.
@@ -380,13 +395,10 @@ export function ConversationPage() {
   return (
     <ConversationTemplate
       header={
-        <ViewHeader
-          title={title}
-          subtitle={subtitle}
-          threadFilter={threadFilter || null}
-          {...(threadFilter ? { onClearThread: () => setQueryParam('thread', '') } : {})}
-          actions={headActions}
-        />
+        <>
+          <ViewHeader title={title} subtitle={subtitle} actions={headActions} />
+          {toolbar}
+        </>
       }
       feed={
         <Feed<EnvelopeThreadGroup, EnvelopeRecord>
@@ -395,7 +407,7 @@ export function ConversationPage() {
           getKey={(g) => g.root.id}
           getChildren={(g) => g.replies}
           getChildKey={(r) => r.id}
-          scopeKey={`${scopeKey}:${threadFilter}:${needsOnly ? 'n' : ''}:${chronological}`}
+          scopeKey={`${scopeKey}:${senderFilter}:${threadFilter}:${needsOnly ? 'n' : ''}:${chronological}`}
           jumpTargetKey={jump.key}
           jumpNonce={jump.nonce}
           onHighlightKey={flash}
@@ -403,16 +415,10 @@ export function ConversationPage() {
           error={loadError}
           onRetry={() => void refreshSnapshot()}
           empty={empty}
-          intro={
-            <div className="ck-intro">
-              <h2>{introTitle}</h2>
-              <p>{introText}</p>
-            </div>
-          }
           renderRow={(g, index) => {
             const env = g.root;
             const parent = env.replyTo ? envById.get(env.replyTo) : undefined;
-            return envelopeRow(env, index, false, null, parent ? labelOf(parent) : null);
+            return envelopeRow(env, index, false, parent?.subject ?? null, parent ? labelOf(parent) : null);
           }}
           renderChild={(reply, g, index) => {
             const parentId = g.parentOf.get(reply.id) ?? null;

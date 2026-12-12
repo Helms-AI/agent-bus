@@ -3,6 +3,7 @@ import type { BusSource } from './bus-source.js';
 import { createActionError, resolveAction } from './actions.js';
 import { SseEventHub, type SseSink } from './event-hub.js';
 import { scrubFilePath, scrubLogLine, scrubText, scrubValue, stripEndpointCredentials } from './scrub.js';
+import { supervisorMetrics } from './extension-metrics.js';
 import { WiretapTailer } from './wiretap.js';
 import type {
   AdapterState,
@@ -18,6 +19,7 @@ import type {
   ExtensionDetailPayload,
   ExtensionDlqEntry,
   ExtensionLogsPayload,
+  ExtensionMetric,
   ExtensionRecord,
   ExtensionState,
   FailedExtensionRecord,
@@ -519,11 +521,16 @@ export class BusBridgeFacade {
     ]);
 
     const health: Record<string, string> = {};
+    let metrics: readonly ExtensionMetric[] = [];
     if (healthRes?.status === 'fulfilled') {
       const hObj = asObj(healthRes.value);
       const extsObj = asObj(hObj?.['extensions']);
       const target = asObj(extsObj?.[name]) ?? asObj(hObj?.[name]) ?? hObj;
       if (target) {
+        // A static health probe may spawn a fresh, empty subprocess.
+        if (hObj?.['source'] === 'supervisor' && target['ok'] === true) {
+          metrics = supervisorMetrics(target['metrics'], target['metric_order']);
+        }
         const circuit = asStr(target['circuit']);
         if (circuit && circuit.toLowerCase() !== 'closed') {
           health['Circuit'] = scrubText(circuit);
@@ -531,8 +538,7 @@ export class BusBridgeFacade {
         const lastErr = asStr(
           target['last_error'] ??
             target['error'] ??
-            target['detail'] ??
-            (target['ok'] === false ? target['code'] : null),
+            (target['ok'] === false ? target['detail'] ?? target['code'] : null),
         );
         if (lastErr) {
           health['Last error'] = scrubLogLine(lastErr);
@@ -581,7 +587,7 @@ export class BusBridgeFacade {
       }
     }
 
-    return { name, health, dlq };
+    return { name, health, dlq, ...(metrics.length > 0 ? { metrics } : {}) };
   }
 
   async getExtensionLogs(name: string): Promise<ExtensionLogsPayload> {

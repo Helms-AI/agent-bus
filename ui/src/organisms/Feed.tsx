@@ -14,8 +14,6 @@ export interface FeedProps<TItem, TChild = TItem> {
   readonly getChildKey?: (child: TChild) => string;
   /** Renders a reply as an `<li>` that follows its root in the same list. */
   readonly renderChild?: (child: TChild, parent: TItem, index: number) => ComponentChildren;
-  /** Shown above the envelopes: what this room or line is. */
-  readonly intro?: ComponentChildren;
   readonly label: string;
   readonly collapseThreshold?: number;
   readonly scopeKey?: string;
@@ -41,7 +39,7 @@ interface Arrival {
 }
 
 interface ReadingPosition {
-  readonly row: HTMLElement;
+  readonly row: Element;
   readonly offset: number;
 }
 
@@ -51,19 +49,36 @@ function atBottom(el: HTMLElement): boolean {
   return el.scrollHeight - el.scrollTop - el.clientHeight <= 1;
 }
 
-/** The first visible row can move when an older thread gains a reply. */
-function readingPosition(el: HTMLElement): ReadingPosition | null {
+/** Reuse the visible row for small scrolls. For jumps, search the ordered
+ * list's live children without selecting every message on every scroll. */
+function readingPosition(
+  el: HTMLElement,
+  list: HTMLOListElement | null,
+  previous: ReadingPosition | null,
+): ReadingPosition | null {
+  if (!list) return null;
   const top = el.getBoundingClientRect().top;
-  const rows = el.querySelectorAll<HTMLElement>('[data-timeline-key]');
+  if (previous?.row.parentElement === list) {
+    const rect = previous.row.getBoundingClientRect();
+    if (rect.top <= top && rect.bottom > top) return { row: previous.row, offset: rect.top - top };
+  }
+  const rows = list.children;
   let first = 0;
   let end = rows.length;
+  let position: ReadingPosition | null = null;
   while (first < end) {
     const middle = Math.floor((first + end) / 2);
-    if (rows.item(middle).getBoundingClientRect().bottom <= top) first = middle + 1;
-    else end = middle;
+    const row = rows.item(middle);
+    if (!row) break;
+    const rect = row.getBoundingClientRect();
+    if (rect.bottom <= top) {
+      first = middle + 1;
+    } else {
+      position = { row, offset: rect.top - top };
+      end = middle;
+    }
   }
-  const row = rows.item(first);
-  return row ? { row, offset: row.getBoundingClientRect().top - top } : null;
+  return position;
 }
 
 function escapeAttrValue(value: string): string {
@@ -85,7 +100,6 @@ export function Feed<TItem, TChild = TItem>({
   getChildren,
   getChildKey,
   renderChild,
-  intro,
   label,
   collapseThreshold = 3,
   scopeKey = '',
@@ -99,6 +113,7 @@ export function Feed<TItem, TChild = TItem>({
 }: FeedProps<TItem, TChild>): JSX.Element {
   const scrollRef = useRef<HTMLDivElement>(null);
   const contentRef = useRef<HTMLDivElement>(null);
+  const listRef = useRef<HTMLOListElement>(null);
   const pinnedRef = useRef(true);
   const prevScopeRef = useRef(scopeKey);
   const seenKeysRef = useRef<Set<string> | null>(null);
@@ -150,7 +165,7 @@ export function Feed<TItem, TChild = TItem>({
     const el = scrollRef.current;
     if (!el) return;
     const pinned = atBottom(el);
-    positionRef.current = pinned ? null : readingPosition(el);
+    positionRef.current = pinned ? null : readingPosition(el, listRef.current, positionRef.current);
     if (pinned === pinnedRef.current) return;
     pinnedRef.current = pinned;
     setFollowing(pinned);
@@ -165,10 +180,19 @@ export function Feed<TItem, TChild = TItem>({
       return;
     }
     const anchor = positionRef.current;
-    if (anchor && el.contains(anchor.row)) {
+    const list = listRef.current;
+    if (anchor && list && anchor.row.parentElement === list) {
       const nextOffset = anchor.row.getBoundingClientRect().top - el.getBoundingClientRect().top;
       const shift = nextOffset - anchor.offset;
       if (shift) el.scrollTop += shift;
+    } else if (anchor && list) {
+      // A capped snapshot can evict the row being read. Keep the oldest
+      // available message in view instead of skipping another page of history.
+      const key = anchor.row.getAttribute('data-timeline-key');
+      if (key && !seenKeysRef.current?.has(key)) {
+        el.scrollTop += list.getBoundingClientRect().top - el.getBoundingClientRect().top;
+      }
+      positionRef.current = readingPosition(el, list, null);
     }
     if (atBottom(el)) handleScroll();
   };
@@ -263,7 +287,9 @@ export function Feed<TItem, TChild = TItem>({
     }
   }, [pendingReveal, expandedThreads, entriesSignature]);
 
-  const earlierReply = unseen.findLast((arrival) => arrival.earlier);
+  // One click always reaches the live end when there are new messages
+  // there. Keep links to unread replies higher in the list after that jump.
+  const earlierReply = unseen.some((arrival) => !arrival.earlier) ? undefined : unseen.at(-1);
   const jumpToLatest = (): void => {
     if (earlierReply) {
       setUnseen((prev) => prev.filter((item) => item.key !== earlierReply.key));
@@ -273,7 +299,7 @@ export function Feed<TItem, TChild = TItem>({
     const el = scrollRef.current;
     if (!el) return;
     setPendingReveal(null);
-    setUnseen([]);
+    setUnseen((prev) => prev.filter((arrival) => arrival.earlier));
     positionRef.current = null;
     pinnedRef.current = true;
     setFollowing(true);
@@ -286,7 +312,6 @@ export function Feed<TItem, TChild = TItem>({
     <div className="ab-feed-wrap">
       <div className="ck-feed" ref={scrollRef} onScroll={handleScroll} role="log" aria-label={label} tabIndex={0}>
         <div className="ck-feed-in" ref={contentRef}>
-          {intro}
           <AsyncRegion
             status={status}
             data={items}
@@ -296,7 +321,7 @@ export function Feed<TItem, TChild = TItem>({
             {...(onRetry ? { onRetry } : {})}
           >
             {(list) => (
-              <ol className="ck-list">
+              <ol className="ck-list" ref={listRef}>
                 {list.flatMap((item) => {
                   const rootKey = getKey(item);
                   const children = getChildren ? getChildren(item) : [];

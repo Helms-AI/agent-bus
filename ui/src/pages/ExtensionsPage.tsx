@@ -1,3 +1,4 @@
+import type { JSX } from 'preact';
 import { Badge } from '../atoms/Badge';
 import { Button } from '../atoms/Button';
 import { Mono } from '../atoms/Mono';
@@ -16,7 +17,7 @@ import { DataTable, type TableColumn } from '../molecules/DataTable';
 import { Disclosure } from '../molecules/Disclosure';
 import { InlineConfirm } from '../molecules/InlineConfirm';
 import { KeyValueList } from '../molecules/KeyValueList';
-import { SegmentedControl } from '../molecules/SegmentedControl';
+import { SegmentedControl, type SegmentOption } from '../molecules/SegmentedControl';
 import { ViewHeader } from '../molecules/ViewHeader';
 import {
   isBusy,
@@ -62,7 +63,7 @@ export function runExtensionAction(action: 'pause' | 'resume' | 'restart' | 'unq
 }
 
 /** Extensions: bridges, wiretaps and taps, with their state, checkpoint and dead letters. */
-export function ExtensionsPage() {
+export function ExtensionsPage(): JSX.Element {
   const snap = snapshotSignal.value;
   const status = loadStatusSignal.value;
   const error = loadErrorSignal.value;
@@ -77,7 +78,13 @@ export function ExtensionsPage() {
   const selected = route.selection?.kind === 'extension' ? route.selection.name : null;
   const count = (f: ExtFilter): number => all.filter((e) => extensionMatchesFilter(e, f)).length;
 
-  const card = (ext: ExtensionRecord, n: number) => {
+  const states: SegmentOption<ExtFilter>[] = [
+    { value: 'attention', label: 'Needs attention', count: count('attention') },
+    { value: 'paused', label: 'Paused or stopped', count: count('paused') },
+    { value: 'ready', label: 'Ready', count: count('ready') },
+  ];
+  const options = states.filter((entry) => entry.value === filter || (entry.count && entry.count < all.length));
+  const card = (ext: ExtensionRecord, n: number): JSX.Element => {
     const bad = extensionNeedsAttention(ext);
     const acts = allowedExtensionActions(ext);
     const isSel = selected === ext.name;
@@ -101,7 +108,7 @@ export function ExtensionsPage() {
             { term: 'Mode', value: ext.mode },
             { term: 'Checkpoint', value: String(ext.checkpoint), mono: true },
             { term: 'Lag', value: ext.lag !== null ? String(ext.lag) : null, mono: true },
-            { term: 'Dead letters', value: String(ext.dlqCount), mono: true, ...(ext.dlqCount > 0 ? { tone: 'fail' as const } : {}) },
+            { term: 'Dead letters', value: ext.dlqCount ? String(ext.dlqCount) : null, mono: true, ...(ext.dlqCount > 0 ? { tone: 'fail' as const } : {}) },
           ]}
         />
         <div className="actions">
@@ -127,6 +134,7 @@ export function ExtensionsPage() {
           <Button
             size="sm"
             variant="quiet"
+            aria-label={`Details for ${ext.name}`}
             aria-pressed={isSel ? 'true' : 'false'}
             onClick={() => selectItem({ kind: 'extension', name: ext.name })}
           >
@@ -142,20 +150,15 @@ export function ExtensionsPage() {
       header={
         <ViewHeader
           title="Extensions"
-          subtitle="Bridges, wiretaps and taps: their state, checkpoint and dead letters."
-          actions={
+          subtitle={all.length ? `${all.length} configured · ${count('ready')} ready` : null}
+          actions={options.length > 0 && (
             <SegmentedControl<ExtFilter>
               label="State"
               value={filter}
-              options={[
-                { value: '', label: 'All states' },
-                { value: 'attention', label: 'Needs attention', count: count('attention') },
-                { value: 'paused', label: 'Paused or stopped', count: count('paused') },
-                { value: 'ready', label: 'Ready', count: count('ready') },
-              ]}
+              options={[{ value: '', label: 'All states' }, ...options]}
               onChange={(v) => setQueryParam('state', v)}
             />
-          }
+          )}
         />
       }
     >

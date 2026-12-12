@@ -5,8 +5,10 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { busApi } from '../src/api/client';
 import {
   avatarHostOf,
+  roomSenders,
   buildHashRoute,
   extensionLight,
+  extensionMatchesFilter,
   formatRoomPresence,
   groupThreads,
   filterEnvelopesByScope,
@@ -22,6 +24,8 @@ import type { EnvelopeRecord, ExtensionRecord, RoomRecord } from '../src/domain/
 import { CopyField } from '../src/molecules/CopyField';
 import { DataTable, type TableColumn } from '../src/molecules/DataTable';
 import { EmptyState } from '../src/molecules/EmptyState';
+import { CommandPalette, type PaletteItem } from '../src/organisms/CommandPalette';
+import { SenderFilter } from '../src/molecules/SenderFilter';
 import { Envelope } from '../src/molecules/Envelope';
 import { InlineConfirm } from '../src/molecules/InlineConfirm';
 import {
@@ -183,6 +187,9 @@ describe('domain selectors', () => {
     expect(avatarHostOf('operator', null)).toBe('operator');
     expect(avatarHostOf('agent', 'cron')).toBe('tool');
     expect(extensionLight('ready')).toBe('ok');
+    expect(extensionMatchesFilter(mkExt({ state: 'starting' }), 'ready')).toBe(false);
+    expect(extensionMatchesFilter(mkExt({ state: 'running' }), 'ready')).toBe(true);
+    expect(extensionMatchesFilter(mkExt({ state: 'ready', dlqCount: 3 }), 'ready')).toBe(false);
     expect(extensionLight('starting')).toBe('busy');
     expect(extensionLight('paused')).toBe('warn');
     expect(extensionLight('quarantined')).toBe('fail');
@@ -325,18 +332,22 @@ describe('store actions', () => {
 
 describe('ExtensionDetail', () => {
   it('marks only the running action as busy (problem 5)', () => {
+    const refresh = vi.fn();
     const busy = new Set<ExtensionAction>(['pause']);
     const view = render(
       <ExtensionDetail
         extension={mkExt({ state: 'ready' })}
         supervisorCount={1}
         detailStatus="ready"
-        detail={null}
+        detail={{
+          name: 'ext-a', health: {}, dlq: [],
+          metrics: [{ name: 'latency_ms.mean', value: 16207 }, { name: 'answered', value: 0 }],
+        }}
         detailError={null}
         logsState={{ name: null, status: 'ready', data: null, error: null }}
         mode="operator"
         isBusy={(a) => busy.has(a)}
-        onRetry={() => {}}
+        onRetry={refresh}
         onLoadLogs={() => {}}
         onPause={() => {}}
         onResume={() => {}}
@@ -347,6 +358,11 @@ describe('ExtensionDetail', () => {
     const pause = view.getByRole('button', { name: /Pause/ }) as HTMLButtonElement;
     const restart = view.getByRole('button', { name: /Restart/ }) as HTMLButtonElement;
     expect(pause.disabled || pause.getAttribute('aria-busy') === 'true').toBe(true);
+    expect(view.getByText('Mean latency')).toBeTruthy();
+    expect(view.getByText('16,207 ms')).toBeTruthy();
+    expect(view.getByText('Answered')).toBeTruthy();
+    fireEvent.click(view.getByRole('button', { name: 'Refresh worker metrics' }));
+    expect(refresh).toHaveBeenCalledOnce();
     expect(restart.disabled).toBe(false);
     expect(restart.getAttribute('aria-busy')).not.toBe('true');
   });
@@ -545,5 +561,42 @@ describe('Live room timeline', () => {
     expect(view.getByText('1 ref')).toBeTruthy();
     fireEvent.click(view.getByRole('button', { name: '2 answers' }));
     expect(jump).toHaveBeenCalledWith('late');
+  });
+});
+
+describe('finding a conversation', () => {
+  it('scopes sender totals to the current room, safely distinguishes aliases and clears a pressed filter', () => {
+    const entries = roomSenders('chat', [
+      mkEnv({ id: 'a', room: 'chat', from: 'sender-abcd', fromAlias: 'reader' }),
+      mkEnv({ id: 'b', room: 'other', from: 'sender-abcd', fromAlias: 'reader' }),
+      mkEnv({ id: 'c', room: 'chat', from: 'sender-1234', fromAlias: 'reader' }),
+      mkEnv({ id: 'd', room: 'chat', from: 'sender-abcd', fromAlias: 'reader' }),
+    ], new Map());
+    expect(entries.map((item) => [item.label, item.count])).toEqual([['reader 1234', 1], ['reader abcd', 2]]);
+    const change = vi.fn();
+    const view = render(<SenderFilter senders={entries} selected="sender-abcd" onChange={change} />);
+    fireEvent.click(view.getByRole('button', { pressed: true }));
+    expect(change).toHaveBeenLastCalledWith('');
+    fireEvent.click(view.getByRole('button', { pressed: false }));
+    expect(change).toHaveBeenLastCalledWith('sender-1234');
+  });
+
+  it('searches body text, shows the matching excerpt as text and selects it from the keyboard', () => {
+    const choose = vi.fn();
+    const items: PaletteItem[] = Array.from({ length: 60 }, (_, i) => ({
+      id: String(i), group: 'Message', label: 'Status', detail: 'Tester · #chat',
+      body: i === 59 ? 'x'.repeat(120) + ' <em>Unique phrase</em>' : 'Another update',
+      onSelect: () => choose(i),
+    }));
+    const view = render(<CommandPalette open items={items} onClose={() => {}} />);
+    const input = view.getByRole('combobox');
+    expect(view.getAllByRole('option')).toHaveLength(24);
+    fireEvent.keyDown(input, { key: 'ArrowUp' });
+    expect(input.getAttribute('aria-activedescendant')).toBe('pal-o-59');
+    fireEvent.input(input, { target: { value: 'unique PHRASE' } });
+    expect(view.getByRole('option').textContent).toContain('<em>Unique phrase</em>');
+    expect(view.container.querySelector('em')).toBeNull();
+    fireEvent.keyDown(input, { key: 'Enter' });
+    expect(choose).toHaveBeenCalledWith(59);
   });
 });

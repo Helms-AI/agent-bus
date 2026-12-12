@@ -4,10 +4,11 @@ import { Avatar } from '../atoms/Avatar';
 import { Button } from '../atoms/Button';
 import { Icon, type IconName } from '../atoms/Icon';
 import { Input } from '../atoms/Input';
-import { avatarHostOf, avatarLetters, scopePath } from '../domain/selectors';
+import { avatarHostOf, avatarLetters, scopePath, type RoomSender } from '../domain/selectors';
 import type { ActorKind, NavTab, RoomRecord, TraceScope, UiMode } from '../domain/types';
 import { Disclosure } from '../molecules/Disclosure';
 import { Field } from '../molecules/Field';
+import { SenderFilter } from '../molecules/SenderFilter';
 import { NavItem } from '../molecules/NavItem';
 
 const LABEL_MAX = 24;
@@ -38,6 +39,11 @@ export interface SidebarProps {
   readonly rooms: readonly RoomRecord[];
   readonly archivedCount: number;
   readonly roomUnread: Readonly<Record<string, number>>;
+  readonly senders: readonly RoomSender[];
+  readonly activeSender: string;
+  readonly onFilterSender: (address: string) => void;
+  readonly transport: string;
+  readonly activeAgents: number;
   readonly direct: readonly DirectEntry[];
   readonly extensionAttention: number;
   readonly pendingEnroll: number;
@@ -85,6 +91,7 @@ export function Sidebar({
   archivedCount,
   roomUnread,
   direct,
+  senders, activeSender, onFilterSender, transport, activeAgents,
   extensionAttention,
   pendingEnroll,
   mode,
@@ -273,6 +280,11 @@ export function Sidebar({
           ) : null}
         </Section>
 
+        {senders.length > 1 && (
+          <Section id="senders" title="Senders">
+            <SenderFilter senders={senders} selected={activeSender} onChange={onFilterSender} />
+          </Section>
+        )}
         {direct.length > 0 ? (
           <Section id="direct" title="Direct">
             <ul>{visibleDirect.map(directItem)}</ul>
@@ -309,8 +321,8 @@ export function Sidebar({
           <Avatar host={avatarHostOf(me.actorKind, me.host)} letters={avatarLetters(me.displayName, me.actorKind, me.host)} />
         ) : null}
         <div className="ck-me-t">
-          {me ? <b className="ck-who">{me.displayName}</b> : <b className="ck-who">Watching the bus</b>}
-          <span className="label">This console · {mode === 'operator' ? 'operator' : 'read only'}</span>
+          {me ? <b className="ck-who">{me.displayName}</b> : <b className="ck-who">{transport.toUpperCase() || 'Connecting'}</b>}
+          <span className="label">{me && transport ? transport + ' · ' : ''}{activeAgents} active {activeAgents === 1 ? 'agent' : 'agents'}</span>
         </div>
       </div>
     </>

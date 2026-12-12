@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import { supervisorMetrics } from '../server/extension-metrics.js';
 import { resolveAction } from '../server/actions.js';
 import type { BusSource } from '../server/bus-source.js';
 import { buildBusChildEnv, unwrapMcpToolResult } from '../server/bus-source.js';
@@ -556,7 +557,7 @@ describe('server security & operator attribution', () => {
           return { version: '2.3.6', update_available: false, staged_version: null };
         }
         if (name === 'extension_health') {
-          return { ok: false, extensions: { slack: { ok: false, detail: 'socket token revoked' } } };
+          return { ok: false, extensions: { slack: { ok: false, detail: 'socket token revoked', metrics: { messages: 0 } } } };
         }
         if (name === 'extension_dlq') {
           return [
@@ -613,6 +614,7 @@ describe('server security & operator attribution', () => {
 
     // Extension detail: reads SlackExtension detail error, v2.3.9 subprocess code fallback, and preserves DLQ ids
     const extDetail = await facade.getExtensionDetail('slack');
+    expect(extDetail.metrics).toBeUndefined();
     expect(extDetail.health['Last error']).toBe('socket token revoked');
     expect(extDetail.dlq.map((d) => d.id)).toEqual(['dlq-1', 'dlq-2']);
 
@@ -786,6 +788,14 @@ describe('server security & operator attribution', () => {
             extensions: {
               'audit-bridge': {
                 ok: true,
+                detail: 'Worker summary',
+                metric_order: ['untrusted', 'latency_ms.mean', 'latency_ms.mean', 'messages'],
+                metrics: {
+                  messages: 25,
+                  latency_ms: { mean: 13.5, min: 0, notes: 'private', nested: { x: 1 } },
+                  invalid: [7],
+                  'bad label': 3,
+                },
                 delivered: 16,
                 acked: 16,
                 nacked: 2,
@@ -893,6 +903,11 @@ describe('server security & operator attribution', () => {
 
     // Health omits Acked / In flight, uses Delivered instead of Events written, keeps Nacked & Queued inbound (>0)
     const detail = await opFacade.getExtensionDetail('audit-bridge');
+    expect(detail.metrics).toEqual([
+      { name: 'latency_ms.mean', value: 13.5 },
+      { name: 'messages', value: 25 },
+      { name: 'latency_ms.min', value: 0 },
+    ]);
     expect(detail.health).toEqual({
       Delivered: '16',
       Nacked: '2',
@@ -910,5 +925,20 @@ describe('server security & operator attribution', () => {
     expect(logs.lines[1]).toBe('read config at ~/.local/state/ext/data/config.json and ~/secret/pkg/entry.mjs');
     const fakeWinPath = ['C:', `${'Us'}ers`, 'bob', 'app.log'].join('\\');
     expect(scrubLogLine(`path ${fakeWinPath}`)).toBe('path ~/app.log');
+  });
+});
+
+describe('worker measurement validation', () => {
+  it('accepts only bounded numeric fields and excludes nested data, arrays and free text', () => {
+    const measurements = supervisorMetrics({
+      messages: 0, value: Number.POSITIVE_INFINITY, missing: null, list: [23],
+      nested: { first: 1, further: { second: 2 } }, detail: 'ignored', 'bad label': 8,
+      ...Object.fromEntries(Array.from({ length: 60 }, (_, i) => [`gauge_${i}`, i])),
+    }, ['nested.first', 'missing', 'bad label', 'messages']);
+    expect(measurements).toHaveLength(24);
+    expect(measurements.slice(0, 3)).toEqual([
+      { name: 'nested.first', value: 1 }, { name: 'messages', value: 0 }, { name: 'gauge_0', value: 0 },
+    ]);
+    expect(supervisorMetrics(null)).toEqual([]);
   });
 });

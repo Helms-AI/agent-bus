@@ -70,7 +70,7 @@ export function Envelope({
 
   const subject = envelope.subject.trim();
   const showSubject =
-    Boolean(subject) && !(reply && rootSubject && subject.toLowerCase() === rootSubject.trim().toLowerCase());
+    Boolean(subject) && !(rootSubject && subject.toLowerCase() === rootSubject.trim().toLowerCase());
 
   const classes = ['ck-row', reply ? 'ck-reply' : '', selected ? 'is-sel' : '', highlighted ? 'is-flash' : '']
     .filter(Boolean)
@@ -131,10 +131,10 @@ export function Envelope({
           {envelope.replyTo && (parentLabel || !reply) ? (
             <button
               type="button"
-              className="ck-meta ab-link"
+              className="ck-meta ab-link ab-parent" aria-label={`Jump to parent message from ${parentLabel ?? envelope.replyTo}`}
               onClick={() => onJumpParent?.(envelope.replyTo!)}
             >
-              reply to <b>{parentLabel || envelope.replyTo.slice(0, 8)}</b>
+              ↳ <b>{parentLabel || envelope.replyTo.slice(0, 8)}</b>{!reply && !showSubject ? ' · ' + subject : ''}
             </button>
           ) : null}
         </p>

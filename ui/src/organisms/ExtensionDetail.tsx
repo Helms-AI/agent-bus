@@ -1,3 +1,4 @@
+import type { JSX } from 'preact';
 import { Button } from '../atoms/Button';
 import { Mono } from '../atoms/Mono';
 import { Time } from '../atoms/Time';
@@ -8,6 +9,7 @@ import type {
   ExtensionDlqEntry,
   ExtensionLogsPayload,
   ExtensionRecord,
+  ExtensionMetric,
   UiMode,
 } from '../domain/types';
 import { AsyncRegion } from '../molecules/AsyncRegion';
@@ -60,6 +62,19 @@ function releaseTagDiffers(tag: string | null, version: string | null): boolean 
   return tag.replace(/^v/i, '') !== version.replace(/^v/i, '');
 }
 
+function measurement({ name, value }: ExtensionMetric): KeyValueItem {
+  const [field = '', stat] = name.split('.');
+  const timed = field.endsWith('_ms');
+  const label = (timed ? field.slice(0, -3) : field).replaceAll('_', ' ');
+  const qualifier = stat?.replaceAll('_', ' ');
+  const text = qualifier ? (timed ? `${qualifier} ${label}` : `${label} · ${qualifier}`) : label;
+  return {
+    term: text.replace(/^./, (first) => first.toUpperCase()),
+    value: timed ? `${value.toLocaleString('en-US', { maximumFractionDigits: 3 })} ms` : String(value),
+    mono: true,
+  };
+}
+
 export function ExtensionDetail({
   extension,
   supervisorCount,
@@ -75,7 +90,7 @@ export function ExtensionDetail({
   onResume,
   onRestart,
   onUnquarantine,
-}: ExtensionDetailProps) {
+}: ExtensionDetailProps): JSX.Element {
   const healthItems: KeyValueItem[] = detail
     ? Object.entries(detail.health).map(([k, v]) => ({
         term: k,
@@ -83,6 +98,8 @@ export function ExtensionDetail({
         mono: MONO_HEALTH_KEYS.has(k) || (k === 'Last error' && /^[a-z0-9_]+$/.test(v)),
       }))
     : [];
+
+  const metrics = (detail?.metrics ?? []).map(measurement);
 
   const detailLastError = detail?.health['Last error'] ?? null;
   const quarantineReason = extension.lastError ?? detailLastError;
@@ -99,7 +116,7 @@ export function ExtensionDetail({
       mono: true,
     },
     { term: 'Repository', value: extension.repository, mono: true },
-    { term: 'Driver', value: extension.driver },
+    { term: 'Driver', value: extension.driver === extension.type ? null : extension.driver },
     { term: 'Enabled', value: extension.enabled === false ? 'disabled' : null },
     { term: 'Supervisor', value: supervisorCount > 1 ? extension.supervisorId : null, mono: true },
     { term: 'Rooms', value: extension.rooms.length > 0 ? extension.rooms.join(', ') : null, mono: true },
@@ -196,6 +213,20 @@ export function ExtensionDetail({
       >
         {(loaded) => (
           <>
+            {metrics.length > 0 && (
+              <section className="ck-sec">
+                <div className="ab-inline-v">
+                  <h3 className="label">Worker metrics</h3>
+                  <Button size="sm" aria-label="Refresh worker metrics" onClick={onRetry}>Refresh</Button>
+                </div>
+                <KeyValueList items={metrics.slice(0, 6)} />
+                {metrics.length > 6 && (
+                  <Disclosure summary={`${metrics.length - 6} more metrics`}>
+                    <KeyValueList items={metrics.slice(6)} />
+                  </Disclosure>
+                )}
+              </section>
+            )}
             {healthItems.length > 0 ? (
               <section className="ck-sec">
                 <h3 className="label">Health</h3>
@@ -214,7 +245,7 @@ export function ExtensionDetail({
                 />
               </section>
             ) : null}
-            {healthItems.length === 0 && (!loaded || loaded.dlq.length === 0) ? (
+            {metrics.length === 0 && healthItems.length === 0 && (!loaded || loaded.dlq.length === 0) ? (
               <p className="ck-sec muted">No faults or dead letters.</p>
             ) : null}
           </>

@@ -1,3 +1,4 @@
+import type { JSX } from 'preact';
 import { useEffect } from 'preact/hooks';
 import {
   activePausedAdapters,
@@ -5,7 +6,9 @@ import {
   buildActorDisplayMap,
   directPeers,
   extensionAttentionCount,
+  formatAbsoluteTime,
   scopePath,
+  roomSenders,
   sortRoomsByActivity,
   unreadPriorityCount,
 } from './domain/selectors';
@@ -14,9 +17,8 @@ import { CommandPalette, type PaletteItem } from './organisms/CommandPalette';
 import { DetailsPanel } from './organisms/DetailsPanel';
 import { KillSwitchBanner } from './organisms/KillSwitchBanner';
 import { Sidebar, type DirectEntry } from './organisms/Sidebar';
-import { StatusBar } from './organisms/StatusBar';
 import { ToastStack } from './organisms/ToastStack';
-import { connectionWords, TopBar } from './organisms/TopBar';
+import { TopBar } from './organisms/TopBar';
 import { AgentsPage } from './pages/AgentsPage';
 import { ConversationPage } from './pages/ConversationPage';
 import { DetailsContext } from './pages/DetailsContext';
@@ -35,6 +37,8 @@ import {
   loadArchivedRooms,
   modeSignal,
   navigate,
+  messageJumpSignal,
+  setQueryParam,
   navigateTab,
   navigateTrace,
   paletteOpenSignal,
@@ -60,7 +64,7 @@ const VIEWS: readonly { readonly tab: NavTab; readonly label: string }[] = [
 
 const IS_MAC = typeof navigator !== 'undefined' && /Mac|iP(hone|ad|od)/.test(navigator.platform || navigator.userAgent);
 
-export function App() {
+export function App(): JSX.Element {
   useEffect(() => startStoreLifecycle(), []);
 
   const snap = snapshotSignal.value;
@@ -112,7 +116,7 @@ export function App() {
   const pausedAdapters = activePausedAdapters(snap?.adapters ?? []);
   const attention = busAttention(snap);
 
-  const paletteItems: PaletteItem[] = [
+  const paletteItems: PaletteItem[] = paletteOpen ? [
     ...(hasIdentity
       ? [
           { id: 'go:inbox', label: 'Inbox', group: 'Mailbox', onSelect: () => navigateTrace({ kind: 'inbox' }) },
@@ -135,23 +139,10 @@ export function App() {
         label: labels.get(i.address) ?? i.alias,
         group: i.actorKind === 'operator' ? 'Operator' : 'Agent',
         keywords: `${i.address} ${i.host}`,
-        onSelect: () => navigate({ tab: 'agents', selection: { kind: 'peer', address: i.address }, params: {} }),
-      })),
-    ...envelopes
-      .slice(-40)
-      .reverse()
-      .map((env) => ({
-        id: `env:${env.id}`,
-        label: `${env.marker} ${env.subject || env.id.slice(0, 8)}`,
-        group: 'Envelope',
-        keywords: `${env.id} ${env.from} ${env.room ?? ''}`,
-        onSelect: () =>
-          navigate({
-            tab: 'rooms',
-            trace: env.room ? { kind: 'room', name: env.room } : { kind: 'inbox' },
-            selection: { kind: 'env', id: env.id },
-            params: {},
-          }),
+        onSelect: () => {
+          navigate({ tab: 'agents', selection: { kind: 'peer', address: i.address }, params: {} });
+          detailsOpenSignal.value = true;
+        },
       })),
     ...(['system', 'dark', 'light'] as readonly ThemePreference[]).map((pref) => ({
       id: `theme:${pref}`,
@@ -159,7 +150,20 @@ export function App() {
       group: 'Display',
       onSelect: () => applyTheme(pref),
     })),
-  ];
+    ...envelopes.slice().reverse().map((env) => ({
+      id: `env:${env.id}`,
+      label: env.subject || env.marker,
+      group: 'Message',
+      detail: `${labels.get(env.from) ?? env.fromAlias} · ${env.room ? '#' + env.room : 'Direct'} · ${formatAbsoluteTime(env.ts)}`,
+      body: env.body,
+      keywords: `${env.id} ${env.from} ${env.marker} ${env.ts}`,
+      onSelect: () => {
+        navigateTrace(env.room ? { kind: 'room', name: env.room } : { kind: 'direct', peer: env.from });
+        if (window.matchMedia?.('(max-width: 1179px)').matches) detailsOpenSignal.value = false;
+        messageJumpSignal.value = env.id;
+      },
+    })),
+  ] : [];
 
   let page;
   switch (route.tab) {
@@ -187,8 +191,6 @@ export function App() {
       break;
   }
 
-  const connWords = connectionWords(conn);
-  const lastEnv = envelopes.length > 0 ? envelopes[envelopes.length - 1]! : null;
   const sortedRooms = sortRoomsByActivity(rooms, envelopes);
   const homeScope = hasIdentity ? ({ kind: 'inbox' } as const) : sortedRooms[0] ? ({ kind: 'room', name: sortedRooms[0].name } as const) : ({ kind: 'inbox' } as const);
 
@@ -236,6 +238,11 @@ export function App() {
           archivedCount={snap?.archivedRoomsCount ?? 0}
           roomUnread={roomUnread}
           direct={direct}
+          senders={route.tab === 'rooms' && route.trace.kind === 'room' ? roomSenders(route.trace.name, envelopes, idByAddr) : []}
+          activeSender={route.params['from'] ?? ''}
+          onFilterSender={(address) => setQueryParam('from', address)}
+          transport={snap?.status.busMode ?? ''}
+          activeAgents={identities.filter((i) => i.actorKind === 'agent' && i.active).length}
           extensionAttention={extensionAttentionCount(snap)}
           pendingEnroll={snap?.enrollment.pending.length ?? 0}
           mode={mode}
@@ -272,16 +279,6 @@ export function App() {
           onClose={() => {
             detailsOpenSignal.value = false;
           }}
-        />
-      }
-      statusBar={
-        <StatusBar
-          busState={pausedAdapters.length > 0 ? 'paused' : conn.status === 'connected' ? 'live' : conn.status}
-          busWord={pausedAdapters.length > 0 ? 'paused' : conn.status === 'connected' ? 'live' : connWords.text.toLowerCase()}
-          modeWord={mode === 'operator' ? (operator ? `operator @${operator.handle}` : 'operator') : 'read only'}
-          activeAgents={identities.filter((i) => i.actorKind === 'agent' && i.active).length}
-          transport={snap?.status.busMode ?? null}
-          last={lastEnv ? `${lastEnv.marker} from ${labels.get(lastEnv.from) ?? lastEnv.fromAlias}` : null}
         />
       }
       dock={<ToastStack toasts={toasts} onDismiss={dismissToast} />}

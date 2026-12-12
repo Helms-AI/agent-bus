@@ -1,11 +1,13 @@
+import type { JSX } from 'preact';
 import { Badge } from '../atoms/Badge';
+import { EmptyCell } from '../atoms/Primitives';
 import { Time } from '../atoms/Time';
-import { buildActorDisplayMap, plural, scopePath } from '../domain/selectors';
-import type { IdentityRecord } from '../domain/types';
+import { buildActorDisplayMap, scopePath } from '../domain/selectors';
+import type { ActorKind, IdentityRecord, TraceScope } from '../domain/types';
 import { ActorName } from '../molecules/ActorName';
+import { AsyncRegion } from '../molecules/AsyncRegion';
 import { DataTable, type TableColumn } from '../molecules/DataTable';
 import { SegmentedControl } from '../molecules/SegmentedControl';
-import { StateLine } from '../molecules/StateLine';
 import { ViewHeader } from '../molecules/ViewHeader';
 import {
   loadErrorSignal,
@@ -19,171 +21,189 @@ import {
 } from '../state/store';
 import { BusViewTemplate } from '../templates/BusViewTemplate';
 
-type KindFilter = 'all' | 'agent' | 'operator';
-type LeaseFilter = 'active' | 'all';
+type KindFilter = 'all' | ActorKind;
+type LeaseFilter = 'active' | 'inactive' | 'all';
 
-/** Agents and operators: every session identity on the bus, with its lease and what it is viewing. */
-export function AgentsPage() {
+interface SessionGroup {
+  readonly state: Exclude<LeaseFilter, 'all'>;
+  readonly rows: readonly IdentityRecord[];
+}
+
+function expiry(session: IdentityRecord): number {
+  const stamp = Date.parse(session.leaseUntil ?? '');
+  return Number.isFinite(stamp) ? stamp : Number.NEGATIVE_INFINITY;
+}
+
+function knownHost(session: IdentityRecord): boolean {
+  return Boolean(session.host && session.host !== 'unknown');
+}
+
+function follow(event: MouseEvent, scope: TraceScope): void {
+  if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+  event.preventDefault();
+  navigateTrace(scope);
+}
+
+/** Keep live sessions stable as leases renew. Order expired sessions by the most recent known expiry. */
+export function AgentsPage(): JSX.Element {
   const snap = snapshotSignal.value;
   const status = loadStatusSignal.value;
-  const error = loadErrorSignal.value;
   const route = routeSignal.value;
-
   const rawKind = route.params['kind'];
   const kind: KindFilter = rawKind === 'agent' || rawKind === 'operator' ? rawKind : 'all';
-  const lease: LeaseFilter = route.params['active'] === 'all' ? 'all' : 'active';
-  const self = snap?.status.identity ?? null;
-
-  const all = snap?.identities ?? [];
-  const leased = lease === 'all' ? all : all.filter((p) => p.active);
-  const labels = buildActorDisplayMap(
-    all.map((p) => ({ address: p.address, actorKind: p.actorKind, operator: p.operator, alias: p.alias, agentName: p.agentName })),
-  );
+  const rawLease = route.params['active'];
+  const lease: LeaseFilter = !rawLease || rawLease === 'all' ? 'all' : rawLease === 'inactive' ? 'inactive' : 'active';
   const selected = route.selection?.kind === 'peer' ? route.selection.address : null;
 
-  const columns = (group: 'agent' | 'operator'): readonly TableColumn<IdentityRecord>[] => [
-    {
-      key: 'identity',
-      header: 'Identity',
-      render: (p) => (
-        <>
-          <ActorName
-            displayName={labels.get(p.address) ?? p.alias}
-            actorKind={p.actorKind}
-            operator={p.operator}
-            host={p.host}
-            leaseActive={p.active}
-            addressTitle={p.address}
-          />
-          {p.address === self ? <Badge tone="accent">You</Badge> : null}
-        </>
-      ),
-    },
-    { key: 'host', header: 'Host', render: (p) => <Badge>{p.host || 'unknown'}</Badge> },
-    {
-      key: 'lease',
-      header: 'Lease',
-      render: (p) =>
-        p.active ? (
-          <span className="ck-state" data-state="ok">
-            <i className="led" data-state="ok" aria-hidden="true" />
-            {p.leaseUntil ? <Time iso={p.leaseUntil} prefix="active until" /> : 'active'}
-          </span>
-        ) : (
-          <StateLine state="idle" word="ended" />
-        ),
-    },
-    {
-      key: 'viewing',
-      header: 'Viewing',
-      render: (p) =>
-        p.viewingRoom ? (
-          <a
-            href={scopePath({ kind: 'room', name: p.viewingRoom })}
-            onClick={(e) => {
-              e.preventDefault();
-              navigateTrace({ kind: 'room', name: p.viewingRoom! });
-            }}
-          >
-            #{p.viewingRoom}
-          </a>
-        ) : (
-          <span className="ck-meta">not viewing a room</span>
-        ),
-    },
-    ...(group === 'agent'
-      ? [
-          {
-            key: 'act',
-            header: 'Actions',
-            srHeader: true,
-            render: (p: IdentityRecord) =>
-              p.address !== self ? (
-                <a
-                  className="ck-mini"
-                  href={scopePath({ kind: 'direct', peer: p.address })}
-                  onClick={(e) => {
-                    e.preventDefault();
-                    navigateTrace({ kind: 'direct', peer: p.address });
-                  }}
-                >
-                  Message
-                </a>
-              ) : null,
-          },
-        ]
-      : []),
-  ];
+  const all = snap?.identities ?? [];
+  const labels = buildActorDisplayMap(all);
+  const name = (p: IdentityRecord): string => labels.get(p.address) ?? p.alias;
+  const byName = (a: IdentityRecord, b: IdentityRecord): number => name(a).localeCompare(name(b)) || a.address.localeCompare(b.address);
+  const sessions = kind === 'all' ? all : all.filter((p) => p.actorKind === kind);
+  const active = sessions.filter((p) => p.active).sort(byName);
+  const inactive = sessions.filter((p) => !p.active).sort((a, b) => expiry(b) - expiry(a) || byName(a, b));
+  const groups: SessionGroup[] = [];
+  if (lease !== 'inactive' && active.length) groups.push({ state: 'active', rows: active });
+  if (lease !== 'active' && inactive.length) groups.push({ state: 'inactive', rows: inactive });
 
-  const block = (group: 'agent' | 'operator', title: string, index: number) => {
-    const rows = leased.filter((p) => p.actorKind === group);
+  const self = snap?.status.identity;
+  const isSelf = (p: IdentityRecord): boolean => Boolean(self && (p.address === self || p.agentName === self));
+  const canMessage = (p: IdentityRecord): boolean => snap?.mode === 'operator' && p.actorKind === 'agent' && !isSelf(p);
+  const showKinds = kind !== 'all' || all.some((p) => p.actorKind !== all[0]?.actorKind);
+
+  function block({ state, rows }: SessionGroup, index: number): JSX.Element {
+    const live = state === 'active';
+    const title = live ? 'Active sessions' : 'Inactive sessions';
+    const commonHost = rows.every((p) => knownHost(p) && p.host === rows[0]?.host) ? rows[0]?.host : null;
+    const mixed = rows.some((p) => p.actorKind !== rows[0]?.actorKind);
+    const columns: readonly TableColumn<IdentityRecord>[] = [
+      {
+        key: 'identity',
+        header: mixed ? 'Identity' : rows[0]?.actorKind === 'operator' ? 'Operator' : 'Agent',
+        render: (p) => (
+          <>
+            <ActorName
+              displayName={name(p)}
+              actorKind={p.actorKind}
+              operator={p.operator}
+              host={p.host}
+              leaseActive={p.active}
+              addressTitle={p.address}
+            />
+            {isSelf(p) ? <Badge tone="accent">You</Badge> : null}
+          </>
+        ),
+      },
+      {
+        key: 'kind',
+        header: 'Role',
+        hasValue: () => mixed,
+        render: (p) => p.actorKind === 'operator' ? 'Operator' : 'Agent',
+      },
+      {
+        key: 'host',
+        header: 'Host',
+        hasValue: (p) => !commonHost && knownHost(p),
+        render: (p) => knownHost(p) ? p.host : <EmptyCell />,
+      },
+      {
+        key: 'viewing',
+        header: 'Viewing',
+        hasValue: (p) => live && Boolean(p.viewingRoom),
+        render: (p) => {
+          if (!p.viewingRoom) return <EmptyCell />;
+          const scope: TraceScope = { kind: 'room', name: p.viewingRoom };
+          return <a href={scopePath(scope)} onClick={(e) => follow(e, scope)}>#{p.viewingRoom}</a>;
+        },
+      },
+      {
+        key: 'lease',
+        header: live ? 'Lease ends' : 'Lease ended',
+        hasValue: (p) => Number.isFinite(expiry(p)),
+        render: (p) => <Time iso={p.leaseUntil} emptyCell />,
+      },
+      {
+        key: 'act',
+        header: 'Actions',
+        srHeader: true,
+        hasValue: canMessage,
+        render: (p) => {
+          if (!canMessage(p)) return null;
+          const scope: TraceScope = { kind: 'direct', peer: p.address };
+          return (
+            <a className="ck-mini" aria-label={`Message ${name(p)}`} href={scopePath(scope)} onClick={(e) => follow(e, scope)}>
+              Message
+            </a>
+          );
+        },
+      },
+    ];
+
     return (
-      <section className="ck-block" style={{ '--i': String(index) }} key={group}>
+      <section className="ck-block" style={{ '--i': String(index) }} key={state}>
         <div className="ck-block-h">
           <h2>{title}</h2>
-          <span className="ck-meta">{plural(rows.length, 'session', 'sessions')}</span>
+          {commonHost ? <Badge>Host {commonHost}</Badge> : null}
         </div>
         <DataTable
           caption={title}
-          columns={columns(group)}
+          columns={columns}
           rows={rows}
           getKey={(p) => p.address}
-          status={status}
-          error={error}
           selectedKey={selected}
           onSelect={(p) => selectItem({ kind: 'peer', address: p.address })}
-          onRetry={() => void refreshSnapshot()}
-          empty={
-            lease === 'active'
-              ? {
-                  title: group === 'agent' ? 'No agent holds a lease' : 'No operator holds a lease',
-                  description: 'Choose “All leases” to see sessions whose lease ended.',
-                  command: 'agent-bus identity list --active',
-                }
-              : {
-                  title: group === 'agent' ? 'No agents registered' : 'No operators registered',
-                  description: 'Identities register when sessions connect to this bus.',
-                }
-          }
+          empty={{ title: 'No matching sessions' }}
         />
       </section>
     );
-  };
+  }
 
   return (
     <BusViewTemplate
       header={
         <ViewHeader
           title="Agents and operators"
-          subtitle="Every session on the bus, its harness, its lease and the room it is viewing."
-          actions={
+          actions={status === 'ready' && all.length > 0 ? (
             <>
-              <SegmentedControl<KindFilter>
-                label="Show sessions"
-                value={kind}
-                options={[
-                  { value: 'all', label: 'All' },
-                  { value: 'agent', label: 'Agents' },
-                  { value: 'operator', label: 'Operators' },
-                ]}
-                onChange={(v) => setQueryParam('kind', v === 'all' ? '' : v)}
-              />
+              {showKinds ? (
+                <SegmentedControl<KindFilter>
+                  label="Show sessions"
+                  value={kind}
+                  options={[
+                    { value: 'all', label: 'Everyone' },
+                    { value: 'agent', label: 'Agents' },
+                    { value: 'operator', label: 'Operators' },
+                  ]}
+                  onChange={(v) => setQueryParam('kind', v === 'all' ? '' : v)}
+                />
+              ) : null}
               <SegmentedControl<LeaseFilter>
-                label="Lease"
+                label="Session activity"
                 value={lease}
                 options={[
-                  { value: 'active', label: 'Active leases' },
-                  { value: 'all', label: 'All leases' },
+                  { value: 'all', label: 'All', count: sessions.length },
+                  { value: 'active', label: 'Active', count: active.length },
+                  { value: 'inactive', label: 'Inactive', count: inactive.length },
                 ]}
-                onChange={(v) => setQueryParam('active', v === 'all' ? 'all' : '')}
+                onChange={(v) => setQueryParam('active', v === 'all' ? '' : v)}
               />
             </>
-          }
+          ) : null}
         />
       }
     >
-      {kind !== 'operator' ? block('agent', 'Agents', 0) : null}
-      {kind !== 'agent' ? block('operator', 'Operators', 1) : null}
+      <AsyncRegion
+        status={status}
+        data={groups}
+        isEmpty={(items) => items.length === 0}
+        error={loadErrorSignal.value}
+        onRetry={() => void refreshSnapshot()}
+        empty={all.length
+          ? { title: 'No matching sessions', description: 'Change the filters to see other sessions.' }
+          : { title: 'No sessions yet', description: 'Agents and operators appear here when they connect.' }}
+      >
+        {(items) => items.map(block)}
+      </AsyncRegion>
     </BusViewTemplate>
   );
 }

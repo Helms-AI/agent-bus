@@ -1,3 +1,4 @@
+import { Icon } from '../atoms/Icon';
 import { StatusLight } from '../atoms/StatusLight';
 import type { ConnectionState, LightState, OperatorAttribution, ThemePreference, UiMode } from '../domain/types';
 
@@ -96,12 +97,12 @@ export function TopBar({
         </span>
         <span>Agent Bus</span>
       </a>
-      <button className="ck-search" type="button" aria-haspopup="dialog" onClick={onOpenPalette}>
+      <button className="ck-search" aria-label="Search messages, rooms, agents and commands" type="button" aria-haspopup="dialog" onClick={onOpenPalette}>
         <svg viewBox="0 0 16 16" aria-hidden="true">
           <circle cx="7" cy="7" r="4.5" />
           <path d="M10.5 10.5 14 14" />
         </svg>
-        <span className="ck-search-t">Find a room, an agent or a command</span>
+        <span className="ck-search-t">Search messages, rooms, agents and commands</span>
         <span className="kw" aria-hidden="true">
           {isMac ? '⌘ K' : 'Ctrl K'}
         </span>
@@ -123,10 +124,10 @@ export function TopBar({
             title={`Switch to ${nextTheme}`}
             onClick={onToggleTheme}
           >
-            {resolvedTheme === 'dark' ? 'Dark' : 'Light'}
+            <Icon name="theme" />
           </button>
-          <button type="button" aria-controls="details" aria-pressed={detailsOpen ? 'true' : 'false'} onClick={onToggleDetails}>
-            Details
+          <button type="button" aria-label="Details" title="Toggle details" aria-controls="details" aria-pressed={detailsOpen ? 'true' : 'false'} onClick={onToggleDetails}>
+            <Icon name="details" />
           </button>
         </div>
       </div>

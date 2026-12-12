@@ -15,7 +15,7 @@ export interface AvatarProps {
  */
 export function Avatar({ host, letters, small = false, leaseActive = false }: AvatarProps) {
   return (
-    <span className={small ? 'ck-avatar sm' : 'ck-avatar'} data-host={host} aria-hidden="true">
+    <span className={small ? 'ck-avatar sm' : 'ck-avatar'} data-host={host} data-tone={host === 'tool' ? (2 * letters.charCodeAt(0) + (letters.charCodeAt(1) || 0)) % 5 : undefined} aria-hidden="true">
       {letters}
       {leaseActive ? <StatusLight state="ok" /> : null}
     </span>

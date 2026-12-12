@@ -8,7 +8,6 @@ export interface ConsoleShellProps {
   readonly banner?: ComponentChildren;
   readonly main: ComponentChildren;
   readonly details: ComponentChildren;
-  readonly statusBar: ComponentChildren;
   readonly dock?: ComponentChildren;
   readonly palette?: ComponentChildren;
   readonly sideOpen: boolean;
@@ -33,8 +32,7 @@ function useMedia(query: string): boolean {
 }
 
 /**
- * The console frame: top bar, sidebar, the main pane, the details panel and the
- * status line. On narrow screens the sidebar and the details become drawers.
+ * The console frame: top bar, sidebar, the main pane, the details panel. On narrow screens the sidebar and the details become drawers.
  */
 export function ConsoleShell({
   topBar,
@@ -42,7 +40,6 @@ export function ConsoleShell({
   banner,
   main,
   details,
-  statusBar,
   dock,
   palette,
   sideOpen,
@@ -70,7 +67,6 @@ export function ConsoleShell({
         </aside>
       </div>
       <div className="ck-scrim" aria-hidden="true" hidden={!scrim} onClick={onScrim} />
-      {statusBar}
       {dock}
       {palette}
     </>

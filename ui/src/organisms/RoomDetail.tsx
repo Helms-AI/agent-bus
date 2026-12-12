@@ -1,12 +1,14 @@
+import type { JSX } from 'preact';
 import { useState } from 'preact/hooks';
 import { Button } from '../atoms/Button';
 import { Input } from '../atoms/Input';
 import { Time } from '../atoms/Time';
 import { resolveActors } from '../domain/selectors';
-import type { IdentityRecord, RoomRecord, UiMode } from '../domain/types';
+import type { EnvelopeRecord, IdentityRecord, RoomRecord, UiMode } from '../domain/types';
 import { ActorList, type ActorListEntry } from '../molecules/ActorList';
 import { ActorName } from '../molecules/ActorName';
 import { CopyField } from '../molecules/CopyField';
+import { Disclosure } from '../molecules/Disclosure';
 import { Field } from '../molecules/Field';
 import { InlineConfirm } from '../molecules/InlineConfirm';
 import { KeyValueList, type KeyValueItem } from '../molecules/KeyValueList';
@@ -14,121 +16,129 @@ import { KeyValueList, type KeyValueItem } from '../molecules/KeyValueList';
 export interface RoomDetailProps {
   readonly room: RoomRecord;
   readonly identities: readonly IdentityRecord[];
+  readonly envelopes?: readonly EnvelopeRecord[];
   readonly mode: UiMode;
   readonly inviteBusy?: boolean;
   readonly archiveBusy?: boolean;
   readonly onInvite?: (roomName: string, member: string) => Promise<boolean>;
   readonly onArchive?: (roomName: string) => void;
+  readonly onSelectMessage?: (id: string) => void;
 }
 
 export function RoomDetail({
   room,
   identities,
+  envelopes = [],
   mode,
   inviteBusy = false,
   archiveBusy = false,
   onInvite,
   onArchive,
-}: RoomDetailProps) {
+  onSelectMessage,
+}: RoomDetailProps): JSX.Element {
   const [inviteTarget, setInviteTarget] = useState('');
-
   const actorMap = resolveActors(
-    [
-      ...(room.owner ? [room.owner] : []),
-      ...room.members.map((m) => m.address),
-      ...room.viewers.map((v) => v.address),
-    ],
+    [room.owner, ...room.members.map((m) => m.address), ...room.viewers.map((v) => v.address)],
     identities,
   );
-
-  const renderActor = (addr: string, fallbackKind: 'operator' | 'agent' = 'agent') => {
-    const resolved = actorMap.get(addr);
-    return (
-      <ActorName
-        displayName={resolved?.displayName ?? addr}
-        actorKind={resolved?.actorKind ?? fallbackKind}
-        operator={resolved?.operator ?? null}
-        addressTitle={addr}
-      />
-    );
-  };
-
-  // J1: Compact 1-line ActorList; status shown only when non-nominal (!= 'member')
-  const memberEntries: ActorListEntry[] = room.members.map((m) => {
-    const resolved = actorMap.get(m.address);
+  const roster = new Set(identities.map((id) => id.address));
+  const memberEntries: ActorListEntry[] = room.members.map((member) => {
+    const actor = roster.has(member.address) ? actorMap.get(member.address) : undefined;
+    const status = member.status === 'member' ? '' : member.status;
     return {
-      address: m.address,
-      displayName: resolved?.displayName ?? m.address,
-      actorKind: resolved?.actorKind ?? m.actorKind,
-      operator: resolved?.operator ?? null,
-      host: resolved?.host ?? null,
-      leaseActive: resolved?.leaseActive ?? false,
-      ...(m.status && m.status !== 'member' ? { meta: m.status } : {}),
+      address: member.address,
+      displayName: actor?.displayName ?? member.address,
+      actorKind: actor?.actorKind ?? member.actorKind,
+      operator: actor?.operator ?? null,
+      host: actor?.host ?? null,
+      leaseActive: actor?.leaseActive ?? false,
+      meta: member.address === room.owner ? (status ? `Owner · ${status}` : 'Owner') : status,
+    };
+  });
+  const viewerEntries: ActorListEntry[] = room.viewers.map((viewer) => {
+    const actor = roster.has(viewer.address) ? actorMap.get(viewer.address) : undefined;
+    return {
+      address: viewer.address,
+      displayName: actor?.displayName ?? (viewer.alias || viewer.address),
+      actorKind: actor?.actorKind ?? viewer.actorKind,
+      operator: actor?.operator ?? viewer.operator,
+      host: actor?.host ?? null,
+      leaseActive: actor?.leaseActive ?? false,
+      meta: viewer.since ? <Time iso={viewer.since} prefix="since" /> : null,
     };
   });
 
-  const viewerEntries: ActorListEntry[] = room.viewers.map((v) => {
-    const resolved = actorMap.get(v.address);
-    return {
-      address: v.address,
-      displayName: resolved?.displayName ?? v.alias ?? v.address,
-      actorKind: resolved?.actorKind ?? v.actorKind,
-      operator: resolved?.operator ?? v.operator,
-      host: resolved?.host ?? null,
-      ...(v.since ? { meta: <Time iso={v.since} prefix="since" /> } : {}),
-    };
-  });
-
-  // J1: Omit State when open (nominal); show only when archived
+  // Snapshots are chronological and bounded. Do not present their size as the
+  // room's lifetime message count or an empty snapshot as an empty room.
+  const latest = envelopes.findLast((message) => message.room === room.name);
+  const owner = actorMap.get(room.owner);
+  const ownerListed = room.membersKnown && room.members.some((m) => m.address === room.owner);
   const items: KeyValueItem[] = [
-    { term: 'State', value: room.state === 'archived' ? 'archived' : null },
-    { term: 'Visibility', value: room.isPrivate ? 'private' : 'public' },
-    { term: 'Purpose', value: room.purpose },
-    { term: 'Owner', value: room.owner ? renderActor(room.owner) : null },
     {
-      term: 'Refs',
-      value:
-        room.refs.length > 0 ? (
-          <div className="ab-stack-v">
-            {room.refs.map((ref) => (
-              <CopyField key={ref} value={ref} label={`Copy ref ${ref}`} truncate={16} />
-            ))}
-          </div>
-        ) : null,
+      term: 'Owner',
+      value: owner && !ownerListed ? (
+        <ActorName
+          displayName={owner.displayName}
+          actorKind={owner.actorKind}
+          operator={owner.operator}
+          host={owner.host}
+          leaseActive={owner.leaseActive}
+          addressTitle={owner.address}
+        />
+      ) : null,
+    },
+    {
+      term: 'Latest',
+      value: latest ? (
+        <span className="ab-inline-v">
+          {latest.fromAlias || latest.from}
+          <Time iso={latest.ts} />
+          {onSelectMessage ? (
+            <button type="button" className="ck-mini" onClick={() => onSelectMessage(latest.id)}>
+              View message
+            </button>
+          ) : null}
+        </span>
+      ) : null,
     },
   ];
 
   const handleInvite = async (): Promise<void> => {
-    if (!onInvite || !inviteTarget.trim()) return;
+    if (!onInvite || !inviteTarget.trim() || inviteBusy) return;
     const ok = await onInvite(room.name, inviteTarget.trim());
     if (ok) setInviteTarget('');
   };
 
-  const showMembers = room.membersKnown && memberEntries.length > 0;
-  const showViewers = viewerEntries.length > 0;
-
   return (
     <>
       <section className="ck-sec">
-        <h3 className="label">Room</h3>
+        <div className="ck-meta ab-inline-v">
+          {room.isPrivate ? 'Private room' : 'Public room'}
+          {room.state === 'archived' ? (
+            <span>Archived {room.archivedAt ? <Time iso={room.archivedAt} /> : null}</span>
+          ) : null}
+        </div>
+        {room.purpose ? <p className="ck-text">{room.purpose}</p> : null}
         <KeyValueList items={items} />
       </section>
 
-      {showMembers ? (
-        <section className="ck-sec">
-          <h3 className="label">Members · {memberEntries.length}</h3>
-          <ActorList entries={memberEntries} />
-        </section>
-      ) : null}
+      <section className="ck-sec">
+        <h3 className="label">Members{room.membersKnown ? ` · ${memberEntries.length}` : ''}</h3>
+        {room.membersKnown ? (
+          memberEntries.length ? <ActorList entries={memberEntries} /> : null
+        ) : (
+          <p className="ck-meta">Member list unavailable</p>
+        )}
+      </section>
 
-      {showViewers ? (
+      {viewerEntries.length > 0 ? (
         <section className="ck-sec">
           <h3 className="label">Viewing now · {viewerEntries.length}</h3>
           <ActorList entries={viewerEntries} />
         </section>
       ) : null}
 
-      {mode === 'operator' && room.state === 'open' ? (
+      {mode === 'operator' && room.state === 'open' && (onInvite || onArchive) ? (
         <section className="ck-sec">
           <h3 className="label">Manage</h3>
           {onInvite ? (
@@ -165,6 +175,16 @@ export function RoomDetail({
               />
             </div>
           ) : null}
+        </section>
+      ) : null}
+
+      {room.refs.length > 0 ? (
+        <section className="ck-sec">
+          <Disclosure summary="Room references">
+            {room.refs.map((ref, index) => (
+              <CopyField key={index} value={ref} label={`Copy ref ${ref}`} truncate={28} />
+            ))}
+          </Disclosure>
         </section>
       ) : null}
     </>

@@ -42,8 +42,10 @@ export const routeSignal = signal<AppRoute>(
 export const themeSignal = signal<ThemePreference>(readStoredTheme());
 /** The sidebar drawer on narrow screens. */
 export const sideOpenSignal = signal<boolean>(false);
-/** The details panel. Open by default on wide screens; it slides over the page on narrower ones. */
-export const detailsOpenSignal = signal<boolean>(!isNarrow());
+/** One-shot navigation to a specific message after clearing feed filters. */
+export const messageJumpSignal = signal<string | null>(null);
+/** A shared link to a selection should also open its panel on a phone. */
+export const detailsOpenSignal = signal<boolean>(!isNarrow() || Boolean(routeSignal.value.selection));
 export const paletteOpenSignal = signal<boolean>(false);
 export const composerNoticesSignal = signal<readonly string[]>([]);
 export const replyTargetIdSignal = signal<string | null>(null);
@@ -271,7 +273,7 @@ export function navigateTrace(trace: TraceScope): void {
 
 export function selectItem(selection: SelectionTarget | null): void {
   navigate({ selection });
-  if (selection && isNarrow()) {
+  if (selection) {
     detailsOpenSignal.value = true;
   }
 }
@@ -520,7 +522,10 @@ export function startStoreLifecycle(): () => void {
   sideMq?.addEventListener('change', onSideChange);
 
   const onHashChange = (): void => {
-    routeSignal.value = parseHashRoute(window.location.hash);
+    const target = parseHashRoute(window.location.hash);
+    routeSignal.value = target;
+    sideOpenSignal.value = false;
+    if (target.selection || isNarrow()) detailsOpenSignal.value = Boolean(target.selection);
   };
   window.addEventListener('hashchange', onHashChange);
   window.addEventListener('popstate', onHashChange);

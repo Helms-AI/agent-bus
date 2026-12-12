@@ -37,7 +37,6 @@ body { padding-bottom:0; }
 .ab-link:hover { color:var(--text-100); text-decoration:underline; }
 .ck-meta.ab-answers { color:var(--accent-text); text-decoration:underline; text-underline-offset:var(--space-1); }
 .ab-people-meta { margin-left:auto; }
-.ab-head-thread { margin:0; display:flex; align-items:center; flex-wrap:wrap; gap:var(--space-2); color:var(--text-200); font-size:var(--font-size-small); }
 
 /* ---------- organisms ---------- */
 .ab-invite { display:grid; gap:var(--space-3); min-width:0; }
@@ -58,10 +57,6 @@ body { padding-bottom:0; }
 .ck-box textarea:disabled, .ck-opts .input:disabled { cursor:not-allowed; }
 /* the sidebar says so when a list is empty */
 .ab-nav-none { margin:0; padding:var(--space-1) var(--space-3) var(--space-1) var(--space-4); color:var(--text-300); font-size:var(--font-size-small); line-height:var(--leading-small); }
-/* the status bar names a paused bus in rose, like a lost connection */
-.ck-status .run[data-state="paused"] b { color:var(--rose); }
-.ck-status .run[data-state="paused"] b::before { background:var(--rose); animation:none; }
-.ck-status .run[data-state="connecting"] b { color:var(--accent-text); }
 /* toasts: a word and a close button; an error keeps a rose bar */
 .ck-toast { display:flex; align-items:flex-start; gap:var(--space-3); }
 .ck-toast > p { flex:1; margin:0; padding-top:var(--space-1); }
@@ -76,4 +71,79 @@ body { padding-bottom:0; }
 }
 @media (forced-colors:active) {
   .ck-row.is-flash { outline:var(--line-width) solid Highlight; }
+}
+
+/* Keep conversation actions by the room name and view filters by the feed. */
+.ab-conversation .ck-head { border-bottom:0; background:var(--bg-100); gap:var(--space-2); }
+.ab-conversation .ck-head::before, .ab-conversation .ck-head::after { content:none; }
+.ab-conversation .ck-head-t { flex:1; }
+.ab-conversation .ck-head-e { gap:var(--space-2); }
+.ab-conversation .ck-people { border-color:transparent; background:transparent; }
+.ab-conversation .ck-people:hover { background:var(--bg-200); }
+.ab-conversation .ck-mini { display:inline-flex; align-items:center; gap:var(--space-1-5); min-height:var(--size-control-sm);
+  font:var(--weight-medium) var(--font-size-small)/var(--leading-ui) var(--font-sans); text-transform:none; letter-spacing:normal; }
+.ab-conversation .ab-add, .ab-feed-toolbar .ab-filter, .ab-waiting[aria-pressed="true"] {
+  color:var(--accent-text); background:var(--accent-soft); border-color:transparent; }
+.ab-conversation .ab-add:hover, .ab-feed-toolbar .ck-mini:hover { border-color:var(--accent); text-decoration:none; }
+.ab-feed-toolbar { flex:none; display:flex; gap:var(--space-2); padding:0 var(--space-5); align-items:center; flex-wrap:wrap;
+  border-bottom:var(--line-width) solid var(--line-200); background:var(--bg-100); }
+.ab-feed-toolbar .ck-seg { border:0; gap:var(--space-4); }
+.ab-feed-toolbar .ck-seg button { height:var(--size-control); padding:0; box-shadow:none;
+  font:var(--weight-medium) var(--font-size-ui)/var(--leading-ui) var(--font-sans); letter-spacing:normal; text-transform:none; }
+.ab-feed-toolbar .ck-seg button[aria-pressed="true"] { background:transparent; }
+.ab-feed-toolbar .ck-seg button:hover { color:var(--text-100); background:transparent; }
+.ab-feed-toolbar .ck-mini { margin-block:var(--space-1); max-width:100%; }
+.ab-filter span, .ck-conn > span, .ck-mode > span { overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
+.ab-waiting { margin-left:auto; }
+.ab-feed-wrap .ck-feed-in { margin-top:0; padding-top:var(--space-2); }
+.ck-row-h .ck-time { color:var(--text-200); }
+.ck-row-h .ab-parent { color:var(--text-200); overflow-wrap:anywhere; }
+.ck-row .ck-text { color:color-mix(in srgb, var(--text-200) 70%, var(--text-100)); }
+.ck-avatar[data-tone="0"] { --tone:var(--accent-text); }
+.ck-avatar[data-tone="1"] { --tone:var(--signal); }
+.ck-avatar[data-tone="2"] { --tone:var(--warning); }
+.ck-avatar[data-tone="3"] { --tone:var(--rose); }
+.ck-avatar[data-tone="4"] { --tone:var(--text-100); }
+.ck-avatar[data-tone] { color:var(--tone); background:color-mix(in srgb, var(--tone) 13%, var(--bg-100)); }
+.ck-nav-i.ab-sender { width:100%; cursor:pointer; background:transparent; border:0; text-align:left; font-family:var(--font-sans); }
+.ck-nav-i.ab-sender[aria-pressed="true"] { background:var(--accent-soft); color:var(--accent-text); }
+.ck-nav-i.ab-sender:hover { background:var(--bg-200); }
+.ck-nav-i.ab-sender:hover .ck-avatar { rotate:none; scale:1; }
+.ab-total { margin-left:auto; font:var(--weight-regular) var(--font-size-caption)/var(--leading-ui) var(--font-mono); }
+.ck-top .tools button { display:grid; place-items:center; width:var(--size-control); padding:0; }
+.ck-top .ck-conn { min-width:0; max-width:22vw; }
+.ck-top .ck-mode { display:flex; max-width:22vw; }
+.pal .pl { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.pal .pl small { display:block; color:var(--text-200); font-size:var(--font-size-small); text-overflow:ellipsis; overflow:hidden; }
+@media (max-width:899px) {
+  .ck-top, .ck-top .ck-top-end { gap:var(--space-2); }
+}
+@media (max-width:640px) {
+  .ab-conversation .ck-head { flex-wrap:nowrap; }
+  .ab-conversation .ck-head-e { gap:var(--space-1); flex-wrap:nowrap; }
+  .ab-conversation .ck-people > span:last-child { display:inline; }
+  .ab-conversation .ck-people .ck-stack { display:none; }
+  .ab-feed-toolbar { padding-inline:var(--space-3); }
+  .ck-top .tools button { width:var(--size-control-sm); }
+}
+@media (max-width:380px) {
+  .ck-top { padding-inline:var(--space-2); gap:var(--space-1); }
+  .ck-top .ck-top-end { gap:var(--space-1); }
+  .ck-top .ck-mode > span { padding-inline:var(--space-1); }
+  .ab-conversation .ab-add svg { display:none; }
+}
+.ab-conversation .ck-row:hover > .ck-avatar { rotate:none; scale:none; }
+.ck-people:has(.ck-stack) > svg { display:none; }
+@media (max-width:640px) {
+  .ab-conversation .ck-people > svg { display:inline; }
+  .ab-conversation .ck-row > .ck-row-tools { opacity:0; pointer-events:none; }
+  .ab-conversation .ck-row.is-sel > .ck-row-tools,
+  .ab-conversation .ck-row:focus-within > .ck-row-tools { position:static; grid-column:2; justify-self:start;
+    background:transparent; box-shadow:none; opacity:1; pointer-events:auto; translate:none; }
+  .ab-conversation .ck-row-tools button { padding-left:0; }
+  .ab-conversation .ck-row-tools button + button { padding-left:var(--space-2); }
+}
+@media (max-width:380px) {
+  .ck-top .ck-brandmark { display:none; }
+  .ab-conversation .ck-people > span:last-child { display:none; }
 }

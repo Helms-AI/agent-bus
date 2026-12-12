@@ -91,7 +91,7 @@ export function extensionMatchesFilter(
   if (!filter) return true;
   if (filter === 'attention') return extensionNeedsAttention(ext);
   if (filter === 'paused') return ext.state === 'paused' || ext.state === 'stopped';
-  if (filter === 'ready') return !extensionNeedsAttention(ext) && ext.state !== 'paused' && ext.state !== 'stopped';
+  if (filter === 'ready') return !extensionNeedsAttention(ext) && (ext.state === 'ready' || ext.state === 'running');
   return ext.state === filter;
 }
 
@@ -850,4 +850,48 @@ export function recordLight(state: BusRecordItem['state']): LightState {
     default:
       return 'idle';
   }
+}
+
+export interface RoomSender {
+  readonly address: string;
+  readonly label: string;
+  readonly host: AvatarHost;
+  readonly letters: string;
+  readonly active: boolean;
+  readonly count: number;
+}
+
+/** The loaded room history is independent of the roster and of any active feed filters. */
+export function roomSenders(
+  room: string,
+  envelopes: readonly EnvelopeRecord[],
+  identities: ReadonlyMap<string, IdentityRecord>,
+): readonly RoomSender[] {
+  const actors = new Map<string, ActorDisplayInput>();
+  const counts = new Map<string, number>();
+  for (const env of envelopes) {
+    if (env.room !== room) continue;
+    counts.set(env.from, (counts.get(env.from) ?? 0) + 1);
+    if (actors.has(env.from)) continue;
+    const identity = identities.get(env.from);
+    actors.set(env.from, {
+      address: env.from,
+      actorKind: env.actorKind,
+      operator: env.operator,
+      alias: identity?.alias ?? env.fromAlias,
+      agentName: identity?.agentName ?? null,
+    });
+  }
+  const labels = buildActorDisplayMap([...actors.values()]);
+  return [...actors.values()].map(({ address, actorKind }): RoomSender => {
+    const label = labels.get(address) ?? address;
+    const identity = identities.get(address);
+    return {
+      address, label,
+      host: avatarHostOf(actorKind, identity?.host),
+      letters: avatarLetters(label, actorKind, identity?.host),
+      active: identity?.active ?? false,
+      count: counts.get(address) ?? 0,
+    };
+  }).sort((a, b) => a.label.localeCompare(b.label) || a.address.localeCompare(b.address));
 }

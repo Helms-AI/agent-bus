@@ -9,7 +9,7 @@ export interface ConversationTemplateProps {
 /** A conversation: its head, the bus rail of envelopes, and the composer at the foot. */
 export function ConversationTemplate({ header, feed, composer }: ConversationTemplateProps) {
   return (
-    <div className="ck-pane">
+    <div className="ck-pane ab-conversation">
       {header}
       {feed}
       {composer}

@@ -21,10 +21,10 @@ export function DetailsPanel({ context, attention, onFollowAttention, onClose }:
       </div>
       <div className="ck-aside-scroll">
         {context}
-        <section className="ck-sec">
+        {attention.length > 0 && <section className="ck-sec">
           <h3 className="label">Bus attention</h3>
           <AttentionList items={attention} {...(onFollowAttention ? { onFollow: onFollowAttention } : {})} />
-        </section>
+        </section>}
       </div>
     </>
   );

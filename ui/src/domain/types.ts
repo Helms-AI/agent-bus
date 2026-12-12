@@ -236,7 +236,13 @@ export interface ExtensionDlqEntry {
   readonly attempts: number;
 }
 
+export interface ExtensionMetric {
+  readonly name: string;
+  readonly value: number;
+}
+
 export interface ExtensionDetailPayload {
+  readonly metrics?: readonly ExtensionMetric[];
   readonly name: string;
   readonly health: Readonly<Record<string, string>>;
   readonly dlq: readonly ExtensionDlqEntry[];

@@ -1,3 +1,4 @@
+import type { JSX } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
 
 export interface PaletteItem {
@@ -5,6 +6,8 @@ export interface PaletteItem {
   readonly label: string;
   readonly group: string;
   readonly keywords?: string;
+  readonly detail?: string;
+  readonly body?: string;
   readonly onSelect: () => void;
 }
 
@@ -14,14 +17,20 @@ export interface CommandPaletteProps {
   readonly onClose: () => void;
 }
 
-const MAX_SHOWN = 24;
+const PAGE_SIZE = 24;
+
+function preview(body: string, query: string): string {
+  const start = Math.max(0, body.toLowerCase().indexOf(query) - 26);
+  return (start ? '…' : '') + body.slice(start, start + 110).replace(/\s+/g, ' ');
+}
 
 /** Find a room, an agent, an envelope or a command, and go there. */
-export function CommandPalette({ open, items, onClose }: CommandPaletteProps) {
+export function CommandPalette({ open, items, onClose }: CommandPaletteProps): JSX.Element | null {
   const inputRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLUListElement>(null);
   const openerRef = useRef<HTMLElement | null>(null);
   const chosenRef = useRef(false);
+  const [limit, setLimit] = useState(PAGE_SIZE);
   const [query, setQuery] = useState('');
   const [activeIdx, setActiveIdx] = useState(0);
 
@@ -31,6 +40,7 @@ export function CommandPalette({ open, items, onClose }: CommandPaletteProps) {
         typeof document !== 'undefined' && document.activeElement instanceof HTMLElement ? document.activeElement : null;
       chosenRef.current = false;
       setQuery('');
+      setLimit(PAGE_SIZE);
       setActiveIdx(0);
       inputRef.current?.focus();
     } else if (!chosenRef.current && openerRef.current?.isConnected) {
@@ -45,10 +55,13 @@ export function CommandPalette({ open, items, onClose }: CommandPaletteProps) {
         (item) =>
           item.label.toLowerCase().includes(q) ||
           item.group.toLowerCase().includes(q) ||
+          item.detail?.toLowerCase().includes(q) ||
+          item.body?.toLowerCase().includes(q) ||
           (item.keywords?.toLowerCase().includes(q) ?? false),
       )
     : items;
-  const shown = filtered.slice(0, MAX_SHOWN);
+  const shown = filtered.slice(0, limit);
+  const active = Math.max(0, Math.min(activeIdx, shown.length - 1));
 
   useEffect(() => {
     listRef.current?.querySelector<HTMLElement>('[aria-selected="true"]')?.scrollIntoView?.({ block: 'nearest' });
@@ -73,7 +86,7 @@ export function CommandPalette({ open, items, onClose }: CommandPaletteProps) {
         className="pal"
         role="dialog"
         aria-modal="true"
-        aria-label="Find a room, an agent or a command"
+        aria-label="Search messages, rooms, agents and commands"
         onKeyDown={(e) => {
           if (e.key === 'Escape') {
             e.preventDefault();
@@ -98,26 +111,29 @@ export function CommandPalette({ open, items, onClose }: CommandPaletteProps) {
             type="text"
             autoComplete="off"
             spellcheck={false}
-            placeholder="Type a room, an agent or a command"
+            placeholder="Search messages, rooms, agents and commands"
             aria-label="Search"
             role="combobox"
             aria-expanded="true"
             aria-controls="pal-list"
             aria-autocomplete="list"
-            aria-activedescendant={shown[activeIdx] ? `pal-o-${activeIdx}` : undefined}
+            aria-activedescendant={shown[active] ? `pal-o-${active}` : undefined}
             value={query}
             onInput={(e) => {
               setQuery((e.currentTarget as HTMLInputElement).value);
               setActiveIdx(0);
+              setLimit(PAGE_SIZE);
             }}
             onKeyDown={(e) => {
               if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
                 e.preventDefault();
-                const len = shown.length;
-                if (len) setActiveIdx((i) => (i + (e.key === 'ArrowDown' ? 1 : len - 1)) % len);
-              } else if (e.key === 'Enter' && shown[activeIdx]) {
+                const len = filtered.length;
+                const next = (active + (e.key === 'ArrowDown' ? 1 : len - 1)) % len;
+                if (next >= limit) setLimit(next + PAGE_SIZE);
+                if (len) setActiveIdx(next);
+              } else if (e.key === 'Enter' && shown[active]) {
                 e.preventDefault();
-                choose(shown[activeIdx]!);
+                choose(shown[active]!);
               }
             }}
           />
@@ -125,19 +141,28 @@ export function CommandPalette({ open, items, onClose }: CommandPaletteProps) {
             Esc
           </button>
         </div>
-        <ul id="pal-list" role="listbox" aria-label="Results" ref={listRef}>
+        <ul id="pal-list" role="listbox" aria-label="Results" ref={listRef}
+          onScroll={({ currentTarget: list }) => {
+            if (limit < filtered.length && list.scrollHeight - list.scrollTop - list.clientHeight < 100) {
+              setLimit((current) => current + PAGE_SIZE);
+            }
+          }}
+        >
           {shown.map((item, idx) => (
             <li
               key={item.id}
               id={`pal-o-${idx}`}
               role="option"
-              aria-selected={idx === activeIdx ? 'true' : 'false'}
+              aria-selected={idx === active ? 'true' : 'false'}
               onClick={() => choose(item)}
               onMouseMove={() => {
-                if (idx !== activeIdx) setActiveIdx(idx);
+                if (idx !== active) setActiveIdx(idx);
               }}
             >
-              <span className="pl">{item.label}</span>
+              <span className="pl">
+                {item.label}
+                {item.detail && <small>{item.detail}{item.body && q ? ' · ' + preview(item.body, q) : ''}</small>}
+              </span>
               <span className="pk">{item.group}</span>
             </li>
           ))}
