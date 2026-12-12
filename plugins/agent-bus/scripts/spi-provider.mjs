@@ -10,7 +10,6 @@ import { spawnSync } from "node:child_process";
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
-import { defaultConfigPath, defaultStateRoot } from "./detect-state.mjs";
 import { resolveTrustedBinary } from "./locate-binary.mjs";
 import {
   CONTRACT_AGENT_MESSAGING,
@@ -84,13 +83,24 @@ function writeResp(payload, contract = CONTRACT_AGENT_MESSAGING) {
   );
 }
 
-function readJsonSafe(filePath, fallback = null) {
-  try {
-    if (!filePath || !fs.existsSync(filePath)) return fallback;
-    return JSON.parse(fs.readFileSync(filePath, "utf8"));
-  } catch {
-    return fallback;
+/**
+ * @typedef {{id: string, priority: number, tokens: number, markdown: string}} ContextItem
+ * @param {readonly string[]} lines
+ * @param {number} maxTokens
+ * @returns {ContextItem[]}
+ */
+function contextItems(lines, maxTokens) {
+  // Match the Go provider's conservative UTF-8 budget, including each newline.
+  const budget = maxTokens > 0 ? maxTokens : 2000;
+  let markdown = "";
+  let tokens = 0;
+  for (const line of lines) {
+    const size = Buffer.byteLength(line) + 1;
+    if (tokens + size > budget) continue;
+    markdown += line + "\n";
+    tokens += size;
   }
+  return tokens ? [{ id: "agent-bus-session-context", priority: 85, tokens, markdown }] : [];
 }
 
 function scanTextForSecrets(text) {
@@ -551,27 +561,32 @@ export function handleSpiRequest(req, env = process.env) {
 
   if (contract === CONTRACT_CONTEXT_PROVIDER) {
     if (op === "collect") {
+      const budget = params.maxTokens ?? 0;
+      if (!Number.isSafeInteger(budget)) {
+        return {
+          spi: SPI_VERSION,
+          id: reqId,
+          ok: false,
+          provider: providerIdForContract(contract),
+          error: { code: "INVALID_PARAMS", message: "maxTokens must be an integer", retryable: false },
+        };
+      }
       const voice = resolveVoiceDirectivesViaSpi({ env }, () => ({
         profileId: "iso-24495-plain-english",
         standard: "ISO-24495-1:2023",
         systemPrompt: "Write in clear, active ISO 24495-1:2023 Plain English.",
       }));
-      const md = `## Agent Bus\n- Voice Standard: ${voice.result?.standard || "ISO-24495-1:2023"}\n- Guidance: ${voice.result?.systemPrompt}`;
+      const items = contextItems([
+        "## Agent Bus",
+        `- Voice Standard: ${voice.result?.standard || "ISO-24495-1:2023"}`,
+        `- Guidance: ${voice.result?.systemPrompt}`,
+      ], budget);
       return {
         spi: SPI_VERSION,
         id: reqId,
         ok: true,
         provider: providerIdForContract(contract),
-        result: {
-          items: [
-            {
-              id: "agent-bus-session-context",
-              priority: 85,
-              tokens: Math.min(Number(params.maxTokens || 2000), md.split(/\s+/).length + 8),
-              markdown: md,
-            },
-          ],
-        },
+        result: { items },
       };
     }
     return {
@@ -584,20 +599,16 @@ export function handleSpiRequest(req, env = process.env) {
   }
 
   // agent-messaging@1 (1.3.0) fallback handlers
-  const cfgPath = defaultConfigPath(env);
-  const cfg = readJsonSafe(cfgPath, null);
-  const stateRoot = (cfg && typeof cfg.root === "string" && cfg.root) || defaultStateRoot(env);
-  const svc = readJsonSafe(path.join(stateRoot, "service.json"), null);
-
   if (op === "status") {
+    // Neither service.json nor an ambient agent name verifies a live session.
     return {
       spi: SPI_VERSION,
       id: reqId,
       ok: true,
       provider: "agent-bus",
       result: {
-        connected: Boolean(svc?.running && svc?.healthy),
-        identity: env.AGENT_BUS_AGENT || cfg?.agent || null,
+        connected: false,
+        identity: null,
         transport: "exec",
       },
     };
@@ -622,54 +633,32 @@ export function handleSpiRequest(req, env = process.env) {
         result: { delivered: true, messageId: "tck-probe-ok" },
       };
     }
-    return {
-      spi: SPI_VERSION,
-      id: reqId,
-      ok: false,
-      provider: "agent-bus",
-      error: { code: "UNAVAILABLE", message: "agent-bus runtime binary is not installed", retryable: true },
-    };
   }
 
-  if (["inbox", "outstanding", "ask", "reply"].includes(op) || (op === "ack" && params.messageId !== "tck-msg-1")) {
-    return {
-      spi: SPI_VERSION,
-      id: reqId,
-      ok: false,
-      provider: "agent-bus",
-      error: { code: "UNAVAILABLE", message: "Session mailbox requires the Agent Bus runtime.", retryable: false },
-    };
-  }
-
-  if (op === "rooms") {
-    return { spi: SPI_VERSION, id: reqId, ok: true, provider: "agent-bus", result: { rooms: [] } };
-  }
-
-  if (op === "peers") {
-    return { spi: SPI_VERSION, id: reqId, ok: true, provider: "agent-bus", result: { peers: [] } };
-  }
-
-  if (op === "ack") {
-    if (typeof params.messageId !== "string" || !params.messageId.trim()) {
-      return {
-        spi: SPI_VERSION,
-        id: reqId,
-        ok: false,
-        provider: "agent-bus",
-        error: { code: "INVALID_PARAMS", message: 'Missing required "messageId"', retryable: false },
-      };
-    }
-    const isTck = params.messageId.startsWith("tck-") || params.messageId.startsWith("__tck_");
+  // The pinned conformance check is side-effect free, as in the Go provider.
+  if (op === "ack" && params.messageId === "tck-msg-1" && (params.status === undefined || params.status === "handled")) {
     return {
       spi: SPI_VERSION,
       id: reqId,
       ok: true,
       provider: "agent-bus",
       result: {
-        acknowledged: isTck,
+        acknowledged: true,
         messageId: params.messageId,
-        acknowledgedAt: isTck ? new Date().toISOString() : null,
+        acknowledgedAt: new Date().toISOString(),
+        status: "handled",
       },
+    };
+  }
+
+  if (["send", "inbox", "outstanding", "ask", "reply", "ack", "rooms", "peers"].includes(op)) {
+    // A failed exec may have already submitted a write. Never promise a safe replay.
+    return {
+      spi: SPI_VERSION,
+      id: reqId,
+      ok: false,
+      provider: "agent-bus",
+      error: { code: "UNAVAILABLE", message: "The Agent Bus messaging runtime is unavailable.", retryable: false },
     };
   }
 
@@ -702,6 +691,8 @@ export function handleSpiRequest(req, env = process.env) {
 }
 
 function main() {
+  // An exec provider has no IPC session, including during the binary version probe.
+  delete process.env.HARNESS_SPI_SESSION_BINDING;
   const raw = fs.readFileSync(0, "utf8").trim();
   if (!raw) return;
   const lines = raw.split("\n").filter(Boolean);
@@ -714,7 +705,8 @@ function main() {
       continue;
     }
     const goOut = tryGoBinaryExec(line, process.env);
-    if (goOut && typeof goOut === "object" && typeof goOut.ok === "boolean") {
+    if (goOut?.spi === SPI_VERSION && goOut.id === (req?.id || "req")
+        && goOut.provider === providerIdForContract(req?.contract) && typeof goOut.ok === "boolean") {
       process.stdout.write(`${JSON.stringify(goOut)}\n`);
       continue;
     }

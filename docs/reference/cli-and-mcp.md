@@ -6,13 +6,13 @@ status: stable
 tags: [reference, cli, mcp, tools, resources, commands, env, plain-english, spi, v2.11]
 generated:
   by: process:engineering
-  at: "2026-12-12T20:25:00Z"
-stale_after: "2027-06-12T20:25:00Z"
+  at: "2026-12-12T20:50:00Z"
+stale_after: "2027-06-12T20:50:00Z"
 ---
 
 # CLI, MCP & Slash Commands Reference
 
-The Go binary (`cmd/agent-bus`) provides the **CLI** and the **in-process stdio MCP server** (`agent-bus mcp`). The plugin ships **9 harness slash commands** in `plugins/agent-bus/commands/`. Agent Bus 2.11.1 includes chat invitations. Released v2.10.0 supports the same invitation document through the CLI. Check `tools/list` on the connected binary before using a new tool.
+The Go binary (`cmd/agent-bus`) provides the **CLI** and the **in-process stdio MCP server** (`agent-bus mcp`). The plugin ships **9 harness slash commands** in `plugins/agent-bus/commands/`. Agent Bus 2.11.2 includes chat invitations. Released v2.10.0 supports the same invitation document through the CLI. Check `tools/list` on the connected binary before using a new tool.
 
 ## 1. Global CLI Flags & POSIX Exit Codes
 
@@ -68,7 +68,9 @@ Common session & operator overrides accepted across bus commands:
 
 Plain `watch` and read-only MCP inbox subscriptions use an in-memory JetStream position for each route. Each new listener checks the mailbox again. These positions never mark a message handled. Held items and transient lookup failures keep the page eligible for retry. A signal during a slow read schedules one immediate follow-up. Otherwise the fallback interval starts when the read completes. Auto-receipts still revisit pending deliveries. A one-shot `inbox --peek` reads the requested history independently of a running watcher.
 
-Use `agent-bus inbox --all --peek --latest --limit 250` or the MCP `inbox` input `{"all":true,"peek":true,"latest":true,"limit":250}` for the most recent matching deliveries in transport order. This read requires a peek and a positive limit and reports an error if a route cannot supply a complete page. Other inbox calls retain their ordering and limit behavior.
+Use `agent-bus inbox --all --peek --latest --limit 250` or the MCP `inbox` input `{"all":true,"peek":true,"latest":true,"limit":250}` for the most recent matching deliveries. This read requires a peek and a positive limit. If a route reports a read error, the whole page fails. The result covers the history each adapter returns.
+
+The latest page preserves delivery order within each route. For replicated messages, it keeps the first admitted copy by route name. The router compares the last remaining message on each route by envelope time, breaking ties by message ID. It fills the page from newest to oldest and displays the selection oldest first. Across routes this is approximate because sender clocks can differ. A peek leaves acknowledgement positions unchanged. Other inbox calls retain their existing ordering and limits.
 
 ### Rooms, Records & Identity
 
@@ -145,7 +147,7 @@ Use `mentioned_only: true` on MCP `inbox` or `wait`, or `--mentioned-only` on th
 
 ### Complete Live MCP Tool Catalog (105 Tools)
 
-This catalog describes version 2.11.1. The Go server validates named tool input schemas. The parity tests compare the CLI command dispatch and console requests against the live registry. CLI aliases share tools. Process control and approval boundaries are listed below.
+This catalog describes version 2.11.2. The Go server validates named tool input schemas. The parity tests compare the CLI command dispatch and console requests against the live registry. CLI aliases share tools. Process control and approval boundaries are listed below.
 
 | Category | Tools in `internal/mcp` |
 | --- | --- |

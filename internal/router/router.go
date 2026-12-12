@@ -989,7 +989,14 @@ func (r *Router) Receive(ctx context.Context, filter ReceiveFilter) (*ReceiveRes
 	}
 	seenIDs := map[string]struct{}{}
 
-	for _, adName := range r.effectiveRoutes() {
+	routes := r.effectiveRoutes()
+	if filter.Latest && len(routes) > 1 {
+		// Pick a stable copy of a replicated ID before comparing route tails.
+		// This peek must not reorder configured routes for other operations.
+		routes = slices.Clone(routes)
+		slices.Sort(routes)
+	}
+	for _, adName := range routes {
 		ad := r.Adapters[adName]
 		if ad == nil {
 			continue
@@ -1182,10 +1189,9 @@ func (r *Router) Receive(ctx context.Context, filter ReceiveFilter) (*ReceiveRes
 		}
 	}
 
-	// The console needs the newest admitted rows, even when earlier
-	// actionable messages would fill a priority page on their own.
-	if filter.Latest && len(out.Messages) > filter.Limit {
-		out.Messages = out.Messages[len(out.Messages)-filter.Limit:]
+	if filter.Latest {
+		out.Messages = latestPage(out.Messages, filter.Limit)
+		return out, nil
 	}
 	out.Messages = strat.Order(out.Messages)
 	if filter.Limit > 0 && len(out.Messages) > filter.Limit {

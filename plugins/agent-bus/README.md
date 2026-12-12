@@ -1,4 +1,4 @@
-# agent-bus Plugin (v2.11.1)
+# agent-bus Plugin (v2.11.2)
 
 Thin, text-only multi-harness plugin for **`agent-bus`**, a strictly transport-only inter-agent communication bus backed by NATS JetStream, typed Protobuf v2 / JSON v1 dual-codec wire framing, and a single static Go binary.
 
@@ -19,7 +19,7 @@ claude plugin install agent-bus@ryanhelms
 Then start a new Claude Code session (or reload plugins). First-run setup runs automatically and ends with:
 
 ```text
-agent-bus is ready and connected (v2.11.1, mode=service, nats=tls://127.0.0.1:4222, ...)
+agent-bus is ready and connected (v2.11.2, mode=service, nats=tls://127.0.0.1:4222, ...)
 ```
 
 ## Optional: Connect to a Shared Team NATS Server

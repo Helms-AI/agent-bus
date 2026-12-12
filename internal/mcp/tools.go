@@ -885,7 +885,7 @@ func RegisterDefaultTools(reg *ToolRegistry, opts ServerOptions) {
 			"metadata_only":  boolProp("Return metadata-only rows omitting message bodies."),
 			"mentioned_only": boolProp("Only messages that mention this mailbox."),
 			"chronological":  boolProp("Return messages in chronological order instead of Control > Actionable > Info priority order."),
-			"latest":         boolProp("Return the newest matching messages in transport order. Requires peek and a positive limit. Fails on an incomplete read."),
+			"latest":         boolProp("Return the newest matching messages, preserving each route's delivery order and comparing route tails by envelope time. Requires peek and a positive limit. Fails on an incomplete read."),
 			"all":            boolProp("Include already handled messages."),
 			"limit":          intProp("Maximum number of messages to return."),
 			"peek":           boolProp("Inspect messages without auto-closing replies to your own sends."),

@@ -3,6 +3,7 @@ package router
 import (
 	"slices"
 	"sort"
+	"time"
 
 	"github.com/ryanhelms/agent-bus/internal/envelope"
 )
@@ -122,6 +123,61 @@ func (ChronologicalInboxStrategy) PreservesTransportOrder() bool { return true }
 
 func (ChronologicalInboxStrategy) Order(items []InboxItem) []InboxItem {
 	return slices.Clone(items)
+}
+
+// A route's cursor and delivery order are meaningful only within that route.
+// Compare the exposed tails by envelope time, never sort a route by sender time.
+type routeTail struct {
+	items []InboxItem
+	at    time.Time
+}
+
+func (tail *routeTail) last() InboxItem {
+	return tail.items[len(tail.items)-1]
+}
+
+func (tail *routeTail) refresh() {
+	tail.at, _ = envelope.ParseTimestamp(tail.last().Envelope.TS)
+}
+
+// latestPage receives admitted, deduplicated rows in contiguous adapter groups.
+// Selecting backwards bounds the merge to one page and preserves transport order
+// even when timestamps repeat or a sender's clock moves backwards.
+func latestPage(items []InboxItem, limit int) []InboxItem {
+	size := min(len(items), limit)
+	if size == 0 || items[0].Adapter == items[len(items)-1].Adapter {
+		return slices.Clone(items[len(items)-size:])
+	}
+	var tails []routeTail
+	for start := 0; start < len(items); {
+		end := start + 1
+		for end < len(items) && items[end].Adapter == items[start].Adapter {
+			end++
+		}
+		tail := routeTail{items: items[start:end]}
+		tail.refresh()
+		tails = append(tails, tail)
+		start = end
+	}
+	page := make([]InboxItem, size)
+	for pos := size - 1; pos >= 0; pos-- {
+		best := 0
+		for i := 1; i < len(tails); i++ {
+			a, b := &tails[i], &tails[best]
+			if a.at.After(b.at) || (a.at.Equal(b.at) && a.last().Envelope.ID > b.last().Envelope.ID) {
+				best = i
+			}
+		}
+		chosen := &tails[best]
+		page[pos] = chosen.last()
+		chosen.items = chosen.items[:len(chosen.items)-1]
+		if len(chosen.items) == 0 {
+			tails = slices.Delete(tails, best, best+1)
+		} else {
+			chosen.refresh()
+		}
+	}
+	return page
 }
 
 // WaitMetadata projects safe wake/triage summary metadata for `wait` without exposing full bodies unnecessarily.

@@ -1,6 +1,6 @@
 {
   "name": "agent-bus",
-  "version": "2.11.1",
+  "version": "2.11.2",
   "description": "Send, receive and acknowledge routed agent messages through the Agent Bus CLI.",
   "author": {
     "name": "ryanhelms"

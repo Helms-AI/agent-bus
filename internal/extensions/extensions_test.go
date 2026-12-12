@@ -13,6 +13,8 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"reflect"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -580,21 +582,68 @@ func TestExtensionHostNatsTailCircuitDLQAndBridge(t *testing.T) {
 		t.Fatalf("expected flakyExt to receive replayed event, got %d", len(flakyExt.Events))
 	}
 
-	// Bridge inbound message goes to NATS stream -> bridge ignores own `via` -> tap receives it!
+	// SyncOnce publishes inbound messages and drains the resulting NATS posts.
 	inEnv := makeTestEnv(t, "inbound-bridge-1", sessA.Principal, sessB.Principal, "from bridge", "inbound body")
 	bridgeExt.PushInbound(InboundItem{Envelope: inEnv, SenderKind: "person"})
-	_ = host.SyncOnce(ctx)
-	time.Sleep(50 * time.Millisecond)
-	_ = host.SyncOnce(ctx)
-
-	recsAfter, _ := tapExt.ReadSink()
-	if len(recsAfter) < 2 {
-		t.Fatalf("expected bridged event replicated to tap sink, got %d records", len(recsAfter))
+	if err := host.SyncOnce(ctx); err != nil {
+		t.Fatal(err)
+	}
+	bridgeExt.mu.Lock()
+	acked := slices.Clone(bridgeExt.AckedInbound)
+	var received []string
+	for _, ev := range bridgeExt.Events {
+		if ev.Kind == "post" && ev.Envelope != nil {
+			received = append(received, ev.Envelope.ID)
+		}
+	}
+	bridgeExt.mu.Unlock()
+	host.mu.Lock()
+	skipped := host.entries[bridgeExt.Name()].SkipLoop
+	host.mu.Unlock()
+	if !slices.Equal(acked, []string{inEnv.ID}) || !slices.Equal(received, []string{signedEnv.ID}) || skipped != 1 {
+		t.Fatalf("bridge acknowledged %v, received %v, skipped %d loops", acked, received, skipped)
 	}
 
-	// Emit runtime event -> delivered to tap extension
-	_, _ = evBus.Emit(events.CreateInput{Type: "custom.note", Source: "test", Data: map[string]any{"k": "v"}})
-	time.Sleep(25 * time.Millisecond)
+	// Host lifecycle events can also reach the tap. Match each expected event
+	// by ID so unrelated records cannot satisfy the delivery assertions.
+	note, err := evBus.Emit(events.CreateInput{Type: "custom.note", Source: "test", Data: map[string]any{"k": "v"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	recsAfter, err := tapExt.ReadSink()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var bridged, notes int
+	for _, rec := range recsAfter {
+		switch rec["kind"] {
+		case "post":
+			raw, err := json.Marshal(rec["envelope"])
+			if err != nil {
+				t.Fatal(err)
+			}
+			var post envelope.Envelope
+			if err := json.Unmarshal(raw, &post); err != nil {
+				t.Fatal(err)
+			}
+			if post.ID == inEnv.ID {
+				if !HasVia(&post, bridgeExt.Name()) || post.Body != inEnv.Body {
+					t.Fatalf("incorrect bridged post %s, via %v", post.ID, post.Via)
+				}
+				bridged++
+			}
+		case "runtime":
+			if rec["id"] == note.ID {
+				if rec["event_type"] != note.Type || rec["tier"] != events.TierRuntime || rec["source"] != note.Source || !reflect.DeepEqual(rec["data"], note.Data) {
+					t.Fatalf("incorrect runtime note: %+v", rec)
+				}
+				notes++
+			}
+		}
+	}
+	if bridged != 1 || notes != 1 {
+		t.Fatalf("expected one bridged post and one runtime note, got %d and %d", bridged, notes)
+	}
 	st, err := host.Status(ctx)
 	if err != nil || st["running"] != true {
 		t.Fatalf("unexpected status: %+v err=%v", st, err)

@@ -6,8 +6,8 @@ status: stable
 tags: [spi, messaging, jetstream, identity, context]
 generated:
   by: process:engineering
-  at: "2026-12-12T17:58:00Z"
-stale_after: "2027-06-13T17:58:00Z"
+  at: "2026-12-12T20:50:00Z"
+stale_after: "2027-06-12T20:50:00Z"
 ---
 
 # Messaging across harness sessions
@@ -23,6 +23,12 @@ The default execution path runs the provider in the caller's environment. For a 
 The descriptor stores the base socket path. The matching client and server append a digest suffix and authenticate each request with a time-limited proof over the contract, operation, nonce and parameters. The listener rejects altered, expired and replayed requests. A missing socket allows process fallback. A write with an unknown outcome stops at the first transport. Retry explicitly with the original submission ID, payload and session. Retire older shared listeners and refresh old descriptors before using session IPC.
 
 Read operations reuse the signed directory entry and the same mailbox storage as native commands. They never renew the lease or register a missing session. An unavailable mailbox returns an error. The context provider reports the outage in its summary. A configured but unregistered principal can have status without a session endpoint. After a JetStream lease expires, reopen the same active profile and session with `agent-bus inbox --peek --json` before resuming passive reads. A passive process with `AGENT_BUS_NO_REGISTER=1` cannot send, reply or acknowledge through SPI.
+
+## Check the standalone fallback
+
+When bootstrap registers a verified binary, the messaging descriptor advertises session IPC and exec with the full feature set. A standalone wrapper registration advertises exec with `status`, `send` and `webhook-verify`. Check status before sending. If the wrapper cannot delegate to a trusted binary, it reports a disconnected status without a session identity. Live sends, conversations, room and peer listings, inbox reads and acknowledgements return `UNAVAILABLE`. Treat a conformance probe as a schema check. Verify delivery with a real recipient and an acknowledgement.
+
+The fallback context provider counts UTF-8 bytes, including line breaks, against the requested token budget. It returns only complete lines that fit. A small budget may return no items. Re-register after installing a verified binary to expose session and mailbox capabilities.
 
 ## Exchange a question
 
