@@ -242,8 +242,8 @@ func (n *NatsDirectory) Read(ctx context.Context, key string) (map[string]any, e
 // Queue only the local read-modify-write. JetStream CAS still fences other
 // processes and the callback still checks the signed row and lease.
 type writeLane struct {
-	token chan struct{}
-	users int
+	permit chan struct{}
+	users  int
 }
 
 type writeQueue[K comparable] struct {
@@ -257,7 +257,7 @@ func (q *writeQueue[K]) acquire(ctx context.Context, key K) (func(), error) {
 	q.mu.Lock()
 	lane := q.lanes[key]
 	if lane == nil {
-		lane = &writeLane{token: make(chan struct{}, 1)}
+		lane = &writeLane{permit: make(chan struct{}, 1)}
 		q.lanes[key] = lane
 	}
 	lane.users++
@@ -275,9 +275,9 @@ func (q *writeQueue[K]) acquire(ctx context.Context, key K) (func(), error) {
 	case <-ctx.Done():
 		drop()
 		return nil, ctx.Err()
-	case lane.token <- struct{}{}:
+	case lane.permit <- struct{}{}:
 		release := func() {
-			<-lane.token
+			<-lane.permit
 			drop()
 		}
 		if err := ctx.Err(); err != nil {
