@@ -49,7 +49,11 @@ interface PendingRpc {
 }
 
 const TOOL_TO_CLI: Readonly<Record<string, (args: Record<string, unknown>) => string[]>> = {
-  status: (a) => (a['no_register'] ? ['status', '--no-register'] : ['status']),
+  status: (a) => [
+    'status',
+    ...(a['no_register'] ? ['--no-register'] : []),
+    ...(a['transport_only'] ? ['--transport-only'] : []),
+  ],
   identity_list: () => ['identity', 'list'],
   room_list: (a) => [
     'room',

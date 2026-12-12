@@ -6,8 +6,8 @@ status: stable
 tags: [reference, cli, mcp, tools, resources, commands, env, plain-english, spi, v2.11]
 generated:
   by: process:engineering
-  at: "2026-12-12T20:23:00Z"
-stale_after: "2027-06-12T20:23:00Z"
+  at: "2026-12-12T20:25:00Z"
+stale_after: "2027-06-12T20:25:00Z"
 ---
 
 # CLI, MCP & Slash Commands Reference
@@ -117,6 +117,8 @@ Verify the exact TLS address and peer names independently. In `--peers`, each en
 ---
 
 ## 3. In-Process MCP Server Surface (`agent-bus mcp`)
+
+The console calls `status` with `{"transport_only":true}` or uses `agent-bus status --transport-only`. This returns identity, routing and pause information without collecting the optional extension, room, record, service and active codec inventories. Combine it with `--no-register` or `no_register: true` for passive inspection. Ordinary `status` calls and the status resource still return the full report.
 
 ### Personal attention and directed replies
 

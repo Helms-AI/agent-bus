@@ -358,7 +358,7 @@ func cmdStatus(ctx context.Context, rt *Runtime, flags ParsedFlags) error {
 		return err
 	}
 	defer func() { _ = bc.Close() }()
-	st, err := bus.BuildStatus(ctx, bc)
+	st, err := bus.BuildStatus(ctx, bc, bus.StatusOptions{TransportOnly: flags.Bool("transport-only")})
 	if err != nil {
 		return err
 	}

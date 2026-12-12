@@ -379,7 +379,7 @@ describe('server security & operator attribution', () => {
     const snap = facade.getSnapshot();
 
     // Readonly passes no_register: true to status and room_list and never eagerly fetches archived rooms
-    expect(calls.find((c) => c.name === 'status')?.args).toEqual({ no_register: true });
+    expect(calls.find((c) => c.name === 'status')?.args).toEqual({ no_register: true, transport_only: true });
     expect(calls.filter((c) => c.name === 'room_list')).toHaveLength(1);
     expect(calls.find((c) => c.name === 'room_list')?.args).toEqual({ no_register: true });
     expect(snap.status.identity).toBeNull();

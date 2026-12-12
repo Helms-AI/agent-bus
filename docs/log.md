@@ -2,6 +2,8 @@
 
 ## 2026-12-12
 
+- Separated the [console connection check](architecture/web-ui.md#how-live-conversations-recover) from optional extension probes. [Transport-only status](reference/cli-and-mcp.md#3-in-process-mcp-server-surface-agent-bus-mcp) works with the host's existing access.
+
 - Protected [wiretap recovery](architecture/extending.md#recovering-a-live-wiretap) against failed startup and unterminated final lines. The [latest inbox peek](reference/cli-and-mcp.md#core-messaging) keeps new messages visible on consoles without a wiretap and reports incomplete reads.
 
 - Released 2.11.1 with [live console recovery and measurements](architecture/web-ui.md#how-live-conversations-recover), verified room content across both arrival orders, [replay-safe wiretap checkpoints](architecture/extending.md#recovering-a-live-wiretap) and lower read volume for [watchers and inbox subscriptions](reference/cli-and-mcp.md#core-messaging).

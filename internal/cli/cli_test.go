@@ -492,6 +492,12 @@ func TestCLIStatusPausedAllMetadataAndNoRegisterReadOnlyMode(t *testing.T) {
 	if _, hasIdent := st0["identity"]; hasIdent {
 		t.Fatalf("expected no identity registered under --no-register, got %+v", st0["identity"])
 	}
+	code, out, errOut = runCLITest(t, repo, roEnv, "", "status", "--no-register", "--transport-only", "--json")
+	var transport map[string]json.RawMessage
+	if code != ExitOK || json.Unmarshal([]byte(out), &transport) != nil || transport["adapters"] == nil ||
+		transport["extensions"] != nil || transport["identity"] != nil {
+		t.Fatalf("unexpected transport status %s %s", out, errOut)
+	}
 
 	roEnvFlag := map[string]string{
 		"HOME":                  home,

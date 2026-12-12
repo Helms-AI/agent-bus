@@ -814,7 +814,8 @@ func RegisterDefaultTools(reg *ToolRegistry, opts ServerOptions) {
 		Name:        "status",
 		Description: "Show the active Agent Bus identity, routes, paused kill-switches, queue and workspace configuration.",
 		InputSchema: objSchema(map[string]any{
-			"no_register": boolProp("Inspect bus status without registering or refreshing a peer directory session row."),
+			"no_register":    boolProp("Inspect bus status without registering or refreshing a peer directory session row."),
+			"transport_only": boolProp("Read transport identity, routing and pause status without optional inventory probes."),
 		}),
 		Annotations: map[string]any{"readOnlyHint": true},
 		Handler: func(ctx context.Context, env map[string]string, args map[string]any) (any, bool, error) {
@@ -827,7 +828,7 @@ func RegisterDefaultTools(reg *ToolRegistry, opts ServerOptions) {
 				return nil, false, err
 			}
 			defer func() { _ = bc.Close() }()
-			res, err := bus.BuildStatus(ctx, bc)
+			res, err := bus.BuildStatus(ctx, bc, bus.StatusOptions{TransportOnly: boolArg(args["transport_only"])})
 			return res, false, err
 		},
 	})

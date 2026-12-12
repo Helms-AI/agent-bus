@@ -179,6 +179,7 @@ var boolFlagSet = map[string]bool{
 	"clear-viewing":     true,
 	"operator-from-git": true,
 	"no-register":       true,
+	"transport-only":    true,
 	"bridge":            true,
 	"write":             true,
 }

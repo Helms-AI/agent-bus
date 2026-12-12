@@ -68,6 +68,8 @@ describe('bridge source recovery', () => {
     const command = vi.mocked(cli.runCli).mockResolvedValue([]);
     await cli.callTool('inbox', { all: true, peek: true, latest: true, limit: 250 });
     expect(command).toHaveBeenCalledWith(['inbox', '--all', '--peek', '--latest', '--limit', '250'], expect.anything());
+    await cli.callTool('status', { no_register: true, transport_only: true });
+    expect(command).toHaveBeenCalledWith(['status', '--no-register', '--transport-only'], expect.anything());
   });
 
   it('recovers after a failed handshake, restores subscriptions and ignores the old process exiting late', async () => {

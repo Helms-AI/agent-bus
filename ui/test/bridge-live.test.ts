@@ -180,8 +180,9 @@ describe('live console reconciliation', () => {
     const gate = deferred();
     let coreDown = false;
     let version = 1;
-    read.mockImplementation(async name => {
+    read.mockImplementation(async (name, args) => {
       if (name === 'extension_list') await gate.promise;
+      if (name === 'status' && !args?.['transport_only']) await gate.promise;
       if (coreDown && (name === 'status' || name === 'identity_list')) throw new Error('source offline');
       return name === 'inbox' ? [message(version)] : [];
     });

@@ -209,8 +209,15 @@ func ExtensionSummaryWithPool(ctx context.Context, cfg *config.Config, stateDir 
 	return out, nil
 }
 
-// BuildStatus produces the full secret-scrubbed status map shared by CLI `status` and MCP `agent-bus://status`.
-func BuildStatus(ctx context.Context, bc *Context) (map[string]any, error) {
+// StatusOptions selects the transport snapshot when optional inventories are
+// collected separately by the caller.
+type StatusOptions struct {
+	TransportOnly bool
+}
+
+// BuildStatus produces the secret-scrubbed status shared by CLI and MCP.
+func BuildStatus(ctx context.Context, bc *Context, options ...StatusOptions) (map[string]any, error) {
+	transportOnly := len(options) > 0 && options[0].TransportOnly
 	recMap := map[string]any{}
 	pausedMap := map[string]state.PauseInfo{}
 	pausedListOK := false
@@ -219,7 +226,7 @@ func BuildStatus(ctx context.Context, bc *Context) (map[string]any, error) {
 	activeCodec := ""
 
 	var wg sync.WaitGroup
-	if bc.Sink != nil {
+	if !transportOnly && bc.Sink != nil {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
@@ -265,7 +272,7 @@ func BuildStatus(ctx context.Context, bc *Context) (map[string]any, error) {
 			}
 		}()
 	}
-	if bc.Router != nil && bc.Router.Rooms != nil {
+	if !transportOnly && bc.Router != nil && bc.Router.Rooms != nil {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
@@ -280,7 +287,7 @@ func BuildStatus(ctx context.Context, bc *Context) (map[string]any, error) {
 			}
 		}()
 	}
-	if bc.Protocol != nil {
+	if !transportOnly && bc.Protocol != nil {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
@@ -336,35 +343,32 @@ func BuildStatus(ctx context.Context, bc *Context) (map[string]any, error) {
 		agentNames = []string{}
 	}
 
-	extSummary, _ := ExtensionSummaryWithPool(ctx, bc.Config, filepath.Join(bc.Config.Root(), "state"), bc.Env, bc.Pool, "")
-
 	info := map[string]any{
-		"profile":       nullIfBlank(bc.Config.Profile),
-		"agent":         bc.Agent,
-		"version":       bc.Version,
-		"wire_version":  version.WireVersion,
+		"profile":        nullIfBlank(bc.Config.Profile),
+		"agent":          bc.Agent,
+		"version":        bc.Version,
+		"wire_version":   version.WireVersion,
 		"wire_versions":  slices.Clone(version.WireVersions),
 		"wire_codec":     bc.Config.WireCodec(),
 		"plain_language": bc.Config.PlainLanguagePolicy().ToMap(),
 		"config_files":   bc.Config.Sources,
-		"root":          bc.Config.Root(),
-		"backbone":      BackboneSummary(bc.Config),
-		"extensions":    extSummary,
-		"routes":        bc.Config.Routes(),
-		"route_source":  "config",
-		"paused":        pausedMap,
-		"paused_all":    pausedAll,
-		"adapters":      adInfo,
+		"root":           bc.Config.Root(),
+		"backbone":       BackboneSummary(bc.Config),
+		"routes":         bc.Config.Routes(),
+		"route_source":   "config",
+		"paused":         pausedMap,
+		"paused_all":     pausedAll,
+		"adapters":       adInfo,
 		"registry": map[string]any{
 			"mode":   regMode,
 			"agents": agentNames,
 		},
-		"records": recMap,
-		"rooms": map[string]any{
-			"open":     openRooms,
-			"archived": archRooms,
-		},
-		"service": ReadServiceDescriptor(bc.Config.Root()),
+	}
+	if !transportOnly {
+		info["extensions"], _ = ExtensionSummaryWithPool(ctx, bc.Config, filepath.Join(bc.Config.Root(), "state"), bc.Env, bc.Pool, "")
+		info["records"] = recMap
+		info["rooms"] = map[string]int{"open": openRooms, "archived": archRooms}
+		info["service"] = ReadServiceDescriptor(bc.Config.Root())
 	}
 	if activeCodec != "" {
 		info["active_wire_codec"] = activeCodec

@@ -276,4 +276,16 @@ func TestBuildStatusSingleRecordsScanAndNoDuplicateIsPaused(t *testing.T) {
 	if recMap["pending"] != 1 || recMap["claimed"] != 1 || recMap["done"] != 0 || recMap["failed"] != 0 {
 		t.Fatalf("unexpected records counts: %#v", recMap)
 	}
+	transport, err := BuildStatus(ctx, bc, StatusOptions{TransportOnly: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cSink.listCalls.Load() != 1 || cState.pausedListCalls.Load() != 2 || transport["agent"] != st["agent"] {
+		t.Fatal("transport status must check pause state and identity without listing records")
+	}
+	for _, key := range []string{"extensions", "records", "rooms", "service", "active_wire_codec"} {
+		if _, present := transport[key]; present {
+			t.Fatalf("transport status performed the optional %s probe", key)
+		}
+	}
 }

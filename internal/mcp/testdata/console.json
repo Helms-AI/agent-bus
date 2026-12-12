@@ -38,7 +38,7 @@
     { "name": "room_list", "args": { "state": "archived", "no_register": true } },
     { "name": "room_members", "args": { "room": "team" } },
     { "name": "service_status" },
-    { "name": "status", "args": { "no_register": true } },
+    { "name": "status", "args": { "no_register": true, "transport_only": true } },
     { "name": "timeouts" },
     { "name": "update_status" }
   ],

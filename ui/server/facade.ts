@@ -401,7 +401,10 @@ export class BusBridgeFacade {
   private async refreshConversations(): Promise<void> {
     const passiveArgs = this.config.mode === 'readonly' ? { no_register: true } : {};
     const core = Promise.allSettled([
-      this.source.callTool<unknown>('status', passiveArgs),
+      this.source.callTool<unknown>('status', { ...passiveArgs, transport_only: true }).catch((error: unknown) => {
+        if (!(error instanceof Error) || error.message !== 'invalid argument transport_only') throw error;
+        return this.source.callTool<unknown>('status', passiveArgs);
+      }),
       this.source.callTool<unknown>('identity_list'),
     ]);
     const mailbox = Promise.allSettled([
