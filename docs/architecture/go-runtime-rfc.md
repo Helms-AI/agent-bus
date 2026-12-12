@@ -1,13 +1,13 @@
 ---
 type: Architecture
 title: Go v2 Runtime Architecture
-description: Single-binary Go v2.3 module boundaries, pure-Go crypto and TLS, typed Protobuf v2 wire framing, thin multi-harness plugin layout, and CI verification gates.
+description: Single-binary Go module boundaries, pure-Go crypto and TLS, typed Protobuf v2 wire framing, thin multi-harness plugin layout, and CI verification gates.
 status: stable
 tags: [architecture, go, runtime, crypto, protobuf, mcp, plugin, supervisor, v2.5]
 generated:
   by: process:codex
-  at: "2026-12-12T16:34:00Z"
-stale_after: "2027-06-12T16:21:45Z"
+  at: "2026-12-12T17:49:00Z"
+stale_after: "2027-06-13T17:49:00Z"
 ---
 
 # Agent Bus Go v2 Runtime Architecture (`v2.10.0`)
@@ -61,7 +61,7 @@ stale_after: "2027-06-12T16:21:45Z"
 
 ## 3. Thin Text-Only Marketplace Plugin (`plugins/agent-bus/`)
 
-The shipped v2 plugin lives at `plugins/agent-bus/` (while legacy Node v1.4.0 compatibility files stay at the repo root and are hashed by `scripts/build-mcp-manifest.mjs --check`):
+The shipped v2 plugin lives at `plugins/agent-bus/` (while legacy Node compatibility files stay at the repo root and are hashed by `scripts/build-mcp-manifest.mjs --check`):
 
 - **Zero binaries in git:** Contains exclusively auditable manifests (`.claude-plugin/plugin.json`, `.codex-plugin/plugin.json`, `.antigravity-plugin/plugin.json`, `plugin.json`, `.mcp.json`, `mcp_config.json`, `hooks.json`, `hooks/claude.json`, `hooks/codex.json`), skill instructions (`skills/agent-bus/SKILL.md`), 9 slash commands (`commands/bus*.md`), and thin Node launcher/hook scripts (`scripts/mcp-launch.mjs`, `scripts/bootstrap.mjs`, `scripts/locate-binary.mjs`, `scripts/detect-state.mjs`, `hooks/session-start.mjs`, `hooks/pre-compact.mjs`).
 - **Trusted binary resolution & non-blocking MCP launch:** `locate-binary.mjs` resolves `agent-bus` strictly from trusted user/system paths (never workspace `.`), verifies semver and wire compatibility via `agent-bus --version --json`, and `mcp-launch.mjs` skips network `status` queries when already ready (`skipStatusQuery: true`) so MCP `initialize` and `tools/list` answer immediately without blocking harness startup on remote WAN NATS RTTs.
@@ -78,6 +78,28 @@ Every pull request and push to `main` passes these automated checks (`.github/wo
 4. **Full Node + Go race test suites against live `nats-server`:** `AGENT_BUS_NATS_SERVER=$(which nats-server) npm test` and `AGENT_BUS_NATS_SERVER=$(which nats-server) go test -race -count=1 ./...`.
 5. **Strict multi-plugin validation:** `claude plugin validate --strict` on both the staged legacy root output (`vendor.json`) and `plugins/agent-bus`.
 6. **Documentation & rulebook CI gates:** `validate-deploy-config.mjs` (OKF 0.2 conformance + loose-doc hygiene), `.rules/sync.mjs --check`, and Vite static build verification of `agent-bus.helms.ai`.
+
+### Match the marketplace launcher to a signed release
+
+The marketplace ships the thin plugin under `plugins/agent-bus`. Its version matches the Go runtime. The legacy Node package at the repository root has a separate version. Before publishing, run `bash scripts/check-release-tag.sh "v$(jq -er .version plugins/agent-bus/.claude-plugin/plugin.json)"` on the intended commit. The release workflow accepts the matching stable tag. For a manual retry, select that same tag.
+
+A push to main can arrive before the binary. The vendor workflow checks the latest public release on every such push and checks main again when the release workflow succeeds. It compares the Ed25519-signed checksums, manifest, release channel, wire version, launcher compatibility and published digests for six archives. It then installs and reopens the plugin in a disposable home on Linux without repository credentials. Only a successful install enables the marketplace PR job. Maintainers can rerun the vendor workflow on main.
+
+To reproduce the gate from the repository root with the GitHub CLI and jq, use a temporary directory.
+
+```sh
+dir=$(mktemp -d)
+gh api repos/ryanhelms/agent-bus/releases/latest > "$dir/release.json"
+tag=$(jq -er .tag_name "$dir/release.json")
+gh release download "$tag" --repo ryanhelms/agent-bus --dir "$dir" \
+  --pattern release-manifest.json --pattern checksums.txt --pattern checksums.txt.sig
+node scripts/check-marketplace-release.mjs "$dir" &&
+  bash scripts/smoke-marketplace-install.sh "$tag"
+```
+
+Exit code 2 from the Node check means the verified release is too old for this launcher. Wait for the compatible binary. Exit code 1 means verification failed. Check the release assets before retrying. The smoke test uses a new home and local mode, leaving existing profiles and services alone.
+
+For a clean installation while the marketplace is ahead of the published binary, use the thin plugin from the matching stable Git tag. In a trusted checkout of that tag, run `node plugins/agent-bus/scripts/bootstrap.mjs --mode local --json` for the standalone CLI. The launcher verifies the downloaded binary before installation. Features added after the tag require a newer release.
 
 ### Maintaining the documentation site
 

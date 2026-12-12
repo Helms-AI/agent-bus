@@ -20,6 +20,13 @@ jobs:
         with:
           go-version-file: go.mod
           cache: true
+      - name: Verify the release version and reject unrelated tags
+        run: |
+          bash scripts/check-release-tag.sh "v$(jq -er .version plugins/agent-bus/.claude-plugin/plugin.json)"
+          if bash scripts/check-release-tag.sh v0.0.0; then
+            echo "::error::The binary release guard accepted an unrelated tag."
+            exit 1
+          fi
       - name: Review pinned Harness SPI capabilities
         run: node scripts/review-spi.mjs
       - name: Compare published Harness SPI capabilities

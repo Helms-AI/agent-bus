@@ -1,10 +1,13 @@
-# Vendors agent-bus into ryanhelms/marketplace when its version changes, through
-# the marketplace's shared workflow. Needs the APP_PRIVATE_KEY secret (the marketplace-vendoring GitHub App key).
+# The launcher can land on main before its compatible binary is published.
+# Recheck main after release without loading artifacts or code from that run.
 name: vendor
 
 on:
   push:
     branches: [main]
+  workflow_run:
+    workflows: [release]
+    types: [completed]
   workflow_dispatch:
 
 permissions:
@@ -12,7 +15,55 @@ permissions:
   packages: read
 
 jobs:
+  readiness:
+    if: github.ref == 'refs/heads/main' && (github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      ready: ${{ steps.install.outputs.ready }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - name: Check the signed release used by a new installation
+        id: verify
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          dir=$(mktemp -d)
+          gh api "repos/$GITHUB_REPOSITORY/releases/latest" > "$dir/release.json"
+          tag=$(jq -er '.tag_name' "$dir/release.json")
+          [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          gh release download "$tag" --repo "$GITHUB_REPOSITORY" --dir "$dir" \
+            --pattern release-manifest.json --pattern checksums.txt --pattern checksums.txt.sig
+          code=0
+          node scripts/check-marketplace-release.mjs "$dir" || code=$?
+          case "$code" in
+            0) echo "tag=$tag" >> "$GITHUB_OUTPUT" ;;
+            2)
+              echo "::warning::Holding the marketplace update until a compatible signed binary is available."
+              echo "Waiting for a compatible signed binary. Latest verified release is $tag." >> "$GITHUB_STEP_SUMMARY"
+              ;;
+            *) exit "$code" ;;
+          esac
+      - name: Verify a clean install and restart without credentials
+        id: install
+        if: steps.verify.outputs.tag != ''
+        shell: bash
+        env:
+          TAG: ${{ steps.verify.outputs.tag }}
+        run: |
+          bash scripts/smoke-marketplace-install.sh "$TAG"
+          echo 'ready=true' >> "$GITHUB_OUTPUT"
+
   vendor:
+    needs: readiness
+    if: needs.readiness.outputs.ready == 'true'
     uses: ryanhelms/marketplace/.github/workflows/vendor.yml@9fe34985fc03345b906134aeea5c3c092cfb95e2
     with:
       plugin-path: plugins/agent-bus

@@ -22,12 +22,11 @@ jobs:
       - id: resolve-tag
         name: Resolve release tag
         run: |
-          if [[ "${GITHUB_REF_TYPE}" == "tag" ]]; then
-            TAG="${GITHUB_REF_NAME}"
-          else
-            TAG="$(git describe --tags --abbrev=0)"
+          if [[ "$GITHUB_REF_TYPE" != "tag" ]]; then
+            echo "::error::Select the exact release tag for a manual retry."
+            exit 1
           fi
-          echo "tag=${TAG}" >> "${GITHUB_OUTPUT}"
+          echo "tag=$GITHUB_REF_NAME" >> "$GITHUB_OUTPUT"
       - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
@@ -35,6 +34,8 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: 24
+      - name: Verify the release tag before signing or publishing
+        run: bash scripts/check-release-tag.sh "$GITHUB_REF_NAME"
       - uses: docker/setup-qemu-action@v4
       - uses: docker/setup-buildx-action@v4
       - uses: docker/login-action@v4
@@ -83,7 +84,7 @@ jobs:
         run: |
           IMAGE="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/agent-bus:${TAG}"
           DIGEST=""
-          for i in 1 2 3 4 5 6; do
+          for _ in 1 2 3 4 5 6; do
             DIGEST="$(docker buildx imagetools inspect "${IMAGE}" --format '{{json .Manifest.Digest}}' 2>/dev/null | tr -d '"' || true)"
             if [[ "${DIGEST}" =~ ^sha256:[0-9a-f]{64}$ ]]; then
               break

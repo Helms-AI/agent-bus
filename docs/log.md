@@ -2,6 +2,8 @@
 
 ## 2026-12-12
 
+- Added [release and installation checks](architecture/go-runtime-rfc.md#match-the-marketplace-launcher-to-a-signed-release) before copying the plugin into the marketplace.
+
 - Simplified the [console](architecture/web-ui.md), added room sender filters, search across loaded messages, stable reading positions and on-demand metrics from supervised extensions.
 - Added an offline [extension packer](architecture/extending.md#build-a-single-file-extension-in-its-own-repository) and an opt-in metrics projection for Go and Node subprocess taps. Documented the [CLI](reference/cli-and-mcp.md), bounded replay tracking and the supervisor health contract.
 - Added [session messaging](architecture/session-messaging.md) for the 2.10.0 runtime and 1.6.0 legacy plugin. Documented the 1.2.0 messaging contract, secure socket binding, mailbox resume, reply correlation, distinct acknowledgment outcomes, scanner pooling and [metadata notifications](reference/cli-and-mcp.md).
