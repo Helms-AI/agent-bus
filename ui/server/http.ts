@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { ActionError } from './actions.js';
 import { resolveRequestOperator, type UiConfig } from './config.js';
-import type { BusBridgeFacade } from './facade.js';
+import type { NamespaceBridges } from './namespaces.js';
 import { scrubText } from './scrub.js';
 
 /**
@@ -92,13 +92,25 @@ function serveStatic(res: ServerResponse, publicDir: string, pathname: string): 
   fs.createReadStream(resolved).pipe(res);
 }
 
-export function createUiHttpServer(config: UiConfig, facade: BusBridgeFacade): http.Server {
+export function createUiHttpServer(config: UiConfig, bridges: NamespaceBridges): http.Server {
   return http.createServer(async (req, res) => {
-    const url = new URL(req.url ?? '/', `http://${req.headers.host ?? '127.0.0.1'}`);
-    const pathname = url.pathname;
-    const operator = resolveRequestOperator(config, req.headers);
-
     try {
+      // Never normalize a malformed connection path into a default action.
+      const target = req.url ?? '/';
+      const url = new URL(target, 'http://127.0.0.1');
+      if (!target.startsWith('/') || target.startsWith('//') || target.split('?', 1)[0] !== url.pathname) {
+        return sendJson(res, 400, { ok: false, code: 'invalid_path', error: 'Invalid request path' });
+      }
+      const operator = resolveRequestOperator(config, req.headers);
+      if (req.method === 'GET' && url.pathname === '/api/namespaces') {
+        return sendJson(res, 200, bridges.directory(operator));
+      }
+      const scoped = /^\/api\/namespaces\/([^/]+)\/(.+)$/.exec(url.pathname);
+      const facade = bridges.get(scoped?.[1]);
+      if (!facade || (!scoped && url.pathname.startsWith('/api/namespaces/'))) {
+        return sendJson(res, 404, { ok: false, code: 'unknown_namespace', error: 'Unknown connection' });
+      }
+      const pathname = scoped ? '/api/' + scoped[2] : url.pathname;
       if (req.method === 'GET' && pathname === '/api/health') {
         const health = facade.getHealth();
         return sendJson(res, health.ok ? 200 : 503, health);
@@ -167,11 +179,17 @@ export function createUiHttpServer(config: UiConfig, facade: BusBridgeFacade): h
       }
 
       if (req.method === 'GET' || req.method === 'HEAD') {
+        if (pathname.startsWith('/api/')) {
+          return sendJson(res, 404, { ok: false, code: 'unknown_endpoint', error: 'Unknown API endpoint' });
+        }
         return serveStatic(res, config.publicDir, pathname);
       }
 
       return sendJson(res, 405, { ok: false, code: 'method_not_allowed', error: 'Method not allowed' });
     } catch (err: unknown) {
+      if (err instanceof URIError) {
+        return sendJson(res, 400, { ok: false, code: 'invalid_path', error: 'Invalid request path' });
+      }
       const ae = err as Partial<ActionError>;
       const status = typeof ae.statusCode === 'number' ? ae.statusCode : 500;
       const code = typeof ae.code === 'string' ? ae.code : 'internal_error';

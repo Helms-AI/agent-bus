@@ -1,14 +1,12 @@
 #!/usr/bin/env node
 import { loadConfig } from './config.js';
-import { HybridBusSource } from './bus-source.js';
-import { BusBridgeFacade } from './facade.js';
+import { NamespaceBridges } from './namespaces.js';
 import { createUiHttpServer } from './http.js';
 
 async function main(): Promise<void> {
   const config = loadConfig();
-  const source = new HybridBusSource(config);
-  const facade = new BusBridgeFacade(config, source);
-  const server = createUiHttpServer(config, facade);
+  const bridges = new NamespaceBridges(config);
+  const server = createUiHttpServer(config, bridges);
 
   await new Promise<void>((resolve, reject) => {
     server.once('error', reject);
@@ -20,7 +18,7 @@ async function main(): Promise<void> {
 
   const shutdown = async (): Promise<void> => {
     const closed = new Promise<void>(resolve => server.close(() => resolve()));
-    await facade.stop();
+    await bridges.stop();
     await closed;
     process.exit(0);
   };
@@ -32,7 +30,7 @@ async function main(): Promise<void> {
     void shutdown();
   });
 
-  await facade.start();
+  await bridges.start();
 }
 
 main().catch((err: unknown) => {

@@ -1,3 +1,5 @@
+import type { NamespaceDirectory } from '../../server/namespaces';
+import { CONNECTION_ID, isNamespaceDirectory } from '../domain/namespaces';
 import type {
   ConfigExplainRow,
   ConnectionState,
@@ -58,12 +60,30 @@ function heartbeatSequence(data: string): number | null {
 export class BusApiClient {
   private readonly baseUrl: string;
 
-  constructor(baseUrl = '.') {
+  constructor(baseUrl = '.', private readonly connectionId?: string) {
     this.baseUrl = baseUrl.replace(/\/+$/, '');
   }
 
   private url(path: string): string {
-    return `${this.baseUrl}${path}`;
+    if (this.connectionId === undefined) return this.baseUrl + path;
+    if (!CONNECTION_ID.test(this.connectionId)) throw new Error('Invalid namespace connection');
+    return `${this.baseUrl}/api/namespaces/${this.connectionId}${path.slice(4)}`;
+  }
+
+  async getNamespaces(signal: AbortSignal): Promise<NamespaceDirectory> {
+    const res = await fetch(this.baseUrl + '/api/namespaces', { cache: 'no-store', signal });
+    if (!res.ok) throw new Error(await this.extractError(res));
+    const data: unknown = await res.json();
+    if (!isNamespaceDirectory(data)) throw new Error('Invalid namespace directory');
+    return data;
+  }
+
+  private decode(input: unknown): UiSnapshot {
+    const frame = decodeSnapshot(input);
+    if (this.connectionId !== undefined && this.connectionId !== frame.status.connectionId) {
+      throw new Error('The snapshot belongs to a different connection');
+    }
+    return frame;
   }
 
   async getSnapshot(signal?: AbortSignal): Promise<UiSnapshot> {
@@ -71,7 +91,7 @@ export class BusApiClient {
     if (!res.ok) {
       throw new Error(await this.extractError(res));
     }
-    return decodeSnapshot(await res.json());
+    return this.decode(await res.json());
   }
 
   async getDoctor(offline = false): Promise<DoctorReport> {
@@ -206,7 +226,7 @@ export class BusApiClient {
         if (received && id <= lastEventId) return;
         let snapshot: UiSnapshot;
         try {
-          snapshot = decodeSnapshot(JSON.parse(evt.data));
+          snapshot = this.decode(JSON.parse(evt.data));
         } catch {
           scheduleReconnect('invalid snapshot');
           return;

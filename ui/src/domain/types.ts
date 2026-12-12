@@ -57,6 +57,7 @@ export type SelectionTarget =
   | { readonly kind: 'enroll'; readonly id: string };
 
 export interface AppRoute {
+  readonly connectionId?: string;
   readonly tab: NavTab;
   readonly trace: TraceScope;
   readonly selection: SelectionTarget | null;
@@ -349,6 +350,7 @@ export interface NatsTopology {
 }
 
 export interface StatusSummary {
+  readonly connectionId?: string;
   readonly version: string | null;
   readonly busMode: string;
   readonly routes: readonly string[];

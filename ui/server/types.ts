@@ -314,6 +314,7 @@ export interface StatusSummary {
   readonly routes: readonly string[];
   readonly endpointHost: string | null;
   readonly namespace?: string;
+  readonly connectionId?: string;
   readonly identity: string | null;
 }
 

@@ -1,3 +1,4 @@
+import { namespaceHref } from '../domain/namespaces';
 import type { JSX } from 'preact';
 import { Badge } from '../atoms/Badge';
 import { EmptyCell } from '../atoms/Primitives';
@@ -113,7 +114,7 @@ export function AgentsPage(): JSX.Element {
         render: (p) => {
           if (!p.viewingRoom) return <EmptyCell />;
           const scope: TraceScope = { kind: 'room', name: p.viewingRoom };
-          return <a href={scopePath(scope)} onClick={(e) => follow(e, scope)}>#{p.viewingRoom}</a>;
+          return <a href={namespaceHref(scopePath(scope), route.connectionId)} onClick={(e) => follow(e, scope)}>#{p.viewingRoom}</a>;
         },
       },
       {
@@ -131,7 +132,7 @@ export function AgentsPage(): JSX.Element {
           if (!canMessage(p)) return null;
           const scope: TraceScope = { kind: 'direct', peer: p.address };
           return (
-            <a className="ck-mini" aria-label={`Message ${name(p)}`} href={scopePath(scope)} onClick={(e) => follow(e, scope)}>
+            <a className="ck-mini" aria-label={`Message ${name(p)}`} href={namespaceHref(scopePath(scope), route.connectionId)} onClick={(e) => follow(e, scope)}>
               Message
             </a>
           );

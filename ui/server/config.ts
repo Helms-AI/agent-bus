@@ -1,8 +1,12 @@
+import fs from 'node:fs';
+import { homedir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { OperatorAttribution, UiMode } from './types.js';
 
 const OPERATOR_HANDLE_RE = /^[a-z0-9][a-z0-9._-]{0,63}$/;
+// Match internal/config.ProfileRe so a connection ID is a single literal URL segment.
+const PROFILE_RE = /^[a-z0-9][a-z0-9_-]{0,63}$/;
 const HEADER_NAME_RE = /^[a-z0-9-]+$/;
 
 export interface UiConfig {
@@ -10,6 +14,7 @@ export interface UiConfig {
   readonly port: number;
   readonly busBin: string;
   readonly profile: string | null;
+  readonly binding?: ProfileBinding;
   readonly mode: UiMode;
   readonly configuredOperator: OperatorAttribution | null;
   readonly trustProxy: boolean;
@@ -20,6 +25,54 @@ export interface UiConfig {
   readonly pollIntervalMs: number;
   readonly wiretapPollMs: number;
   readonly doctorMinIntervalMs: number;
+}
+
+interface ProfileBinding {
+  readonly configPath: string;
+  readonly root: string | null;
+}
+
+export interface UiServerConfig extends UiConfig {
+  readonly connections: readonly UiConfig[];
+}
+
+type ConfigEnv = Readonly<Record<string, string | undefined>>;
+
+// Match config.DefaultConfigPath. Only the process owner selects this file.
+function userConfigPath(env: ConfigEnv): string {
+  const base = env['XDG_CONFIG_HOME'] || (process.platform === 'win32' && env['APPDATA'])
+    || path.join(env['HOME'] || homedir(), '.config');
+  return path.resolve(env['AGENT_BUS_CONFIG'] || path.join(base, 'agent-bus', 'config.json'));
+}
+
+// Resolve aliases even before the state directory or wiretap has been created.
+function canonicalPath(value: string): string {
+  const absolute = path.resolve(value);
+  let existing = absolute;
+  while (!fs.lstatSync(existing, { throwIfNoEntry: false })) {
+    const parent = path.dirname(existing);
+    if (parent === existing) throw new Error('Invalid connection path');
+    existing = parent;
+  }
+  return path.resolve(fs.realpathSync(existing), path.relative(existing, absolute));
+}
+
+// Go loads a relative root from the profile directory. Reject missing roots
+// when multiplexing, before starting any child or accepting HTTP requests.
+function profileRoot(configPath: string, id: string): string {
+  const dir = path.join(path.dirname(configPath), 'profiles');
+  const file = path.join(dir, id + '.json');
+  try {
+    if (fs.lstatSync(dir).isDirectory() && fs.lstatSync(file).isFile()) {
+      const data: unknown = JSON.parse(fs.readFileSync(file, 'utf8'));
+      if (data && typeof data === 'object' && 'root' in data && typeof data.root === 'string' && data.root.trim()) {
+        return canonicalPath(path.resolve(dir, data.root));
+      }
+    }
+  } catch {
+    // Do not include profile contents or underlying JSON errors in diagnostics.
+  }
+  throw new Error(`Profile "${id}" requires a regular profile file with an explicit root`);
 }
 
 export function parseOperatorHandle(raw: string | undefined | null): string | null {
@@ -35,9 +88,9 @@ export function parseOperatorName(raw: string | undefined | null, fallbackHandle
 }
 
 export function loadConfig(
-  env: Readonly<Record<string, string | undefined>> = process.env,
+  env: ConfigEnv = process.env,
   defaultPublicDir?: string,
-): UiConfig {
+): UiServerConfig {
   const dir = path.dirname(fileURLToPath(import.meta.url));
   const modeRaw = (env['AGENT_BUS_UI_MODE'] ?? 'readonly').trim().toLowerCase();
   if (modeRaw !== 'readonly' && modeRaw !== 'operator') {
@@ -52,7 +105,13 @@ export function loadConfig(
 
   const host = (env['HOST'] ?? '127.0.0.1').trim() || '127.0.0.1';
   const busBin = (env['AGENT_BUS_BIN'] ?? 'agent-bus').trim() || 'agent-bus';
-  const profile = (env['AGENT_BUS_PROFILE'] ?? '').trim() || null;
+  const preferred = (env['AGENT_BUS_PROFILE'] ?? '').trim() || null;
+  const profiles = env['AGENT_BUS_UI_PROFILES']?.split(',').map(value => value.trim()) ?? null;
+  if (profiles && (profiles.some(id => !PROFILE_RE.test(id)) || new Set(profiles).size !== profiles.length)) {
+    throw new Error('AGENT_BUS_UI_PROFILES must contain distinct, valid profile names');
+  }
+  const profile = profiles && (!preferred || !profiles.includes(preferred)) ? profiles[0]! : preferred;
+  if (profile && !PROFILE_RE.test(profile)) throw new Error('Invalid AGENT_BUS_PROFILE');
 
   const envHandle = parseOperatorHandle(env['AGENT_BUS_OPERATOR_HANDLE']);
   let configuredOperator: OperatorAttribution | null = null;
@@ -80,11 +139,17 @@ export function loadConfig(
   }
 
   const wiretapPath = (env['AGENT_BUS_UI_WIRETAP'] ?? '').trim() || null;
+  if (wiretapPath && profiles && profiles.length > 1) {
+    const paths = profiles.map(id => canonicalPath(wiretapPath.replaceAll('{profile}', id)));
+    if (new Set(paths).size !== paths.length) {
+      throw new Error('AGENT_BUS_UI_WIRETAP must use {profile} to select distinct files');
+    }
+  }
   const publicDir = path.resolve(
     (env['AGENT_BUS_UI_PUBLIC_DIR'] ?? '').trim() || defaultPublicDir || path.join(dir, '..', 'public'),
   );
 
-  return {
+  const config: UiConfig = {
     host,
     port,
     busBin,
@@ -100,6 +165,24 @@ export function loadConfig(
     wiretapPollMs: Math.max(300, Number(env['AGENT_BUS_UI_WIRETAP_POLL_MS'] ?? '800') || 800),
     doctorMinIntervalMs: Math.max(2000, Number(env['AGENT_BUS_UI_DOCTOR_THROTTLE_MS'] ?? '5000') || 5000),
   };
+  if (!profiles) return { ...config, connections: [config] };
+
+  const configPath = userConfigPath(env);
+  const roots = new Set<string>();
+  const connections = profiles.map((id): UiConfig => {
+    const root = profiles.length > 1 ? profileRoot(configPath, id) : null;
+    if (root) {
+      if (roots.has(root)) throw new Error('AGENT_BUS_UI_PROFILES requires distinct profile roots');
+      roots.add(root);
+    }
+    return {
+      ...config,
+      profile: id,
+      binding: { configPath, root },
+      wiretapPath: wiretapPath?.replaceAll('{profile}', id) ?? null,
+    };
+  });
+  return { ...connections.find(connection => connection.profile === profile)!, connections };
 }
 
 /**

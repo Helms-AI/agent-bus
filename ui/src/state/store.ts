@@ -1,6 +1,8 @@
 import { batch, computed, signal } from '@preact/signals';
 import type { ComposerDraftValue } from '../organisms/Composer';
-import { busApi } from '../api/client';
+import { busApi, BusApiClient } from '../api/client';
+import { CONNECTION_ID } from '../domain/namespaces';
+import type { NamespaceMention } from '../../server/namespaces';
 import { buildHashRoute, parseHashRoute, scopeKeyOf, sentenceLimitFromConfig, sortRoomsByActivity } from '../domain/selectors';
 import type {
   AppRoute,
@@ -25,6 +27,10 @@ import type {
  * Pages bind signals; atoms/molecules/organisms remain strictly presentational.
  */
 
+// Each switch creates a separate API binding. Compare the generation as
+// well as the profile, so a late response from A cannot land after A → B → A.
+let generation = 0;
+const locations = new Map<string, AppRoute>();
 const THEME_KEY = 'agent-bus.ui.theme';
 
 export const snapshotSignal = signal<UiSnapshot | null>(null);
@@ -51,6 +57,9 @@ export const connectionSignal = computed<ConnectionState>(() => {
 export const routeSignal = signal<AppRoute>(
   typeof window !== 'undefined' ? parseHashRoute(window.location.hash) : parseHashRoute('#/inbox'),
 );
+
+const initialId = routeSignal.value.connectionId;
+let client = initialId === undefined ? busApi : new BusApiClient('.', initialId);
 
 export const themeSignal = signal<ThemePreference>(readStoredTheme());
 /** The sidebar drawer on narrow screens. */
@@ -208,6 +217,7 @@ function isNarrow(): boolean {
 export function navigate(next: Partial<AppRoute>): void {
   const cur = routeSignal.value;
   const merged: AppRoute = {
+    ...(cur.connectionId === undefined ? {} : { connectionId: cur.connectionId }),
     tab: next.tab ?? cur.tab,
     trace: next.trace ?? cur.trace,
     selection: next.selection !== undefined ? next.selection : cur.selection,
@@ -247,6 +257,20 @@ export function navigateTab(tab: NavTab): void {
 
 function applyIncomingSnapshot(snap: UiSnapshot): void {
   batch(() => {
+    // Make a legacy entry link shareable for the actual named profile.
+    const id = snap.status.connectionId;
+    if (routeSignal.value.connectionId === undefined && id && CONNECTION_ID.test(id)) {
+      routeSignal.value = { ...routeSignal.value, connectionId: id };
+      window.history.replaceState(null, '', buildHashRoute(routeSignal.value));
+      client = new BusApiClient('.', id);
+      // A reconnect must remain bound even if the server default changes.
+      const scoped = client;
+      queueMicrotask(() => {
+        if (client !== scoped || !closeConnection) return;
+        closeConnection();
+        closeConnection = openConnection();
+      });
+    }
     snapshotSignal.value = snap;
     loadStatusSignal.value = 'ready';
     loadErrorSignal.value = null;
@@ -312,7 +336,7 @@ export async function refreshSnapshot(): Promise<void> {
   request.signal.addEventListener('abort', () => clearTimeout(timeout), { once: true });
   loadStatusSignal.value = snapshotSignal.value ? 'ready' : 'loading';
   try {
-    const snap = await busApi.getSnapshot(request.signal);
+    const snap = await client.getSnapshot(request.signal);
     if (snapshotRequest === request) applyIncomingSnapshot(snap);
   } catch (err: unknown) {
     if (snapshotRequest !== request) return;
@@ -334,9 +358,11 @@ export async function refreshSnapshot(): Promise<void> {
 let archivedFetchPromise: Promise<void> | null = null;
 export async function loadArchivedRooms(): Promise<void> {
   if (archivedFetchPromise) return archivedFetchPromise;
-  archivedFetchPromise = busApi
+  const started = generation;
+  archivedFetchPromise = client
     .getArchivedRooms()
     .then((archived) => {
+      if (started !== generation) return;
       const snap = snapshotSignal.value;
       if (!snap || archived.length === 0) return;
       const byName = new Map(snap.rooms.map((r) => [r.name, r]));
@@ -351,6 +377,7 @@ export async function loadArchivedRooms(): Promise<void> {
       };
     })
     .catch((err: unknown) => {
+      if (started !== generation) return;
       archivedFetchPromise = null;
       pushToast(`Could not load archived rooms: ${err instanceof Error ? err.message : String(err)}`, 'error');
     });
@@ -358,11 +385,14 @@ export async function loadArchivedRooms(): Promise<void> {
 }
 
 export async function loadDoctor(offline = false): Promise<void> {
+  const started = generation;
   doctorStateSignal.value = { ...doctorStateSignal.value, status: 'loading', error: null };
   try {
-    const report = await busApi.getDoctor(offline);
+    const report = await client.getDoctor(offline);
+    if (started !== generation) return;
     doctorStateSignal.value = { status: 'ready', data: report, error: null };
   } catch (err: unknown) {
+    if (started !== generation) return;
     doctorStateSignal.value = {
       ...doctorStateSignal.value,
       status: 'error',
@@ -378,24 +408,27 @@ let sentenceLimitRequested = false;
 /** Reads the sentence limit once, for the composer's plain-language hint. */
 export function ensureSentenceLimit(): void {
   if (sentenceLimitRequested) return;
+  const started = generation;
   sentenceLimitRequested = true;
-  busApi.getConfigExplain().then(
+  client.getConfigExplain().then(
     (rows) => {
-      sentenceLimitSignal.value = sentenceLimitFromConfig(rows);
+      if (started === generation) sentenceLimitSignal.value = sentenceLimitFromConfig(rows);
     },
     () => {
-      sentenceLimitRequested = false;
+      if (started === generation) sentenceLimitRequested = false;
     },
   );
 }
 
 export async function loadConfigAndTopology(): Promise<void> {
+  const started = generation;
   configStateSignal.value = { ...configStateSignal.value, status: 'loading', error: null };
   topologyStateSignal.value = { ...topologyStateSignal.value, status: 'loading', error: null };
   const [cfgRes, topoRes] = await Promise.allSettled([
-    busApi.getConfigExplain(),
-    busApi.getNatsTopology(),
+    client.getConfigExplain(),
+    client.getNatsTopology(),
   ]);
+  if (started !== generation) return;
   if (cfgRes.status === 'fulfilled') {
     configStateSignal.value = { status: 'ready', data: cfgRes.value, error: null };
     sentenceLimitSignal.value = sentenceLimitFromConfig(cfgRes.value);
@@ -422,13 +455,14 @@ export async function loadConfigAndTopology(): Promise<void> {
  * left is dropped, so it can never overwrite the detail you opened next.
  */
 export async function loadExtensionDetail(name: string): Promise<void> {
+  const started = generation;
   extensionDetailSignal.value = { name, status: 'loading', data: null, error: null };
   try {
-    const detail = await busApi.getExtensionDetail(name);
-    if (extensionDetailSignal.value.name !== name) return;
+    const detail = await client.getExtensionDetail(name);
+    if (started !== generation || extensionDetailSignal.value.name !== name) return;
     extensionDetailSignal.value = { name, status: 'ready', data: detail, error: null };
   } catch (err: unknown) {
-    if (extensionDetailSignal.value.name !== name) return;
+    if (started !== generation || extensionDetailSignal.value.name !== name) return;
     extensionDetailSignal.value = {
       name,
       status: 'error',
@@ -439,13 +473,14 @@ export async function loadExtensionDetail(name: string): Promise<void> {
 }
 
 export async function loadExtensionLogs(name: string): Promise<void> {
+  const started = generation;
   extensionLogsSignal.value = { name, status: 'loading', data: null, error: null };
   try {
-    const logs = await busApi.getExtensionLogs(name);
-    if (extensionLogsSignal.value.name !== name) return;
+    const logs = await client.getExtensionLogs(name);
+    if (started !== generation || extensionLogsSignal.value.name !== name) return;
     extensionLogsSignal.value = { name, status: 'ready', data: logs, error: null };
   } catch (err: unknown) {
-    if (extensionLogsSignal.value.name !== name) return;
+    if (started !== generation || extensionLogsSignal.value.name !== name) return;
     extensionLogsSignal.value = {
       name,
       status: 'error',
@@ -491,6 +526,8 @@ export async function runOperatorAction(
   payload: Readonly<Record<string, unknown>> = {},
   options: ActionOptions = {},
 ): Promise<ActionOutcome> {
+  const started = generation;
+  const left = { ok: false, error: 'The connection changed. Check the original namespace before retrying.' };
   const key = busyKey(action, options.target ?? targetOf(payload));
   const isCompose = action === 'send' || action === 'reply';
   if (isCompose) {
@@ -498,7 +535,8 @@ export async function runOperatorAction(
   }
   setBusy(key, true);
   try {
-    const res = await busApi.executeAction<Record<string, unknown> | undefined>(action, payload);
+    const res = await client.executeAction<Record<string, unknown> | undefined>(action, payload);
+    if (started !== generation) return left;
     if (isCompose && res && Array.isArray(res['notices'])) {
       const notices = res['notices'].filter(
         (n): n is string => typeof n === 'string' && n.trim().length > 0,
@@ -508,11 +546,12 @@ export async function runOperatorAction(
     if (options.success) pushToast(options.success);
     return { ok: true, error: null };
   } catch (err: unknown) {
+    if (started !== generation) return left;
     const message = err instanceof Error ? err.message : String(err);
     pushToast(`${options.failure ?? `Could not run ${action.replace(/_/g, ' ')}`}: ${message}`, 'error');
     return { ok: false, error: message };
   } finally {
-    setBusy(key, false);
+    if (started === generation) setBusy(key, false);
   }
 }
 
@@ -526,6 +565,117 @@ export function roomPresence(snapshot: UiSnapshot | null, roomName: string): Pre
     member.status === 'member' && member.address === snapshot?.status.identity,
   );
   return roomName && !joined ? { presence: 'viewing', viewing_room: roomName } : { clear_viewing: true, presence: 'active' };
+}
+
+function sendPresence(clear: boolean, keepalive = false): void {
+  if (modeSignal.value !== 'operator' || (!clear && connectionSignal.value.status !== 'connected')) return;
+  const r = routeSignal.value;
+  const roomName = !clear && r.tab === 'rooms' && r.trace.kind === 'room' ? r.trace.name : '';
+  const payload = roomPresence(snapshotSignal.value, roomName);
+  void client.executeAction('presence', payload, keepalive).catch(() => {});
+}
+
+let closeConnection: (() => void) | null = null;
+
+function openConnection(): () => void {
+  if (routeSignal.value.connectionId !== undefined && !CONNECTION_ID.test(routeSignal.value.connectionId)) {
+    const reason = 'Invalid namespace link. Choose an available connection.';
+    streamSignal.value = { status: 'disconnected', attempt: 0, reason };
+    loadErrorSignal.value = reason;
+    loadStatusSignal.value = 'error';
+    return cancelSnapshotRequest;
+  }
+  // The first event already carries the entire view. Fall back to HTTP only
+  // when the stream is delayed, for example by an intermediary buffering it.
+  let bootstrap: ReturnType<typeof setTimeout> | null = null;
+  const cancelBootstrap = (): void => {
+    if (bootstrap !== null) clearTimeout(bootstrap);
+    bootstrap = null;
+    cancelSnapshotRequest();
+  };
+
+  const stopStream = client.connectStream({
+    onSnapshot(snap) {
+      cancelBootstrap();
+      applyIncomingSnapshot(snap);
+    },
+    onStateChange(status, attempt, reason) {
+      if (status === 'disconnected') cancelBootstrap();
+      if (status === 'connecting' && !snapshotSignal.value && bootstrap === null) {
+        bootstrap = setTimeout(() => {
+          bootstrap = null;
+          if (!snapshotRequest) void refreshSnapshot();
+        }, 1500);
+      }
+      streamSignal.value = { status, attempt, reason };
+    },
+  });
+
+  return () => {
+    cancelBootstrap();
+    stopStream();
+  };
+}
+
+function resetConnectionState(): void {
+  generation++;
+  snapshotSignal.value = null;
+  loadStatusSignal.value = 'loading';
+  loadErrorSignal.value = null;
+  streamSignal.value = { status: 'connecting', attempt: 0, reason: null };
+  replyTargetIdSignal.value = null;
+  messageJumpSignal.value = null;
+  composerNoticesSignal.value = [];
+  toastsSignal.value = [];
+  busyKeysSignal.value = new Set();
+  archivedFetchPromise = null;
+  sentenceLimitRequested = false;
+  sentenceLimitSignal.value = null;
+  doctorStateSignal.value = { status: 'ready', data: null, error: null };
+  configStateSignal.value = { status: 'loading', data: [], error: null };
+  topologyStateSignal.value = { status: 'loading', data: null, error: null };
+  extensionDetailSignal.value = { name: null, status: 'loading', data: null, error: null };
+  resetExtensionLogs();
+  paletteOpenSignal.value = false;
+}
+
+function applyRoute(target: AppRoute): void {
+  const previous = routeSignal.value;
+  const changing = previous.connectionId !== target.connectionId;
+  batch(() => {
+    if (changing) {
+      const id = previous.connectionId ?? snapshotSignal.value?.status.connectionId;
+      if (id) locations.set(id, previous);
+      sendPresence(true, true);
+      closeConnection?.();
+      resetConnectionState();
+      client = target.connectionId === undefined ? busApi : new BusApiClient('.', target.connectionId);
+    } else if (target.tab !== previous.tab || scopeKeyOf(target.trace) !== scopeKeyOf(previous.trace)) {
+      replyTargetIdSignal.value = null;
+      messageJumpSignal.value = null;
+    }
+    routeSignal.value = target;
+    sideOpenSignal.value = false;
+    if (target.selection || isNarrow()) detailsOpenSignal.value = Boolean(target.selection);
+    if (changing) closeConnection = openConnection();
+  });
+}
+
+/** The active profile is a property of this tab, never a global server setting. */
+export function switchNamespace(id: string, mention?: NamespaceMention): void {
+  if (!CONNECTION_ID.test(id)) return;
+  if (!mention && id === (routeSignal.value.connectionId ?? snapshotSignal.value?.status.connectionId)) return;
+  const previous = locations.get(id);
+  const target: AppRoute = {
+    ...(mention ? parseHashRoute('#/room/' + encodeURIComponent(mention.room)) : previous ?? parseHashRoute('#/inbox')),
+    connectionId: id,
+  };
+  const hash = buildHashRoute(target);
+  if (window.location.hash !== hash) window.history.pushState(null, '', hash);
+  batch(() => {
+    applyRoute(target);
+    if (mention) messageJumpSignal.value = mention.id;
+  });
 }
 
 export function startStoreLifecycle(): () => void {
@@ -560,10 +710,7 @@ export function startStoreLifecycle(): () => void {
   sideMq?.addEventListener('change', onSideChange);
 
   const onHashChange = (): void => {
-    const target = parseHashRoute(window.location.hash);
-    routeSignal.value = target;
-    sideOpenSignal.value = false;
-    if (target.selection || isNarrow()) detailsOpenSignal.value = Boolean(target.selection);
+    applyRoute(parseHashRoute(window.location.hash));
   };
   window.addEventListener('hashchange', onHashChange);
   window.addEventListener('popstate', onHashChange);
@@ -586,40 +733,10 @@ export function startStoreLifecycle(): () => void {
   };
   window.addEventListener('keydown', onKeyDown);
 
-  // The first event already carries the entire view. Fall back to HTTP only
-  // when the stream is delayed, for example by an intermediary buffering it.
-  let bootstrap: ReturnType<typeof setTimeout> | null = null;
-  const cancelBootstrap = (): void => {
-    if (bootstrap !== null) clearTimeout(bootstrap);
-    bootstrap = null;
-    cancelSnapshotRequest();
-  };
-
-  const stopStream = busApi.connectStream({
-    onSnapshot(snap) {
-      cancelBootstrap();
-      applyIncomingSnapshot(snap);
-    },
-    onStateChange(status, attempt, reason) {
-      if (status === 'disconnected') cancelBootstrap();
-      if (status === 'connecting' && !snapshotSignal.value && bootstrap === null) {
-        bootstrap = setTimeout(() => {
-          bootstrap = null;
-          if (!snapshotRequest) void refreshSnapshot();
-        }, 1500);
-      }
-      streamSignal.value = { status, attempt, reason };
-    },
-  });
-
-  // Operator viewing presence heartbeat (operator mode only, active room + visible tab)
-  const sendPresence = (clear: boolean, keepalive = false): void => {
-    if (modeSignal.value !== 'operator' || (!clear && connectionSignal.value.status !== 'connected')) return;
-    const r = routeSignal.value;
-    const roomName = !clear && r.tab === 'rooms' && r.trace.kind === 'room' ? r.trace.name : '';
-    const payload = roomPresence(snapshotSignal.value, roomName);
-    void busApi.executeAction('presence', payload, keepalive).catch(() => {});
-  };
+  const initial = parseHashRoute(window.location.hash);
+  routeSignal.value = initial;
+  client = initial.connectionId === undefined ? busApi : new BusApiClient('.', initial.connectionId);
+  closeConnection = openConnection();
 
   const presenceTimer = setInterval(() => {
     if (document.visibilityState === 'visible') {
@@ -642,8 +759,11 @@ export function startStoreLifecycle(): () => void {
   window.addEventListener('pagehide', onPageHide);
 
   return () => {
-    cancelBootstrap();
-    stopStream();
+    closeConnection?.();
+    closeConnection = null;
+    generation++;
+    client = busApi;
+    locations.clear();
     clearInterval(presenceTimer);
     mq?.removeEventListener('change', onMediaChange);
     narrowMq?.removeEventListener('change', onNarrowChange);

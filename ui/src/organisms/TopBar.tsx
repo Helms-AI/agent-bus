@@ -4,6 +4,7 @@ import { StatusLight } from '../atoms/StatusLight';
 import type { ConnectionState, LightState, OperatorAttribution, ThemePreference, UiMode } from '../domain/types';
 
 export interface TopBarProps {
+  readonly namespaceControl?: JSX.Element;
   readonly connection: ConnectionState;
   readonly mode: UiMode;
   readonly actingOperator: OperatorAttribution | null;
@@ -36,6 +37,7 @@ export function connectionWords(connection: ConnectionState): { readonly light: 
 
 /** The bar across the top: the way home, search, the bus connection, and the switches for this page. */
 export function TopBar({
+  namespaceControl,
   connection,
   mode,
   actingOperator,
@@ -98,6 +100,7 @@ export function TopBar({
         </span>
         <span>Agent Bus</span>
       </a>
+      {namespaceControl}
       <button className="ck-search" aria-label="Search messages, rooms, agents and commands" type="button" aria-haspopup="dialog" onClick={onOpenPalette}>
         <svg viewBox="0 0 16 16" aria-hidden="true">
           <circle cx="7" cy="7" r="4.5" />

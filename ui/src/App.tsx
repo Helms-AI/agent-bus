@@ -1,6 +1,9 @@
 import { roomAudience } from '../server/attention';
+import { namespaceHref } from './domain/namespaces';
+import { directorySignal, namespaceRows, startNamespaceDirectory } from './state/namespaceDirectory';
+import { NamespaceSwitcher } from './organisms/NamespaceSwitcher';
 import { mentionReads } from './state/mentionReads';
-import type { JSX } from 'preact';
+import { Fragment, type JSX } from 'preact';
 import { useEffect } from 'preact/hooks';
 import {
   activePausedAdapters,
@@ -50,6 +53,7 @@ import {
   sideOpenSignal,
   snapshotSignal,
   startStoreLifecycle,
+  switchNamespace,
   themeSignal,
   toastsSignal,
 } from './state/store';
@@ -68,9 +72,13 @@ const IS_MAC = typeof navigator !== 'undefined' && /Mac|iP(hone|ad|od)/.test(nav
 
 export function App(): JSX.Element {
   useEffect(() => startStoreLifecycle(), []);
+  useEffect(() => startNamespaceDirectory(), []);
 
   const snap = snapshotSignal.value;
   const route = routeSignal.value;
+  const directory = directorySignal.value;
+  const namespaces = namespaceRows(directory, snap);
+  const activeId = route.connectionId ?? snap?.status.connectionId ?? directory?.defaultId ?? '';
   const conn = connectionSignal.value;
   const mode = modeSignal.value;
   const operator = actingOperatorSignal.value;
@@ -124,7 +132,7 @@ export function App(): JSX.Element {
       : null;
 
   const pausedAdapters = activePausedAdapters(snap?.adapters ?? []);
-  const attention = busAttention(snap);
+  const attention = busAttention(snap).map((item) => ({ ...item, href: namespaceHref(item.href, route.connectionId) }));
 
   const paletteItems: PaletteItem[] = paletteOpen ? [
     ...(hasIdentity
@@ -134,6 +142,10 @@ export function App(): JSX.Element {
           { id: 'go:timeouts', label: 'Timeouts', group: 'Mailbox', onSelect: () => navigateTrace({ kind: 'timeouts' }) },
         ]
       : []),
+    ...namespaces.filter((row) => row.id !== activeId).map((row) => ({
+      id: 'namespace:' + row.id, label: row.namespace || row.id, detail: row.id,
+      keywords: row.id, group: 'Switch namespace', onSelect: () => switchNamespace(row.id),
+    })),
     ...VIEWS.map((v) => ({ id: `view:${v.tab}`, label: v.label, group: 'Bus view', onSelect: () => navigateTab(v.tab) })),
     ...rooms.map((room) => ({
       id: `room:${room.name}`,
@@ -210,6 +222,11 @@ export function App(): JSX.Element {
       }}
       topBar={
         <TopBar
+          namespaceControl={
+            <NamespaceSwitcher namespaces={namespaces} activeId={activeId} mode={mode}
+              onSelect={(id) => switchNamespace(id)} onJump={switchNamespace}
+              onJoin={() => navigate({ tab: 'enrollment', params: { join: '1' }, selection: null })} />
+          }
           connection={conn}
           mode={mode}
           actingOperator={operator}
@@ -218,7 +235,7 @@ export function App(): JSX.Element {
           sideOpen={sideOpen}
           detailsOpen={detailsOpen}
           isMac={IS_MAC}
-          homeHref={scopePath(homeScope)}
+          homeHref={namespaceHref(scopePath(homeScope), route.connectionId)}
           onHome={() => navigateTrace(homeScope)}
           onToggleSide={() => {
             sideOpenSignal.value = !sideOpenSignal.value;
@@ -234,6 +251,8 @@ export function App(): JSX.Element {
       }
       sidebar={
         <Sidebar
+          key={activeId}
+          connectionId={route.connectionId}
           tab={route.tab}
           scope={route.trace}
           hasIdentity={hasIdentity}
@@ -270,6 +289,7 @@ export function App(): JSX.Element {
       }
       banner={
         <KillSwitchBanner
+          key={activeId}
           pausedAdapters={pausedAdapters}
           mode={mode}
           busy={isBusy('adapter_resume', pausedAdapters.find((a) => a.adapter === 'ALL') ? 'ALL' : pausedAdapters[0]?.adapter ?? '')}
@@ -278,9 +298,10 @@ export function App(): JSX.Element {
           }
         />
       }
-      main={page}
+      main={<Fragment key={activeId}>{page}</Fragment>}
       details={
         <DetailsPanel
+          key={activeId}
           context={<DetailsContext />}
           attention={attention}
           onFollowAttention={() => {
@@ -294,6 +315,7 @@ export function App(): JSX.Element {
       dock={<ToastStack toasts={toasts} onDismiss={dismissToast} />}
       palette={
         <CommandPalette
+          key={activeId}
           open={paletteOpen}
           items={paletteItems}
           onClose={() => {

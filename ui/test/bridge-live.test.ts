@@ -431,3 +431,25 @@ describe('live console reconciliation', () => {
     expect(read).not.toHaveBeenCalled();
   });
 });
+
+describe('connection labels', () => {
+  it('does not advertise a standby namespace or one destination for several routes', async () => {
+    const { facade, read } = fixture();
+    const backbone = { type: 'nats', adapter: 'east', namespace: 'development', servers: ['tls://example.test:4222'] };
+    try {
+      for (const routes of [['west'], ['east', 'west'], ['east']]) {
+        read.mockImplementation(async name => name === 'status' ? { backbone: { ...backbone, primary_routes: routes } } : []);
+        await facade.refreshAll();
+        const { status } = facade.getSnapshot();
+        if (routes.length === 1 && routes[0] === 'east') {
+          expect(status.namespace).toBe('development');
+        } else {
+          expect(status.namespace).toBeUndefined();
+          expect(status.endpointHost).toBeNull();
+        }
+      }
+    } finally {
+      await facade.stop();
+    }
+  });
+});

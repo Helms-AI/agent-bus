@@ -1,3 +1,5 @@
+import { JoinNamespace } from '../organisms/JoinNamespace';
+import { directorySignal } from '../state/namespaceDirectory';
 import { RemoteInvite } from '../organisms/RemoteInvite';
 import { Avatar } from '../atoms/Avatar';
 import { Badge } from '../atoms/Badge';
@@ -37,6 +39,13 @@ export function EnrollmentPage() {
   const status = loadStatusSignal.value;
   const error = loadErrorSignal.value;
   const route = routeSignal.value;
+  if (route.params['join'] === '1') {
+    return (
+      <BusViewTemplate header={<ViewHeader title="Enrollment" subtitle="Connect a trusted operator profile." />}>
+        <JoinNamespace profiles={directorySignal.value?.namespaces.map((row) => row.id) ?? []} />
+      </BusViewTemplate>
+    );
+  }
   const auto = autoWords(snap?.enrollment.autoApprove ?? { state: 'off', ruleCount: 0 });
   const pending = snap?.enrollment.pending ?? [];
   const selected = route.selection?.kind === 'enroll' ? route.selection.id : null;

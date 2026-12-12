@@ -79,6 +79,14 @@ function optStr(payload: Readonly<Record<string, unknown>>, key: string, maxLen 
   return trimmed.length > 0 ? trimmed : null;
 }
 
+// Values used as positional CLI arguments must never become flags such as
+// --profile or --config. Flag values are consumed separately by the CLI.
+function positional(payload: Readonly<Record<string, unknown>>, key: string): string {
+  const value = reqStr(payload, key, 128);
+  if (value.startsWith('-')) throw createActionError(400, 'invalid_payload', `Invalid ${key}`);
+  return value;
+}
+
 function operatorFlags(operator: OperatorAttribution | null): string[] {
   if (!operator) {
     throw createActionError(403, 'operator_required', 'Configured operator identity is required');
@@ -207,7 +215,7 @@ export const ACTIONS: Readonly<Record<ActionName, ActionDefinition>> = {
     mode: 'operator',
     refreshAfter: true,
     toArgs(payload, operator) {
-      const id = reqStr(payload, 'id', 128);
+      const id = positional(payload, 'id');
       return ['ack', ...operatorFlags(operator), id];
     },
   },
@@ -234,7 +242,7 @@ export const ACTIONS: Readonly<Record<ActionName, ActionDefinition>> = {
       if (!ROOM_NAME_RE.test(room)) {
         throw createActionError(400, 'invalid_payload', 'Invalid room name');
       }
-      const member = reqStr(payload, 'member', 128);
+      const member = positional(payload, 'member');
       return ['room', 'invite', ...operatorFlags(operator), room, member];
     },
   },

@@ -61,7 +61,12 @@ const TOOL_TO_CLI: Readonly<Record<string, (args: Record<string, unknown>) => st
     ...(a['state'] === 'archived' ? ['--state', 'archived'] : ['--all']),
     ...(a['no_register'] ? ['--no-register'] : []),
   ],
-  room_members: (a) => ['room', 'members', String(a['name'] ?? a['room'] ?? '')],
+  room_members: (a) => {
+    // A wiretap may supply the room name. Keep it out of CLI option parsing.
+    const room = String(a['name'] ?? a['room'] ?? '');
+    if (room.startsWith('-')) throw new Error('Invalid room name');
+    return ['room', 'members', room];
+  },
   inbox: (a) => {
     const out = ['inbox'];
     if (a['all']) out.push('--all');
@@ -100,7 +105,20 @@ export function buildBusChildEnv(
   envExtra?: Readonly<Record<string, string>>,
 ): NodeJS.ProcessEnv {
   const out: NodeJS.ProcessEnv = { ...baseEnv };
-  if (config.mode === 'readonly') {
+  if (config.binding) {
+    // A child is bound to a trusted profile, never to the invoking agent,
+    // project or another console connection's state directory.
+    for (const key of [
+      'AGENT_BUS_UI_PROFILES', 'AGENT_BUS_UI_WIRETAP', 'AGENT_BUS_AGENT', 'AGENT_BUS_ROOT',
+      'AGENT_BUS_CONNECTION_ID', 'AGENT_BUS_VIEWING_ROOM', 'AGENT_BUS_PRESENCE', 'AGENT_BUS_ACTOR_KIND',
+      'AGENT_BUS_OPERATOR_HANDLE', 'AGENT_BUS_OPERATOR_NAME', 'AGENT_BUS_OPERATOR_EMAIL',
+    ]) delete out[key];
+    out['AGENT_BUS_NO_PROJECT_CONFIG'] = '1';
+    out['AGENT_BUS_CONFIG'] = config.binding.configPath;
+    if (config.binding.root) out['AGENT_BUS_ROOT'] = config.binding.root;
+  }
+  if (config.profile) out['AGENT_BUS_PROFILE'] = config.profile;
+  if (config.mode === 'readonly' || (config.binding && !config.configuredOperator && !envExtra)) {
     out['AGENT_BUS_NO_REGISTER'] = '1';
   } else if (config.configuredOperator) {
     out['AGENT_BUS_ACTOR_KIND'] = 'operator';
@@ -118,11 +136,14 @@ export function buildBusChildEnv(
   const handle = parseOperatorHandle(out['AGENT_BUS_OPERATOR_HANDLE']);
   if (config.mode === 'operator' && handle) {
     const pin = baseEnv['AGENT_BUS_SESSION_ID'];
-    const linked = !config.trustProxy && !config.operatorHeader && !config.operatorNameHeader &&
+    const linked = (!config.binding || baseEnv['AGENT_BUS_PROFILE']?.trim() === config.profile) &&
+      !config.trustProxy && !config.operatorHeader && !config.operatorNameHeader &&
       baseEnv['AGENT_BUS_ACTOR_KIND'] === 'operator' &&
       parseOperatorHandle(baseEnv['AGENT_BUS_OPERATOR_HANDLE']) === handle &&
       handle === config.configuredOperator?.handle;
-    out['AGENT_BUS_SESSION_ID'] = linked && pin?.trim() ? pin : `ui-operator-${handle}`;
+    const session = config.binding ? `ui-operator-${config.profile}:${handle}` : `ui-operator-${handle}`;
+    out['AGENT_BUS_SESSION_ID'] = linked && pin?.trim() ? pin : session;
+    if (handle !== config.configuredOperator?.handle) delete out['AGENT_BUS_OPERATOR_EMAIL'];
     if (!out['AGENT_BUS_HOST']) out['AGENT_BUS_HOST'] = 'operator';
   } else {
     delete out['AGENT_BUS_SESSION_ID'];

@@ -1,8 +1,15 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { buildHashRoute, parseHashRoute } from '../src/domain/selectors';
 import { busApi } from '../src/api/client';
 import type { UiSnapshot } from '../src/domain/types';
 import {
+  composerNoticesSignal,
   connectionSignal,
+  ensureSentenceLimit,
+  navigateTrace,
+  runOperatorAction,
+  sentenceLimitSignal,
+  switchNamespace,
   loadErrorSignal,
   loadStatusSignal,
   refreshSnapshot,
@@ -315,5 +322,83 @@ describe('snapshot refresh races', () => {
     expect(request.mock.calls[2]?.[0]?.aborted).toBe(true);
     expect(snapshotSignal.value?.archivedRoomsCount).toBe(1);
     expect(vi.getTimerCount()).toBe(0);
+  });
+});
+
+describe('namespace navigation', () => {
+  const profile = (id: string): UiSnapshot['status'] => ({
+    ...snapshot().status, identity: 'operator', connectionId: id, busMode: 'nats', namespace: 'development',
+  });
+
+  afterEach(() => {
+    window.history.replaceState(null, '', '#/inbox');
+    routeSignal.value = parseHashRoute('#/inbox');
+  });
+
+  it('pins the initial default, carries links, and restores the previous location on switching back', async () => {
+    current().send(28, { status: profile('east') });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(current().url).toBe('./api/namespaces/east/events');
+    current().send(29, { status: profile('east') });
+    navigateTrace({ kind: 'room', name: 'messaging' });
+    expect(window.location.hash).toBe('#/namespace/east/room/messaging');
+    const east = current();
+    switchNamespace('west');
+    expect(east.closed).toBe(true);
+    expect(snapshotSignal.value).toBeNull();
+    expect(current().url).toBe('./api/namespaces/west/events');
+    east.send(30, { status: profile('east') });
+    expect(snapshotSignal.value).toBeNull();
+    current().send(1, { status: profile('west') });
+    expect(snapshotSignal.value?.status.connectionId).toBe('west');
+    switchNamespace('east');
+    expect(window.location.hash).toBe('#/namespace/east/room/messaging');
+    expect(current().url).toBe('./api/namespaces/east/events');
+    current().send(1, { status: profile('west') });
+    expect(snapshotSignal.value).toBeNull();
+    expect(connectionSignal.value.status).toBe('reconnecting');
+  });
+
+  it('rejects path aliases and never dispatches malformed links to the default bus', async () => {
+    for (const id of ['..', '%2e%2e', 'east%2Fwest', '']) {
+      window.history.replaceState(null, '', '#/namespace/' + id + '/room/messaging');
+      window.dispatchEvent(new Event('hashchange'));
+      expect(snapshotSignal.value).toBeNull();
+      expect(loadStatusSignal.value).toBe('error');
+      expect((await runOperatorAction('ack', { id: 'same' })).ok).toBe(false);
+    }
+    expect(fetch).not.toHaveBeenCalled();
+    expect(streams).toHaveLength(1);
+  });
+
+  it('drops stale actions and delayed config after returning to the original alias', async () => {
+    let deliver = (_response: Response): void => {};
+    let accept = (_response: Response): void => {};
+    const waiting = new Promise<Response>((resolve) => { deliver = resolve; });
+    const config = new Promise<Response>((resolve) => { accept = resolve; });
+    vi.mocked(fetch).mockReturnValueOnce(waiting).mockReturnValueOnce(config)
+      .mockResolvedValue(new Response('{"ok":true,"result":{}}'));
+    switchNamespace('east');
+    current().send(1, { status: profile('east') });
+    const action = runOperatorAction('reply', { id: 'same' });
+    ensureSentenceLimit();
+    expect(vi.mocked(fetch).mock.calls[0]?.[0]).toBe('./api/namespaces/east/actions/reply');
+    expect(vi.mocked(fetch).mock.calls[1]?.[0]).toBe('./api/namespaces/east/config');
+    switchNamespace('west');
+    current().send(1, { status: profile('west') });
+    switchNamespace('east');
+    current().send(1, { status: profile('east') });
+    deliver(new Response('{"ok":true,"result":{"notices":["old reply"]}}'));
+    accept(new Response('{"rows":[{"key":"plain_language.max_sentence_words","value":10}]}'));
+    expect((await action).ok).toBe(false);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(composerNoticesSignal.value).toEqual([]);
+    expect(sentenceLimitSignal.value).toBeNull();
+  });
+
+  it('round trips connection, room, envelope and filters with legacy links preserved', () => {
+    for (const link of ['#/room/ops', '#/namespace/east/room/ops?thread=t&sel=env%3Aabc', '#/namespace/west/agents']) {
+      expect(buildHashRoute(parseHashRoute(link))).toBe(link);
+    }
   });
 });

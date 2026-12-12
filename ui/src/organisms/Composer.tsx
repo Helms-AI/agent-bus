@@ -67,6 +67,7 @@ export interface ComposerReplyTarget {
 export interface ComposerProps {
   /** Changes when the place changes; the composer then shows that place's draft. */
   readonly scopeKey: string;
+  readonly destination?: string;
   readonly placeholder: string;
   readonly defaultTo: string;
   readonly room: string | null;
@@ -108,6 +109,7 @@ export function resolveComposerMarker(
  */
 export function Composer({
   scopeKey,
+  destination = '',
   placeholder,
   defaultTo,
   room,
@@ -267,6 +269,7 @@ export function Composer({
 
       {(audience || recipient) && (
         <AudiencePreview
+          destination={destination}
           room={audience}
           to={recipient}
           alerts={preview.members}

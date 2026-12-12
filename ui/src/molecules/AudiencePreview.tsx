@@ -2,6 +2,7 @@ import type { JSX } from 'preact';
 import type { MentionMember } from '../domain/mentions';
 
 export interface AudiencePreviewProps {
+  readonly destination?: string;
   readonly room: string | null;
   readonly to: string;
   readonly alerts: readonly MentionMember[];
@@ -12,7 +13,7 @@ export interface AudiencePreviewProps {
 }
 
 export function AudiencePreview({
-  room, to, alerts, responders, requiresAnswer, problem, onToggle,
+  destination, room, to, alerts, responders, requiresAnswer, problem, onToggle,
 }: AudiencePreviewProps): JSX.Element {
   const expected = alerts.filter((m) => responders.includes(m.address));
   const labels = (members: readonly MentionMember[]): string =>
@@ -22,6 +23,7 @@ export function AudiencePreview({
   return (
     <div className="ab-audience">
       <p role="status" aria-atomic="true">
+        {destination && <span>Via <b>{destination}</b></span>}
         <span>{room ? <>Everyone in <b>#{room}</b></> : <>Private to <b>{to}</b></>}</span>
         {alerts.length > 0 && <span>Alerts <b>{labels(alerts)}</b></span>}
         <span>Expected replies <b>{replies}</b></span>

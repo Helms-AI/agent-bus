@@ -17,8 +17,9 @@ import type { EnvelopeRecord, UiSnapshot } from '../src/domain/types';
 import { Envelope } from '../src/molecules/Envelope';
 import { Composer, EMPTY_DRAFT, type ComposerDraftValue, type ComposerSubmitPayload } from '../src/organisms/Composer';
 import { ConversationPage } from '../src/pages/ConversationPage';
-import { MentionReadStore } from '../src/state/mentionReads';
-import { draftsSignal, loadStatusSignal, roomPresence, routeSignal, snapshotSignal } from '../src/state/store';
+import { namespaceRows } from '../src/state/namespaceDirectory';
+import { MentionReadStore, mentionReads } from '../src/state/mentionReads';
+import { draftsSignal, loadStatusSignal, replyTargetIdSignal, roomPresence, routeSignal, snapshotSignal } from '../src/state/store';
 
 const operator = { handle: 'ryan', name: 'Ryan' };
 const room = 'checks';
@@ -174,6 +175,20 @@ describe('room attention', () => {
     expect(waitsForAnswer({ ...post, timedOut: true }, new Set([post.id]), partial)).toBe(false);
   });
 
+  it('isolates read markers for the same namespace, mailbox and message on different profiles', async () => {
+    const base = await snapshot();
+    const east = { ...base, status: { ...base.status, namespace: 'shared', connectionId: 'east' } };
+    const west = { ...base, status: { ...base.status, namespace: 'shared', connectionId: 'west' } };
+    const rows = [east, west].map((snap) => namespaceRows(null, snap)[0]!);
+    const directory = { defaultId: 'east', namespaces: rows };
+    expect(rows.map((r) => r.mentions.map((m) => m.id))).toEqual([['question'], ['question']]);
+    mentionReads.read(east, question.id);
+    expect(namespaceRows(directory, west).map((row) => row.mentions.length)).toEqual([0, 1]);
+    expect(new MentionReadStore().unread(east)).toHaveLength(0);
+    expect(new MentionReadStore().unread(west)).toHaveLength(1);
+    expect(namespaceRows(directory, { ...east, mode: 'readonly' }).flatMap((r) => r.mentions)).toEqual([]);
+  });
+
   it('deduplicates unread across reload and never treats viewing as an acknowledgement', async () => {
     const snap = await snapshot();
     const reads = new MentionReadStore();
@@ -264,6 +279,43 @@ function TestComposer({ members, send }: ComposerTestProps): JSX.Element {
 }
 
 describe('mention controls', () => {
+  it('keeps a retry with its draft and a private reply with its original parent across switches', async () => {
+    const snap = await snapshot();
+    loadStatusSignal.value = 'ready';
+    vi.spyOn(busApi, 'getConfigExplain').mockResolvedValue([]);
+    const send = vi.spyOn(busApi, 'executeAction').mockRejectedValue(new Error('no confirmation'));
+    const choose = (id: string): void => {
+      snapshotSignal.value = { ...snap, status: { ...snap.status, connectionId: id, namespace: 'team' } };
+      routeSignal.value = parseHashRoute('#/namespace/' + id + '/room/checks');
+      replyTargetIdSignal.value = null;
+    };
+    choose('east');
+    const view = render(<ConversationPage />);
+    const text = (): HTMLElement => view.getByRole('textbox', { name: 'Envelope body' });
+    const submit = async (): Promise<void> => {
+      await act(async () => { fireEvent.keyDown(text(), { key: 'Enter', ctrlKey: true }); });
+    };
+    fireEvent.input(text(), { target: { value: 'Same words' } });
+    await submit();
+    act(() => { replyTargetIdSignal.value = 'direct'; });
+    expect(text()).toHaveProperty('value', '');
+    fireEvent.input(text(), { target: { value: 'Private answer' } });
+    act(() => choose('west'));
+    expect(text()).toHaveProperty('value', '');
+    fireEvent.input(text(), { target: { value: 'Same words' } });
+    await submit();
+    act(() => choose('east'));
+    expect(text()).toHaveProperty('value', 'Same words');
+    await submit();
+    const ids = send.mock.calls.map(([, payload]) => payload?.['submissionId']);
+    expect(ids).toHaveLength(3);
+    expect(ids[0]).toBe(ids[2]);
+    expect(ids[0]).not.toBe(ids[1]);
+    act(() => { replyTargetIdSignal.value = 'direct'; });
+    expect(text()).toHaveProperty('value', 'Private answer');
+    act(() => { replyTargetIdSignal.value = null; });
+  });
+
   it('reuses a submission ID only when retrying the same unconfirmed message', async () => {
     snapshotSignal.value = await snapshot();
     routeSignal.value = parseHashRoute('#/room/checks');

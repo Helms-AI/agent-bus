@@ -263,6 +263,9 @@ export function DetailsContext() {
     const title = scope.kind === 'inbox' ? 'Inbox' : scope.kind === 'requests' ? 'Open requests' : 'Timeouts';
     return <Hint title={title} text="Select an envelope to see its details here." />;
   }
+  if (route.tab === 'enrollment' && route.params['join'] === '1') {
+    return <Hint title="Verify the invitation" text="Confirm the broker, namespace and room with the host. Keep passwords and private keys in your secret manager." />;
+  }
   const hints: Record<string, readonly [string, string]> = {
     agents: ['Agents and operators', 'Select a session to see its details here.'],
     records: ['Records', 'Select a record to see its claim, lease and refs here.'],

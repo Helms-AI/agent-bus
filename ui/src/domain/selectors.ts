@@ -1,3 +1,4 @@
+import { namespaceHref } from './namespaces';
 import { roomAudience } from '../../server/attention';
 import type {
   BusRecordItem,
@@ -638,13 +639,17 @@ export function serializeSelectionParam(sel: SelectionTarget | null): string | n
 export function parseHashRoute(hash: string): AppRoute {
   const cleaned = hash.replace(/^#\/?/, '');
   const [pathPart = '', queryPart = ''] = cleaned.split('?');
-  let segments = pathPart.split('/').filter(Boolean).map((s) => {
+  let segments = pathPart.split('/').map((s) => {
     try {
       return decodeURIComponent(s);
     } catch {
       return s;
     }
   });
+  const scoped = segments[0] === 'namespace';
+  const connectionId = scoped ? segments[1] ?? '' : undefined;
+  if (scoped) segments = segments.slice(2);
+  segments = segments.filter(Boolean);
   if (segments[0] === 'trace') segments = segments.slice(1);
   if (segments[0] === 'peers') segments = ['agents', ...segments.slice(1)];
 
@@ -670,7 +675,7 @@ export function parseHashRoute(hash: string): AppRoute {
     if (k !== 'sel' && v !== '') params[k] = v;
   }
 
-  return { tab, trace, selection, params };
+  return { tab, trace, selection, params, ...(connectionId === undefined ? {} : { connectionId }) };
 }
 
 export function scopePath(scope: TraceScope): string {
@@ -699,7 +704,7 @@ export function buildHashRoute(route: AppRoute): string {
   if (selStr) search.set('sel', selStr);
 
   const qs = search.toString();
-  return qs ? `${path}?${qs}` : path;
+  return namespaceHref(qs ? `${path}?${qs}` : path, route.connectionId);
 }
 
 export function scopeKeyOf(scope: TraceScope): string {

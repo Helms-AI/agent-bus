@@ -1,0 +1,261 @@
+// @vitest-environment node
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { request } from 'node:http';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { ATTENTION_REF } from '../server/attention';
+import { buildBusChildEnv, CliBusSource } from '../server/bus-source';
+import { loadConfig, type UiServerConfig } from '../server/config';
+import { createUiHttpServer } from '../server/http';
+import { NamespaceBridges, type NamespaceDirectory } from '../server/namespaces';
+
+const ts = '2026-10-04T13:00:00Z';
+const actor = {
+  AGENT_BUS_UI_MODE: 'operator', AGENT_BUS_ACTOR_KIND: 'operator',
+  AGENT_BUS_OPERATOR_HANDLE: 'reader', AGENT_BUS_SESSION_ID: 'linked-session',
+};
+let dir: string;
+
+function writeProfile(id: string, root?: string): void {
+  writeFileSync(join(dir, 'profiles', id + '.json'), JSON.stringify({ root }));
+}
+
+function settings(): NodeJS.ProcessEnv {
+  return {
+    ...actor, AGENT_BUS_UI_PROFILES: 'one, two', AGENT_BUS_PROFILE: 'two',
+    AGENT_BUS_CONFIG: join(dir, 'config.json'), AGENT_BUS_UI_WIRETAP: join(dir, 'tap-{profile}.jsonl'),
+    AGENT_BUS_AGENT: 'ambient', AGENT_BUS_ROOT: 'ambient', AGENT_BUS_CONNECTION_ID: 'ambient',
+  };
+}
+
+beforeEach(() => {
+  dir = realpathSync(mkdtempSync(join(tmpdir(), 'bus-profiles-')));
+  mkdirSync(join(dir, 'profiles'));
+  writeProfile('one', '../state/one');
+  writeProfile('two', '../state/two');
+});
+
+afterEach(() => {
+  vi.restoreAllMocks();
+  rmSync(dir, { recursive: true, force: true });
+});
+
+describe('trusted console connections', () => {
+  it('keeps single-connection settings and supports explicit allowlist ordering', () => {
+    const legacy = loadConfig(actor);
+    expect(legacy.connections).toHaveLength(1);
+    expect(buildBusChildEnv(legacy, actor)['AGENT_BUS_SESSION_ID']).toBe('linked-session');
+    expect(new NamespaceBridges(legacy).get()?.getSnapshot().status.connectionId).toBe('default');
+    expect(loadConfig({ ...settings(), AGENT_BUS_PROFILE: 'unlisted' }).profile).toBe('one');
+    expect(loadConfig({ AGENT_BUS_PROFILE: 'solo' }).connections[0]?.profile).toBe('solo');
+    expect(loadConfig({ AGENT_BUS_UI_PROFILES: 'solo' }).profile).toBe('solo');
+  });
+
+  it('binds each CLI and MCP environment to its own root, profile and operator session', () => {
+    const env = settings();
+    const config = loadConfig(env);
+    expect(config.profile).toBe('two');
+    expect(config.connections.map(c => c.wiretapPath)).toEqual(['one', 'two'].map(id => join(dir, 'tap-' + id + '.jsonl')));
+    for (const connection of config.connections) {
+      const child = buildBusChildEnv(connection, env);
+      const session = connection.profile === 'one' ? 'ui-operator-one:reader' : 'linked-session';
+      expect(child).toMatchObject({
+        AGENT_BUS_PROFILE: connection.profile, AGENT_BUS_HOST: 'operator',
+        AGENT_BUS_SESSION_ID: session, AGENT_BUS_ACTOR_KIND: 'operator',
+        AGENT_BUS_NO_PROJECT_CONFIG: '1', AGENT_BUS_ROOT: join(dir, 'state', connection.profile!),
+      });
+      for (const key of ['AGENT_BUS_AGENT', 'AGENT_BUS_CONNECTION_ID', 'AGENT_BUS_UI_PROFILES', 'AGENT_BUS_UI_WIRETAP']) {
+        expect(child[key]).toBeUndefined();
+      }
+      const proxy = buildBusChildEnv(connection, env, { AGENT_BUS_OPERATOR_HANDLE: 'someone' });
+      expect(proxy['AGENT_BUS_SESSION_ID']).toBe(`ui-operator-${connection.profile}:someone`);
+    }
+    expect(env).toEqual(settings());
+  });
+
+  it('prevents room names from overriding the CLI fallback profile', async () => {
+    const cli = new CliBusSource(loadConfig(settings()));
+    const run = vi.spyOn(cli, 'runCli').mockResolvedValue([]);
+    await expect(cli.callTool('room_members', { room: '--profile=unlisted' })).rejects.toThrow(/room name/);
+    expect(run).not.toHaveBeenCalled();
+  });
+
+  it('rejects unusable aliases, implicit and aliased roots, and shared wiretaps before connecting', () => {
+    for (const list of ['', 'one,', 'one,one', 'Upper', '.', '../one', 'a/b', 'a'.repeat(65)]) {
+      expect(() => loadConfig({ AGENT_BUS_UI_PROFILES: list })).toThrow(/AGENT_BUS_UI_PROFILES/);
+    }
+    expect(() => loadConfig({ ...settings(), AGENT_BUS_UI_WIRETAP: 'shared' })).toThrow(/wiretap/i);
+    writeProfile('two');
+    expect(() => loadConfig(settings())).toThrow(/explicit root/);
+    writeProfile('two', '../state/one');
+    expect(() => loadConfig(settings())).toThrow(/distinct profile roots/);
+    mkdirSync(join(dir, 'state'));
+    symlinkSync(join(dir, 'state'), join(dir, 'alias'), 'dir');
+    writeProfile('two', '../alias/one');
+    expect(() => loadConfig(settings())).toThrow(/distinct profile roots/);
+  });
+});
+
+interface Reply {
+  readonly status: number;
+  readonly body: string;
+}
+
+interface Fixture {
+  readonly read: (path: string, actor?: string) => Promise<Reply>;
+  readonly post: (path: string, payload: object) => Promise<Reply>;
+  readonly commands: string[];
+  readonly close: () => Promise<void>;
+}
+
+async function launch(config: UiServerConfig): Promise<Fixture> {
+  const commands: string[] = [];
+  const bridges = new NamespaceBridges(config, connection => {
+    const source = new CliBusSource(connection);
+    const id = connection.profile ?? 'default';
+    const backbone = id === 'one' ? { type: 'nats', namespace: 'deploy' } : { type: 'local' };
+    const question = {
+      id: 'q', room: 'ops', to: 'room:ops', from: id, ts, body: 'sensitive-' + id, subject: 'private',
+      needs: 'answer', signature_verified: true, mentioned: true,
+      refs: [ATTENTION_REF + 'mention=reader&responder=reader'],
+    };
+    vi.spyOn(source, 'callTool').mockImplementation(async name => {
+      if (name === 'status') return { identity: { mailbox: 'reader' }, backbone };
+      if (name === 'inbox') return [
+        question, question,
+        { ...question, id: 'info', needs: 'none', refs: [ATTENTION_REF + 'mention=reader'] },
+        { ...question, id: 'other', refs: [ATTENTION_REF + 'mention=other&responder=other'] },
+        { ...question, id: 'held', held: true }, { ...question, id: 'done', handled: true },
+        { ...question, id: 'dm', to: 'reader' }, { ...question, id: 'sender', from: 'reader' },
+        { ...question, id: 'unverified', signature_verified: false },
+        { ...question, id: 'room-only', mentioned: false },
+      ];
+      return [];
+    });
+    vi.spyOn(source, 'runCli').mockImplementation(async args => {
+      commands.push(id + '/' + args[0]);
+      return {};
+    });
+    return source;
+  });
+  await bridges.start();
+  const server = createUiHttpServer(config, bridges);
+  await new Promise<void>(done => server.listen(0, '127.0.0.1', done));
+  const address = server.address();
+  if (!address || typeof address === 'string') throw new Error('Missing test port');
+  const call = (path: string, actor?: string, payload?: object): Promise<Reply> => new Promise((resolve, reject) => {
+    const req = request({
+      hostname: '127.0.0.1', port: address.port, method: payload ? 'POST' : 'GET',
+      path, headers: actor ? { 'x-reader': actor } : {}, agent: false,
+    }, res => {
+      let body = '';
+      const complete = (): void => resolve({ status: res.statusCode ?? 0, body });
+      res.setEncoding('utf8');
+      res.on('data', (chunk: string) => {
+        body += chunk;
+        if (res.headers['content-type']?.startsWith('text/event-stream') && body.includes('event: snapshot')) {
+          complete();
+          res.destroy();
+        }
+      });
+      res.on('end', complete);
+      res.on('error', reject);
+    });
+    req.on('error', reject);
+    req.end(payload && JSON.stringify(payload));
+  });
+  return {
+    commands, read: call, post: (path, payload) => call(path, undefined, payload),
+    close: async () => {
+      await bridges.stop();
+      await new Promise<void>(done => server.close(() => done()));
+    },
+  };
+}
+
+describe('console namespace HTTP API', () => {
+  it('projects only verified, unhandled personal room metadata for the bound operator', async () => {
+    const f = await launch(loadConfig({ ...settings(), AGENT_BUS_UI_TRUST_PROXY: '1', AGENT_BUS_UI_OPERATOR_HEADER: 'x-reader' }));
+    try {
+      const expected: NamespaceDirectory = {
+        defaultId: 'two',
+        namespaces: ['one', 'two'].map(id => ({
+          id, namespace: id === 'one' ? 'deploy' : null, busMode: id === 'one' ? 'nats' : 'local',
+          identity: 'reader', connected: true, mentions: [
+            { id: 'q', room: 'ops', from: id, ts, requested: true },
+            { id: 'info', room: 'ops', from: id, ts, requested: false },
+          ],
+        })),
+      };
+      const data = await f.read('/api/namespaces', 'reader');
+      expect(data.status).toBe(200);
+      expect(JSON.parse(data.body)).toEqual(expected);
+      const other = await f.read('/api/namespaces', 'different');
+      expect(JSON.parse(other.body)).toEqual({
+        defaultId: 'two', namespaces: expected.namespaces.map(row => ({ ...row, identity: null, mentions: [] })),
+      });
+    } finally {
+      await f.close();
+    }
+  });
+
+  it('keeps overview, state, event streams and writes on the selected connection', async () => {
+    for (const id of ['one', 'two']) {
+      writeFileSync(join(dir, 'tap-' + id + '.jsonl'), JSON.stringify({
+        seq: 1, kind: 'post', signature_verified: true,
+        envelope: { id: 'tap', room: 'ops', to: 'ops', from: 'sender', body: 'tap-' + id },
+      }) + '\n');
+    }
+    const f = await launch(loadConfig(settings()));
+    try {
+      for (const [prefix, id] of [['/api', 'two'], ['/api/namespaces/one', 'one']] as const) {
+        for (const endpoint of ['snapshot', 'state', 'events?lastEventId=900']) {
+          const data = await f.read(prefix + '/' + endpoint);
+          expect(data.status).toBe(200);
+          expect(data.body).toContain('"connectionId":"' + id + '"');
+          expect(data.body).toContain('sensitive-' + id);
+          expect(data.body).toContain('tap-' + id);
+          expect(data.body).not.toContain('sensitive-' + (id === 'one' ? 'two' : 'one'));
+          expect(data.body).not.toContain('tap-' + (id === 'one' ? 'two' : 'one'));
+        }
+        const result = await f.post(prefix + '/actions/ack?profile=unlisted', { id: 'q', profile: 'unlisted' });
+        expect(result.status).toBe(200);
+      }
+      expect(f.commands).toEqual(['two/ack', 'one/ack']);
+    } finally {
+      await f.close();
+    }
+  });
+
+  it('fails closed on invalid paths and positional flag injection', async () => {
+    const f = await launch(loadConfig(settings()));
+    try {
+      for (const id of ['unknown', 'constructor', '', '%6fne', 'one%2F', '..', '%2e%2e', 'one/../..', 'one\\..\\..']) {
+        const result = await f.post('/api/namespaces/' + id + '/actions/ack', { id: 'q' });
+        expect(result.status).toBeGreaterThanOrEqual(400);
+        expect(result.status).toBeLessThan(500);
+      }
+      expect((await f.read('/api/namespaces/missing/events')).status).toBe(404);
+      expect((await f.post('/api/namespaces/one/actions/%', { id: 'q' })).status).toBe(400);
+      expect((await f.post('/api/actions/ack', { id: '--profile=elsewhere' })).status).toBe(400);
+      expect((await f.post('/api/namespaces/one/actions/room_invite', { room: 'ops', member: '--config=other' })).status).toBe(400);
+      expect(f.commands).toEqual([]);
+    } finally {
+      await f.close();
+    }
+  });
+
+  it('offers no personal inbox to a legacy read-only connection', async () => {
+    const f = await launch(loadConfig({}));
+    try {
+      expect(JSON.parse((await f.read('/api/namespaces')).body)).toEqual({
+        defaultId: 'default',
+        namespaces: [{ id: 'default', namespace: null, busMode: 'local', connected: true, identity: null, mentions: [] }],
+      });
+      expect((await f.post('/api/namespaces/default/actions/ack', { id: 'q' })).status).toBe(403);
+    } finally {
+      await f.close();
+    }
+  });
+});

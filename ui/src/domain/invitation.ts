@@ -42,7 +42,7 @@ export function invitationFor({ server, namespace, room }: InvitationFields): Br
 }
 
 /** Never interpolate raw form, URL or snapshot strings into copyable commands. */
-export function joinCommand(invite: BrokerInvitation, { login, profile, agent, peers }: Invitee): string | null {
+export function joinCommand(invite: BrokerInvitation, { login, profile, agent, peers }: Invitee, separatePassword = false): string | null {
   const id = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$/;
   if (!validBroker(invite.server) || !id.test(login) || ['ops', 'authority'].includes(login)) return null;
   if (!/^[a-z0-9][a-z0-9_-]{0,63}$/.test(profile) || (agent && !id.test(agent))) return null;
@@ -57,6 +57,30 @@ export function joinCommand(invite: BrokerInvitation, { login, profile, agent, p
     pins.set(name, digest !== undefined);
   }
   const base = `agent-bus invite join --in project.json --profile ${profile} --trust-server "${invite.server}"`;
-  return base + ` --login ${login} --password-env ${INVITE_PASSWORD_ENV}` + (agent ? ` --agent ${agent}` : '')
+  const passwordEnv = separatePassword ? INVITE_PASSWORD_ENV + '_' + profile.replaceAll('-', '_').toUpperCase() : INVITE_PASSWORD_ENV;
+  return base + ` --login ${login} --password-env ${passwordEnv}` + (agent ? ` --agent ${agent}` : '')
     + ` --peers ${trusted.join(',')}`;
+}
+
+/** The browser previews a public routing file, never a broker config. The
+ * CLI independently decodes the same file before writing a local profile. */
+export function parseInvitation(text: string): BrokerInvitation | null {
+  if (new TextEncoder().encode(text).length > 4096) return null;
+  try {
+    const data: unknown = JSON.parse(text);
+    if (!data || typeof data !== 'object' || Array.isArray(data)) return null;
+    const fields = Object.keys(data);
+    // All values are strings. Count JSON keys before merging duplicate keys,
+    // including escape-equivalent spellings such as "room" and "roo\u006d".
+    const keys = text.match(/"(?:[^"\\]|\\.)*"\s*:/g);
+    if (fields.length !== keys?.length || fields.some((key) => !['version', 'server', 'namespace', 'room'].includes(key))) return null;
+    if (!('version' in data) || data.version !== 'agent-bus/invite/v1'
+      || !('server' in data) || typeof data.server !== 'string'
+      || !('namespace' in data) || typeof data.namespace !== 'string') return null;
+    const room = 'room' in data ? data.room : '';
+    if (typeof room !== 'string' || ('room' in data && !room)) return null;
+    return invitationFor({ server: data.server, namespace: data.namespace, room });
+  } catch {
+    return null;
+  }
 }

@@ -379,7 +379,11 @@ export class BusBridgeFacade {
       sourceKind: this.source.kind,
       wiretapConfigured: Boolean(this.config.wiretapPath),
       archivedRoomsCount: Math.max(this.archivedRoomsCount, archivedInMap),
-      status: { ...this.statusSummary, version: this.runtimeVersion },
+      status: {
+        ...this.statusSummary,
+        version: this.runtimeVersion,
+        connectionId: this.config.profile ?? 'default',
+      },
       adapters: this.adapters,
       service: this.service,
       updates: this.updates,
@@ -1061,12 +1065,17 @@ export class BusBridgeFacade {
     }
 
     const identity = asObj(obj['identity']);
+    // A configured standby adapter is not a reliable destination label.
+    // A profile can also fan out over several routes.
+    const adapter = asStr(backbone?.['adapter']);
+    const routed = !adapter || !routes.length || routes.includes(adapter);
+    const busMode = (routed && asStr(backbone?.['type'])) || routes[0] || 'local';
     const summary: StatusSummary = {
       version: asStr(obj['version']),
-      busMode: asStr(backbone?.['type']) ?? (routes[0] ?? 'local'),
+      busMode,
       routes,
-      endpointHost,
-      namespace: this.busNamespace,
+      endpointHost: routed && routes.length <= 1 ? endpointHost : null,
+      ...(routed && routes.length <= 1 && busMode === 'nats' && ns ? { namespace: ns } : {}),
       // Passive status still names the configured principal. Only an actual
       // session address or mailbox can own unread messages and acknowledgements.
       identity: (identity?.['legacy'] === true ? asStr(identity['principal']) : null)

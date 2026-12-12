@@ -2,6 +2,7 @@
 
 ## 2026-12-12
 
+- Added [namespace switching](architecture/web-ui.md#switch-namespaces), profile-specific conversation links, draft isolation and a combined view of unread mentions. Documented [private operator listeners and origin-bound replies](architecture/session-messaging.md#operator-mentions-across-namespaces).
 - Scoped [Dependabot registry access](architecture/go-runtime-rfc.md) to npm directories configured for GitHub Packages.
 - Documented [signed broker recovery](protocol/session-and-protocol.md) and [voice audit selection](architecture/go-runtime-rfc.md) in 2.11.3. Incomplete profiles keep the message body local. The Node runtime now shares one provenance validator and routes barrier requests through the NATS client.
 

@@ -1,3 +1,4 @@
+import { namespaceHref } from '../domain/namespaces';
 import type { ComponentChildren } from 'preact';
 import { useState } from 'preact/hooks';
 import { Count } from '../atoms/Count';
@@ -31,6 +32,7 @@ export interface SidebarMe {
 }
 
 export interface SidebarProps {
+  readonly connectionId?: string | undefined;
   readonly tab: NavTab;
   readonly scope: TraceScope;
   readonly hasIdentity: boolean;
@@ -84,6 +86,7 @@ function Section({ id, title, extra, children }: { readonly id: string; readonly
 
 /** Where you can go: your mailbox, the rooms, direct lines and the bus views. */
 export function Sidebar({
+  connectionId,
   tab,
   scope,
   hasIdentity,
@@ -140,7 +143,7 @@ export function Sidebar({
   const roomItem = (room: RoomRecord) => (
     <NavItem
       key={room.name}
-      href={scopePath({ kind: 'room', name: room.name })}
+      href={namespaceHref(scopePath({ kind: 'room', name: room.name }), connectionId)}
       label={room.name}
       title={`#${room.name}`}
       truncate={LABEL_MAX}
@@ -159,7 +162,7 @@ export function Sidebar({
   const directItem = (entry: DirectEntry) => (
     <NavItem
       key={entry.peer}
-      href={scopePath({ kind: 'direct', peer: entry.peer })}
+      href={namespaceHref(scopePath({ kind: 'direct', peer: entry.peer }), connectionId)}
       label={entry.label}
       truncate={LABEL_MAX}
       title={entry.peer}
@@ -184,7 +187,7 @@ export function Sidebar({
           <Section id="mailbox" title="Mailbox">
             <ul>
               <NavItem
-                href="#/inbox"
+                href={namespaceHref('#/inbox', connectionId)}
                 label="Inbox"
                 leading={<Icon name="inbox" />}
                 count={inboxUnread}
@@ -202,7 +205,7 @@ export function Sidebar({
                 </li>
               )}
               <NavItem
-                href="#/requests"
+                href={namespaceHref('#/requests', connectionId)}
                 label="Open requests"
                 leading={<Icon name="requests" />}
                 count={openRequestsCount}
@@ -212,7 +215,7 @@ export function Sidebar({
                 onSelect={() => onSelectScope({ kind: 'requests' })}
               />
               <NavItem
-                href="#/timeouts"
+                href={namespaceHref('#/timeouts', connectionId)}
                 label="Timeouts"
                 leading={<Icon name="timeouts" />}
                 count={timeoutsCount}
@@ -316,7 +319,7 @@ export function Sidebar({
             {BUS_VIEWS.map((view) => (
               <NavItem
                 key={view.tab}
-                href={`#/${view.tab}`}
+                href={namespaceHref(`#/${view.tab}`, connectionId)}
                 label={view.label}
                 leading={<Icon name={view.icon} />}
                 {...(view.tab === 'extensions'
