@@ -2,6 +2,8 @@
 
 ## 2026-12-12
 
+- Documented [signed broker recovery](protocol/session-and-protocol.md) and [voice audit selection](architecture/go-runtime-rfc.md) in 2.11.3. The Node runtime now shares one provenance validator and routes barrier requests through the NATS client.
+
 - Updated [package setup](architecture/go-runtime-rfc.md) to use the `@helms-ai` scope on GitHub Packages. Other dependencies continue to install from npm. Website provisioning now uses `Helms-AI/plugin-deploy-vault`.
 
 - Updated [latest inbox reads](reference/cli-and-mcp.md#core-messaging) for multiple routes and clarified [standalone SPI behavior](architecture/session-messaging.md#check-the-standalone-fallback) in 2.11.2.

@@ -9,6 +9,8 @@ import {once} from 'node:events';
 import {setTimeout as delay} from 'node:timers/promises';
 import {openProtocolRegistry,initProtocolKeys} from '../lib/protocol-registry.mjs';
 import {builtinProtocol as builtin,validateBundle} from '../lib/protocol-bundle.mjs';
+import { NatsAdapter } from '../lib/adapters/nats.mjs';
+import { protocolRuntime } from '../lib/protocol-runtime.mjs';
 
 function fixture(t) {
   const root=fs.mkdtempSync(path.join(os.tmpdir(),'bus-protocol-'));
@@ -172,6 +174,111 @@ test('staged activation survives a publisher crash between authority fences and 
   assert.equal((await broken.current()).revision,ready.revision);
   assert.equal(await replacement.staged(),null);
 });
+
+test('direct registry publication and injected runtime resume cover exactly the signed namespaces', async (t) => {
+  const { config, open } = fixture(t);
+  initProtocolKeys({ config });
+  const nats = (namespace) => ({ type: 'nats', namespace });
+  config.adapters = { first: nats('one'), second: nats('two'), local: { type: 'local' } };
+  const calls = [];
+  const closed = [];
+  t.mock.method(NatsAdapter.prototype, 'rpc', async function (op, stage) {
+    assert.equal(op, 'protocol_barrier');
+    assert.equal(this.principal, 'admin');
+    calls.push([this.paths.namespace, stage.staged]);
+    if (this.paths.namespace === 'two') throw new Error('second authority offline');
+  });
+  t.mock.method(NatsAdapter.prototype, 'close', async function () {
+    closed.push(this.paths.namespace);
+  });
+  const publisher = await open({ identity: null });
+  const head = await publisher.current();
+  const resume = { actor: 'admin', expectedRevision: head.revision };
+  await assert.rejects(publish(publisher, bundle(2), head.revision), /second authority offline/);
+  const proof = await publisher.stagedProof();
+  assert.deepEqual(calls, [['one', proof], ['two', proof]]);
+  assert.deepEqual(closed, ['one', 'two']);
+  assert.equal((await publisher.current()).revision, head.revision);
+
+  const replacement = { ...config, adapters: { renamed: nats('one'), another: nats('two'), extra: nats('three') } };
+  const installed = [];
+  const provider = (namespace) => ({
+    paths: { namespace },
+    capabilities: () => ({ protocol_fence: true }),
+    async installProtocolBarrier(stage) {
+      installed.push(this.paths.namespace);
+      assert.deepEqual(stage.staged, proof);
+      assert.equal(stage.previous.revision, head.revision);
+    },
+  });
+  const barriers = new Map([['renamed', provider('one')], ['extra', provider('three')]]);
+  const partial = await protocolRuntime({ config: replacement, barriers });
+  t.after(() => partial.close());
+  await assert.rejects(partial.registry.resume(resume), { code: 'protocol_staged', message: /two/ });
+  assert.deepEqual(installed, []);
+  assert.deepEqual(await publisher.stagedProof(), proof);
+  barriers.set('another', provider('two'));
+  const complete = await protocolRuntime({ config: replacement, barriers });
+  t.after(() => complete.close());
+  const frozen = await publisher.staged();
+  const active = await complete.registry.resume(resume);
+  assert.equal(active.revision, frozen.revision);
+  assert.deepEqual(installed, ['one', 'two']);
+  assert.equal(await publisher.staged(), null);
+});
+
+test('a concrete NATS barrier cannot dispatch to a nested adapter registry', async (t) => {
+  const { config, open } = fixture(t);
+  initProtocolKeys({ config });
+  config.adapters = { nats: { type: 'nats', namespace: 'signed' } };
+  const rpc = t.mock.method(NatsAdapter.prototype, 'rpc', async () => {});
+  for (const adapters of [{}, { other: { type: 'nats', namespace: 'different' } }]) {
+    const provider = new NatsAdapter({ config: { ...config.adapters.nats, adapters } });
+    await assert.rejects(open({ barriers: [provider] }), { code: 'bad_config' });
+    await assert.rejects(provider.installProtocolBarrier({}), { code: 'bad_config' });
+  }
+  assert.equal(rpc.mock.callCount(), 0);
+});
+
+for (const injected of [false, true]) {
+  test(`a staged retry keeps both signed broker targets with a shared namespace (injected=${injected})`, async (t) => {
+    const { config, open } = fixture(t);
+    initProtocolKeys({ config });
+    const servers = ['nats://localhost:4321', 'nats://localhost:4322'];
+    const target = (server) => ({ type: 'nats', namespace: 'shared', servers: [server] });
+    config.adapters = { east: target(servers[0]), west: target(servers[1]) };
+    const barriers = injected ? new Map(Object.entries(config.adapters).map(([name, cfg]) =>
+      [name, new NatsAdapter({ name, config: cfg, agent: 'admin' })])) : null;
+    const calls = [];
+    let offline = true;
+    t.mock.method(NatsAdapter.prototype, 'rpc', async function (op) {
+      assert.equal(op, 'protocol_barrier');
+      const endpoint = (await this.issue()).config;
+      calls.push([endpoint.namespace, ...endpoint.servers]);
+      if (offline && this.name === 'west') throw new Error('west offline');
+    });
+    const publisher = await open({ identity: null, barriers });
+    const head = await publisher.current();
+    await assert.rejects(publish(publisher, bundle(2), head.revision), /west offline/);
+    const proof = await publisher.stagedProof();
+    const frozen = await publisher.staged();
+    const resume = { actor: 'admin', expectedRevision: head.revision };
+    const expected = servers.map((server) => ['shared', server]);
+    assert.deepEqual(calls, expected);
+    config.adapters.west.servers[0] = 'nats://localhost:4323';
+    const replacement = await open({ identity: null });
+    await assert.rejects(replacement.resume(resume), { code: 'protocol_staged' });
+    assert.deepEqual(calls, expected);
+    assert.deepEqual(await publisher.stagedProof(), proof);
+    config.adapters.west.namespace = 'other';
+    config.adapters.east.type = 'local';
+    offline = false;
+    const active = await publisher.resume(resume);
+    assert.equal(active.revision, frozen.revision);
+    assert.deepEqual(calls, [...expected, ...expected]);
+    assert.equal(await publisher.staged(), null);
+  });
+}
 
 test('shared POSIX registry separates publisher and receipt permissions; local records stay private', {skip:process.platform==='win32'}, async t=>{
   const {root,config,open,identity}=fixture(t);

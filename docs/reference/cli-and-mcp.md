@@ -6,13 +6,13 @@ status: stable
 tags: [reference, cli, mcp, tools, resources, commands, env, plain-english, spi, v2.11]
 generated:
   by: process:engineering
-  at: "2026-12-12T20:50:00Z"
-stale_after: "2027-06-12T20:50:00Z"
+  at: "2026-12-12T21:00:00Z"
+stale_after: "2027-06-12T21:00:00Z"
 ---
 
 # CLI, MCP & Slash Commands Reference
 
-The Go binary (`cmd/agent-bus`) provides the **CLI** and the **in-process stdio MCP server** (`agent-bus mcp`). The plugin ships **9 harness slash commands** in `plugins/agent-bus/commands/`. Agent Bus 2.11.2 includes chat invitations. Released v2.10.0 supports the same invitation document through the CLI. Check `tools/list` on the connected binary before using a new tool.
+The Go binary (`cmd/agent-bus`) provides the **CLI** and the **in-process stdio MCP server** (`agent-bus mcp`). The plugin ships **9 harness slash commands** in `plugins/agent-bus/commands/`. Agent Bus 2.11.3 includes chat invitations. Released v2.10.0 supports the same invitation document through the CLI. Check `tools/list` on the connected binary before using a new tool.
 
 ## 1. Global CLI Flags & POSIX Exit Codes
 
@@ -147,7 +147,7 @@ Use `mentioned_only: true` on MCP `inbox` or `wait`, or `--mentioned-only` on th
 
 ### Complete Live MCP Tool Catalog (105 Tools)
 
-This catalog describes version 2.11.2. The Go server validates named tool input schemas. The parity tests compare the CLI command dispatch and console requests against the live registry. CLI aliases share tools. Process control and approval boundaries are listed below.
+This catalog describes version 2.11.3. The Go server validates named tool input schemas. The parity tests compare the CLI command dispatch and console requests against the live registry. CLI aliases share tools. Process control and approval boundaries are listed below.
 
 | Category | Tools in `internal/mcp` |
 | --- | --- |

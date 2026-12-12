@@ -1,8 +1,27 @@
 import assert from 'node:assert/strict';
 import {it} from 'node:test';
 import {builtinProtocol,validateBundle,enforceBundle,checkCapabilities} from '../lib/protocol-bundle.mjs';
+import { normalizeBundleSource } from 'agent-bus/protocol';
+import { normalizeBundleSource as markdownSource } from '../lib/protocol-markdown.mjs';
 
 const fixture={...builtinProtocol,id:'handoffs',fields:{verified:{type:'boolean'},count:{type:'integer'}},rules:{HANDOFF:{required:['fields.verified','fields.count','machine.key'],states:['ready'],needs:'ack'}}};
+
+it('keeps source provenance identical across the public API, Markdown and signed bundles', () => {
+  assert.equal(normalizeBundleSource, markdownSource);
+  for (const source of [
+    { page_id: '123', page_version: 2, title: 'Legacy' },
+    { type: 'git', ref: 'protocol.md', version: 'v1', title: 'Team' },
+  ]) {
+    const input = { ...source, title: '  ' + source.title + '  ' };
+    assert.deepEqual(normalizeBundleSource(input), source);
+    assert.deepEqual(validateBundle({ ...fixture, source: input }).source, source);
+    for (const patch of [{ constructor: true }, { title: '\u0000' }, { title: 'é'.repeat(111) }]) {
+      const bad = { ...input, ...patch };
+      assert.throws(() => normalizeBundleSource(bad), { code: 'invalid_protocol' });
+      assert.throws(() => validateBundle({ ...fixture, source: bad }), { code: 'invalid_protocol' });
+    }
+  }
+});
 
 it('binds a required machine line to the envelope sender and marker, and accepts false and zero as typed values',()=>{
   const bundle=validateBundle(fixture);

@@ -220,6 +220,11 @@ func ResolveGuidance(ctx context.Context, env map[string]string) string {
 
 // ResolvePolicy consults voice-profile@0.1 SPI get-profile first, overlaying active voice thresholds onto base.
 func ResolvePolicy(ctx context.Context, env map[string]string, base Policy) Policy {
+	resolved, _ := resolveVoicePolicy(ctx, env, base)
+	return resolved
+}
+
+func resolveVoicePolicy(ctx context.Context, env map[string]string, base Policy) (Policy, spi.VoiceProfileSelection) {
 	if base.Standard == "" {
 		base = DefaultPolicy()
 	}
@@ -227,14 +232,9 @@ func ResolvePolicy(ctx context.Context, env map[string]string, base Policy) Poli
 		Env:    env,
 		Caller: "agent-bus/voice",
 	}))
-	spec, tier, _ := consumer.GetProfile(ctx, func() spi.VoiceProfileSpec {
-		return spi.VoiceProfileSpec{
-			ProfileID:        "iso-24495-plain-english",
-			Standard:         base.Standard,
-			MaxSentenceWords: base.MaxSentenceWords,
-		}
-	})
-	if tier != spi.TierFallback {
+	selection := consumer.SelectProfile(ctx)
+	if selection.Tier != spi.TierFallback {
+		spec := selection.Profile
 		if strings.TrimSpace(spec.Standard) != "" {
 			base.Standard = spec.Standard
 		}
@@ -242,21 +242,20 @@ func ResolvePolicy(ctx context.Context, env map[string]string, base Policy) Poli
 			base.MaxSentenceWords = spec.MaxSentenceWords
 		}
 	}
-	return base
+	return base, selection
 }
 
-// CheckWithSPI consults voice-profile@0.1 SPI (get-profile and optional audit-text) first,
-// failing open to the built-in ISO 24495-1:2023 Check when no provider exists or lacks audit-text.
+// CheckWithSPI checks the resolved policy locally before offering accepted
+// text to the same profile provider for an optional audit.
 func CheckWithSPI(ctx context.Context, env map[string]string, subject, body string, policy Policy) Result {
 	if policy.Mode == ModeOff {
 		return Result{OK: true, Standard: policy.Standard, Violations: []Violation{}}
 	}
-	consumer := spi.NewVoiceProfileConsumer(spi.NewContainer(spi.ContainerOptions{
-		Env:    env,
-		Caller: "agent-bus/voice",
-	}))
-	resolvedPolicy := ResolvePolicy(ctx, env, policy)
+	resolvedPolicy, selection := resolveVoicePolicy(ctx, env, policy)
 	localRes := Check(subject, body, resolvedPolicy)
+	if !localRes.OK || selection.Tier == spi.TierFallback {
+		return localRes
+	}
 
 	bodyNorm := strings.ReplaceAll(body, "\r\n", "\n")
 	if envelope.ParseLine(bodyNorm) != nil {
@@ -270,14 +269,11 @@ func CheckWithSPI(ctx context.Context, env map[string]string, subject, body stri
 	if bodyTrim == "" {
 		return localRes
 	}
-	auditRes, tier, _, ok := consumer.AuditText(ctx, spi.VoiceAuditTextParams{
+	auditRes, _, _, ok := selection.AuditText(ctx, spi.VoiceAuditTextParams{
 		Text:        bodyTrim,
 		ContentType: "general",
 	})
-	if !ok || tier == spi.TierFallback {
-		return localRes
-	}
-	if !localRes.OK {
+	if !ok {
 		return localRes
 	}
 	if !auditRes.Passed {

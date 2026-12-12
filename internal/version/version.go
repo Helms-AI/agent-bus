@@ -11,7 +11,7 @@ import (
 
 // Build-time variables optionally overridden via -ldflags "-X github.com/ryanhelms/agent-bus/internal/version.Version=...".
 var (
-	Version          = "2.11.2"
+	Version          = "2.11.3"
 	WireVersion      = "1.4.0"
 	WireVersions     = []string{"1.4.0", "2.0.0"}
 	DefaultWireCodec = "auto"

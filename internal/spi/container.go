@@ -597,6 +597,17 @@ func InvokeSingleton[TParams any, TResult any](
 		RequiredFeatures: opts.RequiredFeatures,
 		WorkspaceRoot:    opts.WorkspaceRoot,
 	})
+	result, _, err := invokeResolved[TParams, TResult](ctx, c, plan, op, params, opts)
+	return result, err
+}
+
+// invokeResolved returns the descriptor that actually answered, which may
+// differ from the first candidate. Follow-up calls can reuse that selection
+// without rediscovering providers or trusting a response-supplied identity.
+func invokeResolved[TParams any, TResult any](
+	ctx context.Context, c *Container, plan ResolutionPlan, op string, params TParams, opts InvokeOptions,
+) (InvokeResult[TResult], *SelectedProvider, error) {
+	contractID := plan.Contract
 	if len(plan.Selected) == 0 {
 		return InvokeResult[TResult]{
 			OK:   false,
@@ -606,14 +617,14 @@ func InvokeSingleton[TParams any, TResult any](
 				Message:   "no eligible SPI provider for " + contractID,
 				Retryable: true,
 			},
-		}, nil
+		}, nil, nil
 	}
 	rawParams, err := json.Marshal(params)
 	if err != nil {
-		return zero, err
+		return InvokeResult[TResult]{}, nil, err
 	}
 	var lastErr *WireError
-	for _, sp := range plan.Selected {
+	for i, sp := range plan.Selected {
 		resp, usedTransport := c.invokeSelected(ctx, sp, op, rawParams, opts)
 		if resp.OK {
 			var decoded TResult
@@ -633,7 +644,7 @@ func InvokeSingleton[TParams any, TResult any](
 				Transport:       usedTransport,
 				Tier:            plan.Tier,
 				Result:          decoded,
-			}, nil
+			}, &plan.Selected[i], nil
 		}
 		lastErr = resp.Error
 		if messagingWrite(contractID, op) || (lastErr != nil && lastErr.Code == ErrPermissionDenied) {
@@ -644,7 +655,7 @@ func InvokeSingleton[TParams any, TResult any](
 		OK:    false,
 		Tier:  plan.Tier,
 		Error: lastErr,
-	}, nil
+	}, nil, nil
 }
 
 // InvokeCollection invokes every eligible provider for a collection contract, isolating faults per provider.

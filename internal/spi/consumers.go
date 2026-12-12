@@ -2,6 +2,7 @@ package spi
 
 import (
 	"context"
+	"slices"
 	"strings"
 )
 
@@ -101,31 +102,83 @@ func NewVoiceProfileConsumer(container *Container) *VoiceProfileConsumer {
 	return &VoiceProfileConsumer{container: container}
 }
 
+// VoiceProfileSelection binds one profile lookup and its optional audit.
+// A built-in profile has no provider that can receive text.
+type VoiceProfileSelection struct {
+	Profile   VoiceProfileSpec
+	Tier      ResolutionTier
+	Provider  string
+	container *Container
+	selected  *SelectedProvider
+}
+
+// Check required wire fields before allowing a follow-up call with message
+// text. A zero reading grade or false active-voice flag can be intentional.
+type voiceProfileWire struct {
+	ProfileID           string   `json:"profileId"`
+	Name                string   `json:"name"`
+	Standard            string   `json:"standard"`
+	Version             string   `json:"version,omitempty"`
+	Tone                string   `json:"tone"`
+	Pace                string   `json:"pace"`
+	ReadingGradeTarget  *float64 `json:"readingGradeTarget"`
+	MaxSentenceWords    *int     `json:"maxSentenceWords"`
+	ActiveVoiceRequired *bool    `json:"activeVoiceRequired"`
+	JargonPolicy        string   `json:"jargonPolicy"`
+	FormattingRules     []string `json:"formattingRules"`
+	Principles          []string `json:"principles"`
+}
+
+func (p voiceProfileWire) profile() (VoiceProfileSpec, bool) {
+	for _, field := range []string{p.ProfileID, p.Name, p.Standard, p.Tone, p.Pace, p.JargonPolicy} {
+		if strings.TrimSpace(field) == "" {
+			return VoiceProfileSpec{}, false
+		}
+	}
+	if p.ReadingGradeTarget == nil || p.MaxSentenceWords == nil || p.ActiveVoiceRequired == nil || p.FormattingRules == nil || p.Principles == nil {
+		return VoiceProfileSpec{}, false
+	}
+	return VoiceProfileSpec{
+		ProfileID: p.ProfileID, Name: p.Name, Standard: p.Standard, Version: p.Version, Tone: p.Tone, Pace: p.Pace,
+		ReadingGradeTarget: *p.ReadingGradeTarget, MaxSentenceWords: *p.MaxSentenceWords,
+		ActiveVoiceRequired: *p.ActiveVoiceRequired, JargonPolicy: p.JargonPolicy,
+		FormattingRules: p.FormattingRules, Principles: p.Principles,
+	}, true
+}
+
+// SelectProfile retains the successful descriptor for this check only.
+func (v *VoiceProfileConsumer) SelectProfile(ctx context.Context) VoiceProfileSelection {
+	fallback := VoiceProfileSelection{Tier: TierFallback, Provider: "builtin"}
+	if v == nil || v.container == nil {
+		return fallback
+	}
+	plan := v.container.ResolveCandidates(ContractVoiceProfile, ResolveOptions{
+		ContractRange:    ContractVoiceProfileRange,
+		RequiredFeatures: []string{"get-profile", "render-directives"},
+	})
+	res, selected, err := invokeResolved[VoiceProfileGetParams, voiceProfileWire](
+		ctx, v.container, plan, "get-profile", VoiceProfileGetParams{}, InvokeOptions{},
+	)
+	profile, valid := res.Result.profile()
+	if err != nil || !res.OK || !valid {
+		return fallback
+	}
+	return VoiceProfileSelection{
+		Profile: profile, Tier: res.Tier, Provider: res.Provider,
+		container: v.container, selected: selected,
+	}
+}
+
 // GetProfile queries voice-profile@0.1 get-profile and falls back cleanly if unavailable.
 func (v *VoiceProfileConsumer) GetProfile(
 	ctx context.Context,
 	fallbackFn func() VoiceProfileSpec,
 ) (VoiceProfileSpec, ResolutionTier, string) {
-	if v != nil && v.container != nil {
-		res, err := InvokeSingleton[VoiceProfileGetParams, VoiceProfileSpec](
-			ctx,
-			v.container,
-			ContractVoiceProfile,
-			"get-profile",
-			VoiceProfileGetParams{},
-			InvokeOptions{
-				ContractRange:    ContractVoiceProfileRange,
-				RequiredFeatures: []string{"get-profile", "render-directives"},
-			},
-		)
-		if err == nil && res.OK && strings.TrimSpace(res.Result.ProfileID) != "" {
-			return res.Result, res.Tier, res.Provider
-		}
+	selection := v.SelectProfile(ctx)
+	if selection.Tier == TierFallback && fallbackFn != nil {
+		selection.Profile = fallbackFn()
 	}
-	if fallbackFn != nil {
-		return fallbackFn(), TierFallback, "builtin"
-	}
-	return VoiceProfileSpec{}, TierFallback, "builtin"
+	return selection.Profile, selection.Tier, selection.Provider
 }
 
 // RenderDirectives queries voice-profile@0.1 render-directives and falls back cleanly if unavailable.
@@ -156,28 +209,73 @@ func (v *VoiceProfileConsumer) RenderDirectives(
 	return VoiceDirectivesResult{}, TierFallback, "builtin"
 }
 
-// AuditText queries voice-profile@0.1 audit-text when advertised by the active provider.
-// Returns ok=false when no SPI provider implements audit-text so the caller uses its built-in fallback.
+// AuditText resolves a profile for a standalone audit. Callers that already
+// selected a profile should use VoiceProfileSelection.AuditText directly.
 func (v *VoiceProfileConsumer) AuditText(
 	ctx context.Context,
 	params VoiceAuditTextParams,
 ) (VoiceAuditResult, ResolutionTier, string, bool) {
-	if v == nil || v.container == nil {
+	return v.SelectProfile(ctx).AuditText(ctx, params)
+}
+
+// A missing verdict is not a rejection. Keep required zero-valued fields
+// distinct from absent or null values until the response has been checked.
+type voiceAuditMetricsWire struct {
+	WordCount             *int     `json:"wordCount"`
+	SentenceCount         *int     `json:"sentenceCount"`
+	AvgSentenceWords      *float64 `json:"avgSentenceWords"`
+	MaxSentenceWordsFound *int     `json:"maxSentenceWordsFound"`
+	EstimatedGrade        *float64 `json:"estimatedGrade"`
+}
+
+type voiceAuditWire struct {
+	ProfileID  string                `json:"profileId"`
+	Standard   string                `json:"standard"`
+	Score      *float64              `json:"score"`
+	Passed     *bool                 `json:"passed"`
+	Violations []VoiceAuditViolation `json:"violations"`
+	Metrics    voiceAuditMetricsWire `json:"metrics"`
+}
+
+func (a voiceAuditWire) result(profileID string) (VoiceAuditResult, bool) {
+	m := a.Metrics
+	if a.ProfileID != profileID || strings.TrimSpace(a.Standard) == "" || a.Score == nil || a.Passed == nil || a.Violations == nil ||
+		m.WordCount == nil || m.SentenceCount == nil || m.AvgSentenceWords == nil || m.MaxSentenceWordsFound == nil || m.EstimatedGrade == nil {
+		return VoiceAuditResult{}, false
+	}
+	for _, v := range a.Violations {
+		if v.RuleID == "" || v.Message == "" || (v.Severity != "info" && v.Severity != "warn" && v.Severity != "error") {
+			return VoiceAuditResult{}, false
+		}
+	}
+	return VoiceAuditResult{
+		ProfileID: a.ProfileID, Standard: a.Standard, Score: *a.Score, Passed: *a.Passed, Violations: a.Violations,
+		Metrics: VoiceAuditMetrics{
+			WordCount: *m.WordCount, SentenceCount: *m.SentenceCount, AvgSentenceWords: *m.AvgSentenceWords,
+			MaxSentenceWordsFound: *m.MaxSentenceWordsFound, EstimatedGrade: *m.EstimatedGrade,
+		},
+	}, true
+}
+
+// AuditText sends text only to the selected provider. Legacy descriptors
+// without a feature list do not opt in to receiving message bodies.
+func (s VoiceProfileSelection) AuditText(
+	ctx context.Context,
+	params VoiceAuditTextParams,
+) (VoiceAuditResult, ResolutionTier, string, bool) {
+	if s.selected == nil || !slices.Contains(s.selected.Descriptor.Features, "audit-text") {
 		return VoiceAuditResult{}, TierFallback, "builtin", false
 	}
-	res, err := InvokeSingleton[VoiceAuditTextParams, VoiceAuditResult](
-		ctx,
-		v.container,
-		ContractVoiceProfile,
-		"audit-text",
-		params,
-		InvokeOptions{
-			ContractRange:    ContractVoiceProfileRange,
-			RequiredFeatures: []string{"get-profile", "render-directives", "audit-text"},
-		},
+	plan := ResolutionPlan{
+		Contract: ContractVoiceProfile, Tier: s.Tier, Selected: []SelectedProvider{*s.selected},
+	}
+	res, _, err := invokeResolved[VoiceAuditTextParams, voiceAuditWire](
+		ctx, s.container, plan, "audit-text", params, InvokeOptions{},
 	)
 	if err == nil && res.OK {
-		return res.Result, res.Tier, res.Provider, true
+		if audit, ok := res.Result.result(s.Profile.ProfileID); ok {
+			return audit, res.Tier, res.Provider, true
+		}
 	}
 	return VoiceAuditResult{}, TierFallback, "builtin", false
 }

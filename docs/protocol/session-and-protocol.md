@@ -6,8 +6,8 @@ status: stable
 tags: [protocol, identity, operator, presence, sessions, signing, routes, v2.3]
 generated:
   by: antigravity/2.5.2
-  at: "2026-12-11T05:30:00Z"
-stale_after: "2027-06-10T00:00:00Z"
+  at: "2026-12-12T21:00:00Z"
+stale_after: "2027-06-12T21:00:00Z"
 ---
 
 # Session Names, Human Operators & Shared Protocol
@@ -179,6 +179,8 @@ Typed `fields` support `string`, `boolean`, `integer`, and optional enumerations
 
 The signed registry is always the source of truth. A Markdown document or wiki page is purely an import/backup source; editing a page changes nothing until compiled and published as a new signed revision. Neither `protocol compile` nor `protocol export` makes network requests or holds external wiki credentials.
 
+The Node SDK uses the same source validator for Markdown, source adapters and protocol bundles. The existing `normalizeBundleSource` export preserves the signed representation of both Confluence page references and generic source metadata.
+
 `agent-bus protocol compile` supports both `--source markdown` (default on the CLI) and `--source confluence` (default on MCP `protocol_compile` when `source` is omitted):
 
 ```sh
@@ -248,7 +250,9 @@ Key operational rules for route switching:
 - **Credentials always stay local:** A protocol revision can only reference adapter names already defined in each machine's own trusted user config. Machines lacking a named adapter keep their local routes and report the mismatch in `status`.
 - **Hard cut semantics:** Unread messages left on the old route stay there until switched back; `agent-bus retry` targets active routes.
 - **Rooms are adapter-scoped:** Sending to a room that exists only on an inactive route fails with `room_route_inactive`.
-- **Authority cutover barriers:** With a NATS adapter active, publication installs a `protocol_barrier` on each configured messaging authority before activating the revision. If a broker is permanently down during an emergency cutover away from NATS, remove that `nats` adapter from the publisher's config first. Keep the protocol registry on storage that survives the route switch.
+- **Authority cutover barriers** require a `protocol_barrier` on each configured messaging authority before activation. Keep the registry on storage that survives the route switch. For a planned cutover away from a permanently unavailable broker, change the publisher configuration before staging the new revision.
+
+The Node registry checks the entire signed target list before the first barrier request. It matches each namespace and the digest of its sorted server list, so adapters can be renamed and two brokers can use the same namespace. A retry on the same registry uses the original settings. A replacement publisher must cover all signed targets, even if its local routes changed. If coverage is incomplete, `protocol_staged` leaves the signed revision pending and the previous revision active. Restore the missing server lists and namespaces before resuming. This applies to standalone publishers and publishers using the runtime's NATS adapters.
 
 See [Typed Protobuf v2 Wire Protocol](wire-protocol-v2.md) for details on `wire-protobuf-v2` cutovers and rolling upgrades.
 

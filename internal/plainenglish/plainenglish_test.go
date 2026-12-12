@@ -1,9 +1,187 @@
 package plainenglish
 
 import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/ryanhelms/agent-bus/internal/spi"
 )
+
+func voiceDescriptor(t *testing.T, id, endpoint, mode string, priority int, features []string) spi.ProviderDescriptor {
+	t.Helper()
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return spi.ProviderDescriptor{
+		Contract: spi.ContractVoiceProfile, ContractVersion: "0.1.0", ID: id, Name: id,
+		Version: "0.1.0", Priority: priority, Transport: "exec", Features: features,
+		Exec: &spi.ExecTransportConfig{
+			Command: exe, Args: []string{"-test.run=^TestVoiceProviderProcess$"},
+			Env: map[string]string{"TEST_VOICE_ENDPOINT": endpoint, "TEST_VOICE_MODE": mode},
+		},
+	}
+}
+
+// Record calls at the receiving endpoint. A correct local result by itself
+// cannot prove that another provider never saw the body.
+func TestVoiceProviderProcess(t *testing.T) {
+	endpoint, home := os.Getenv("TEST_VOICE_ENDPOINT"), os.Getenv("HARNESS_SPI_HOME")
+	if endpoint == "" || home == "" {
+		return
+	}
+	mode := os.Getenv("TEST_VOICE_MODE")
+	log, err := os.OpenFile(filepath.Join(home, "calls"), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+	server := spi.NewProviderServer(spi.ContractVoiceProfile, "0.1.0", endpoint)
+	spi.RegisterOp(server, "get-profile", func(context.Context, spi.VoiceProfileGetParams, spi.WireRequestContext) (spi.VoiceProfileSpec, *spi.WireError) {
+		if _, err := fmt.Fprintln(log, endpoint, "profile"); err != nil {
+			t.Fatal(err)
+		}
+		switch mode {
+		case "unavailable":
+			return spi.VoiceProfileSpec{}, &spi.WireError{Code: spi.ErrUnavailable, Retryable: true}
+		case "empty":
+			return spi.VoiceProfileSpec{}, nil
+		case "incomplete":
+			return spi.VoiceProfileSpec{ProfileID: endpoint + "-style"}, nil
+		case "replace":
+			// Reuse the same provider ID, but change the exec target between calls.
+			replacement := voiceDescriptor(t, endpoint, "replacement", "", 100, []string{"get-profile", "render-directives", "audit-text"})
+			if _, err := spi.RegisterProvider(replacement, map[string]string{"HARNESS_SPI_HOME": home}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return spi.VoiceProfileSpec{
+			ProfileID: endpoint + "-style", Standard: endpoint + " policy", MaxSentenceWords: 5,
+			Name: "Plain", Tone: "clear", Pace: "measured", JargonPolicy: "plain-everyday",
+			FormattingRules: []string{}, Principles: []string{},
+		}, nil
+	})
+	spi.RegisterOp(server, "audit-text", func(_ context.Context, p spi.VoiceAuditTextParams, _ spi.WireRequestContext) (spi.VoiceAuditResult, *spi.WireError) {
+		if _, err := fmt.Fprintln(log, endpoint, "audit", p.Text); err != nil {
+			t.Fatal(err)
+		}
+		if mode == "timeout" {
+			return spi.VoiceAuditResult{}, &spi.WireError{Code: spi.ErrTimeout, Retryable: true}
+		}
+		result := spi.VoiceAuditResult{
+			ProfileID: endpoint + "-style", Standard: endpoint + " audit", Passed: mode != "reject",
+			Violations: []spi.VoiceAuditViolation{},
+		}
+		if mode == "wrong-profile" {
+			result.ProfileID = "other-style"
+		}
+		return result, nil
+	})
+	if err := server.ServeStdio(t.Context(), os.Stdin, os.Stdout); err != nil {
+		t.Fatal(err)
+	}
+	if err := log.Close(); err != nil {
+		t.Fatal(err)
+	}
+	os.Exit(0)
+}
+
+func TestCheckWithSPIBindsOptionalAuditToProfile(t *testing.T) {
+	profile := []string{"get-profile", "render-directives"}
+	auditor := []string{"get-profile", "render-directives", "audit-text"}
+	const body = "The check passed."
+	const get = "first profile\n"
+	const audit = get + "first audit " + body + "\n"
+	for _, tc := range []struct {
+		name     string
+		features []string
+		mode     string
+		body     string
+		standard string
+		ok       bool
+		calls    string
+	}{
+		{"optional feature absent", profile, "", body, "first policy", true, get},
+		{"no features listed", nil, "", body, "first policy", true, get},
+		{"audit accepted", auditor, "", body, "first audit", true, audit},
+		{"audit rejected", auditor, "reject", body, "first audit", false, audit},
+		{"audit timeout", auditor, "timeout", body, "first policy", true, audit},
+		{"wrong profile", auditor, "wrong-profile", body, "first policy", true, audit},
+		{"builtin fallback", auditor, "empty", body, Standard, true, get},
+		{"incomplete profile receives no text", auditor, "incomplete", body, Standard, true, get},
+		{"local rejection", auditor, "", "This sentence has more than five words.", "first policy", false, get},
+		{"empty body", auditor, "", "", "first policy", true, get},
+		{"descriptor replaced", auditor, "replace", body, "first audit", true, audit},
+		{"second profile wins", auditor, "unavailable", body, "second audit", true, get + "second profile\nsecond audit " + body + "\n"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			env := map[string]string{"HOME": t.TempDir(), "HARNESS_SPI_HOME": t.TempDir()}
+			for _, desc := range []spi.ProviderDescriptor{
+				voiceDescriptor(t, "first", "first", tc.mode, 100, tc.features),
+				voiceDescriptor(t, "second", "second", "", 50, auditor),
+			} {
+				if _, err := spi.RegisterProvider(desc, env); err != nil {
+					t.Fatal(err)
+				}
+			}
+			result := CheckWithSPI(t.Context(), env, "Check result", tc.body, DefaultPolicy())
+			calls, err := os.ReadFile(filepath.Join(env["HARNESS_SPI_HOME"], "calls"))
+			if err != nil || string(calls) != tc.calls {
+				t.Fatalf("provider calls = %q, want %q, err=%v", calls, tc.calls, err)
+			}
+			if result.OK != tc.ok || result.Standard != tc.standard {
+				t.Fatalf("check = %+v, want OK=%v standard=%q", result, tc.ok, tc.standard)
+			}
+		})
+	}
+}
+
+func TestCheckWithSPIValidatesAuditVerdict(t *testing.T) {
+	const profile = `{"profileId":"style","name":"Plain","standard":"local","tone":"clear","pace":"measured","readingGradeTarget":0,"maxSentenceWords":12,"activeVoiceRequired":false,"jargonPolicy":"plain-everyday","formattingRules":[],"principles":[]}`
+	const valid = `{"profileId":"style","standard":"audited","score":0,"passed":false,"violations":[{"ruleId":"short","severity":"warn","message":"Shorten the sentence."}],"metrics":{"wordCount":3,"sentenceCount":1,"avgSentenceWords":3,"maxSentenceWordsFound":3,"estimatedGrade":0}}`
+	for _, tc := range []struct {
+		name, original, replacement string
+	}{
+		{"valid rejection", valid, valid},
+		{"empty response", valid, "{}"},
+		{"null response", valid, "null"},
+		{"missing profile", `"profileId":"style",`, ""},
+		{"missing standard", `"standard":"audited",`, ""},
+		{"missing score", `"score":0,`, ""},
+		{"missing verdict", `"passed":false,`, ""},
+		{"null verdict", `"passed":false`, `"passed":null`},
+		{"null violations", `[{"ruleId":"short","severity":"warn","message":"Shorten the sentence."}]`, "null"},
+		{"invalid severity", `"warn"`, `"unknown"`},
+		{"missing rule", `"ruleId":"short",`, ""},
+		{"missing message", `,"message":"Shorten the sentence."`, ""},
+		{"missing metric", `,"estimatedGrade":0`, ""},
+		{"null metric", `"wordCount":3`, `"wordCount":null`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			env := map[string]string{"HOME": t.TempDir(), "HARNESS_SPI_HOME": t.TempDir()}
+			audit := strings.Replace(valid, tc.original, tc.replacement, 1)
+			data := json.RawMessage(`{"get-profile":` + profile + `,"audit-text":` + audit + "}")
+			if _, err := spi.RegisterProvider(spi.ProviderDescriptor{
+				Contract: spi.ContractVoiceProfile, ContractVersion: "0.1.0", ID: "example", Name: "Example",
+				Features: []string{"get-profile", "render-directives", "audit-text"}, Transport: "static", Static: data,
+			}, env); err != nil {
+				t.Fatal(err)
+			}
+			got := CheckWithSPI(t.Context(), env, "Result", "The check passed.", DefaultPolicy())
+			if tc.name == "valid rejection" {
+				if got.OK || got.Standard != "audited" || got.Stats.MaxSentenceWords != 3 || len(got.Violations) != 1 || got.Violations[0].Rule != "short" {
+					t.Fatalf("valid audit rejection lost: %+v", got)
+				}
+			} else if !got.OK || got.Standard != "local" {
+				t.Fatalf("malformed audit changed local result: %+v", got)
+			}
+		})
+	}
+}
 
 func TestCheckAcceptsCleanISOPlainEnglish(t *testing.T) {
 	p := DefaultPolicy()
