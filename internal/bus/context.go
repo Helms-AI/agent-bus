@@ -66,6 +66,21 @@ type OpenOptions struct {
 	Adapters        map[string]adapters.Adapter
 }
 
+type hostActorKey struct{}
+
+// HostActor is the identity explicitly selected by a trusted process launcher.
+// Only a launch-time --agent may link a principal to a human operator.
+type HostActor struct {
+	Kind      string
+	Principal string
+}
+
+// WithHostActor carries the host binding into each request and subscription
+// without creating an environment variable or a tool argument that can set it.
+func WithHostActor(ctx context.Context, actor HostActor) context.Context {
+	return context.WithValue(ctx, hostActorKey{}, actor)
+}
+
 // Context holds the initialized runtime collaborators for a single Agent Bus invocation or MCP session.
 type Context struct {
 	Config    *config.Config
@@ -92,6 +107,12 @@ type Context struct {
 
 // Open initializes Config, Directory, Identity, Mailbox/Sink, Adapters, Protocol Runtime, and Router in-process.
 func Open(ctx context.Context, opts OpenOptions) (*Context, error) {
+	if host, bound := ctx.Value(hostActorKey{}).(HostActor); bound && !opts.SkipIdentity {
+		if (opts.ActorKind != "" && opts.ActorKind != host.Kind) || (opts.Agent != "" && opts.Agent != host.Principal) {
+			return nil, buserr.New("usage", "requested identity conflicts with the host connection")
+		}
+		opts.ActorKind, opts.Agent = host.Kind, host.Principal
+	}
 	env := opts.Env
 	if env == nil {
 		env = envFromOS()

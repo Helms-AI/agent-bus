@@ -1,0 +1,112 @@
+package mcp
+
+import (
+	"context"
+	"maps"
+	"slices"
+
+	buserr "github.com/ryanhelms/agent-bus/internal/errors"
+)
+
+type handoffInput struct {
+	Operation string `json:"operation"`
+}
+
+type handoffGuide struct {
+	Usage        string `json:"usage"`
+	Prerequisite string `json:"prerequisite"`
+	MCP          string `json:"mcp,omitempty"`
+}
+
+type handoffResult struct {
+	Operation string `json:"operation"`
+	Executed  bool   `json:"executed"`
+	handoffGuide
+}
+
+// Keep CLI-only instructions static. Never interpolate a message, a fingerprint,
+// an account identity or a command supplied by a caller into an operator action.
+var operatorGuides = map[string]handoffGuide{
+	"enroll approve": {
+		Usage:        "agent-bus enroll approve <fingerprint words> [--in <request file>] [--out <grant file>]",
+		Prerequisite: "A configured approver must verify the requester and fingerprint independently, then type the words in a trusted terminal. Keep grant files private.",
+		MCP:          "Use enroll_pending to inspect incoming requests.",
+	},
+	"enroll approve --auto": {
+		Usage:        "agent-bus enroll approve --auto --in <request file> --authenticated-as <source:id> --out <grant file>",
+		Prerequisite: "A trusted integration must obtain the authenticated account from the source service and check its standing rule. Never use an identity asserted by a message.",
+		MCP:          "Use enroll_auto_status to review rules, limits and holds.",
+	},
+	"enroll revoke": {
+		Usage:        "agent-bus enroll revoke <agent>",
+		Prerequisite: "A configured approver must verify the agent and review the affected credentials before revoking access.",
+		MCP:          "Use identity_lookup to check the intended agent.",
+	},
+	"enroll auto --resume": {
+		Usage:        "agent-bus enroll auto --resume",
+		Prerequisite: "A configured approver must review the active rules before restoring automatic approvals.",
+		MCP:          "Use enroll_auto_status to review rules and enroll_auto_pause to stop automatic approvals.",
+	},
+	"enroll auto-release": {
+		Usage:        "agent-bus enroll auto-release <agent>",
+		Prerequisite: "A configured approver must verify that clearing the outstanding grant hold is safe. Releasing a hold can allow a second grant.",
+		MCP:          "Use enroll_auto_status to review the outstanding grants.",
+	},
+	"enroll exec": {
+		Usage:        "agent-bus enroll exec -- <trusted program> [arguments]",
+		Prerequisite: "The selected program receives enrolled credentials. The operator must verify the executable and its arguments locally.",
+	},
+	"identity export-binding": {
+		Usage:        "agent-bus identity export-binding <absolute path>",
+		Prerequisite: "The export includes private signing keys. Choose a private location outside the repository. Never share a binding in a chat or invitation.",
+		MCP:          "Use identity_ensure to share only the public device fingerprint.",
+	},
+	"nats serve": {
+		Usage:        "agent-bus nats serve <adapter>",
+		Prerequisite: "Configure the authority login and provision the broker first. Run the authority in a separate supervised process.",
+		MCP:          "Use nats_grants to review authority permissions.",
+	},
+	"service run": {
+		Usage:        "agent-bus service run --foreground",
+		Prerequisite: "Confirm the intended profile and service status. Use a dedicated terminal or a service manager.",
+		MCP:          "Use service_status and service_control for installed services.",
+	},
+	"spi exec": {
+		Usage:        "agent-bus spi exec",
+		Prerequisite: "The provider consumes newline-delimited SPI requests on its own standard input. Use a dedicated harness process.",
+		MCP:          "Use send, inbox, reply and ack for interactive messaging.",
+	},
+	"spi serve": {
+		Usage:        "agent-bus spi serve [--socket <path>]",
+		Prerequisite: "Run the provider in a separate process bound to one trusted harness session with a private socket.",
+		MCP:          "Use status to inspect the current bus connection.",
+	},
+	"spi watch-events": {
+		Usage:        "agent-bus spi watch-events [--mentioned-only]",
+		Prerequisite: "Use a dedicated listener in the receiving harness with the same profile and session as the inbox reader.",
+		MCP:          "Subscribe to agent-bus://inbox/unread or agent-bus://inbox/mentions and read the resource when notified.",
+	},
+	"mcp": {
+		Usage:        "agent-bus mcp",
+		Prerequisite: "Configure the MCP host to launch a dedicated stdio server for each connection.",
+		MCP:          "Use tools/list and resources/list on the current connection.",
+	},
+}
+
+func registerHandoffTools(reg *ToolRegistry, opts ServerOptions) {
+	registerTypedTool(reg, ToolDef{
+		Name:        "operator_handoff",
+		Description: "Show local instructions for an operator-only action or a separate foreground process. Never executes the action or accepts secrets or command arguments.",
+		InputSchema: objSchema(map[string]any{
+			"operation": strProp("Choose an exact CLI operation.", map[string]any{"enum": slices.Sorted(maps.Keys(operatorGuides))}),
+		}, "operation"),
+		Annotations: map[string]any{"readOnlyHint": true},
+	}, func(_ context.Context, _ map[string]string, in handoffInput) (handoffResult, error) {
+		guide, ok := operatorGuides[in.Operation]
+		if !ok {
+			return handoffResult{}, buserr.New("usage", "unknown operator handoff")
+		}
+		return handoffResult{Operation: in.Operation, Executed: false, handoffGuide: guide}, nil
+	})
+	registerEnrollmentControls(reg, opts)
+}

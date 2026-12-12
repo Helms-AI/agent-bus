@@ -800,37 +800,42 @@ func SaveUserOperator(env map[string]string, profile string, opMap map[string]an
 	if err != nil {
 		return "", err
 	}
-	doc := map[string]any{}
-	if raw, err := os.ReadFile(target); err == nil {
+	dir, name, err := openConfigDirectory(target, profile)
+	if err != nil {
+		return "", err
+	}
+	defer dir.Close()
+
+	// Preserve unrelated fields verbatim, including values from newer clients.
+	doc := make(map[string]json.RawMessage)
+	info, err := dir.Lstat(name)
+	exists := err == nil
+	if exists {
+		if !info.Mode().IsRegular() {
+			return "", errors.New("bad_config", "configuration must be a regular file")
+		}
+		raw, err := dir.ReadFile(name)
+		if err != nil {
+			return "", errors.Wrap("io_error", "read user config "+target, err)
+		}
 		if len(strings.TrimSpace(string(raw))) > 0 {
-			var parsed map[string]any
-			if uErr := json.Unmarshal(raw, &parsed); uErr != nil || parsed == nil {
-				return "", errors.Wrap("bad_config", "parse existing user config "+target, uErr)
+			if err := json.Unmarshal(raw, &doc); err != nil || doc == nil {
+				return "", errors.New("bad_config", "expected an object in user config "+target)
 			}
-			doc = parsed
 		}
 	} else if !os.IsNotExist(err) {
-		return "", errors.Wrap("io_error", "read user config "+target, err)
+		return "", errors.Wrap("io_error", "inspect user config "+target, err)
 	}
 	if len(opMap) == 0 {
 		delete(doc, "operator")
 	} else {
-		doc["operator"] = opMap
+		op, err := json.Marshal(opMap)
+		if err != nil {
+			return "", errors.Wrap("bad_config", "encode operator", err)
+		}
+		doc["operator"] = op
 	}
-	if err := os.MkdirAll(filepath.Dir(target), 0o700); err != nil {
-		return "", errors.Wrap("io_error", "create config directory", err)
-	}
-	encoded, err := json.MarshalIndent(doc, "", "  ")
-	if err != nil {
-		return "", errors.Wrap("io_error", "encode user config", err)
-	}
-	encoded = append(encoded, '\n')
-	tmpPath := fmt.Sprintf("%s.tmp.%d", target, os.Getpid())
-	if err := os.WriteFile(tmpPath, encoded, 0o600); err != nil {
-		return "", errors.Wrap("io_error", "write temp user config", err)
-	}
-	if err := os.Rename(tmpPath, target); err != nil {
-		_ = os.Remove(tmpPath)
+	if err := writeUserConfig(dir, name, doc, exists); err != nil {
 		return "", errors.Wrap("io_error", "commit user config", err)
 	}
 	return target, nil

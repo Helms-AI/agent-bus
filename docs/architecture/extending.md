@@ -6,8 +6,8 @@ status: stable
 tags: [extending, plugins, supervisor, webhooks, subprocess, wiretap, interceptors, v2.10]
 generated:
   by: process:engineering
-  at: "2026-12-12T17:08:00Z"
-stale_after: "2027-06-13T00:00:00Z"
+  at: "2026-12-12T19:10:00Z"
+stale_after: "2027-06-12T19:10:00Z"
 ---
 
 # Extending `agent-bus`
@@ -15,6 +15,12 @@ stale_after: "2027-06-13T00:00:00Z"
 This guide covers every supported extension seam in `agent-bus` (`v2.10.0`) across the primary Go runtime (`internal/extensions/`, `internal/interceptors/`, `internal/events/`) and the Node.js compatibility SDK (`lib/`) — from built-in `BackboneExtension` implementations, deployable GitHub Release extension packages orchestrated live by the language-agnostic `ExtensionSupervisor` over NATS JetStream, and HMAC-signed outbound webhooks to language-agnostic out-of-process JSON-RPC sidecars, composable named-slot interceptors, custom transport adapters, and protocol sources.
 
 ---
+
+### Private invitation delivery
+
+The development build supports [chat invitations](../backbone/shared-nats-broker.md#invite-through-chat) without changing the NATS routes. Use `via: "connector"` for a service already connected to the harness. The harness looks up a person and delivers the public routing document. Its credentials remain with the connector.
+
+For a native integration inside the Go runtime, supply an `invitation.Carrier` through `mcp.ServerOptions.InvitationCarriers` at startup. Implement `ValidateRecipient` and `Deliver`, returning a nonempty receipt only on confirmed private delivery. Implement `invitation.Directory.Resolve` for exact workspace and full-name lookup. The dispatcher binds the prepared text and recipient to a single-use preview. Configure endpoints and credentials on the host. Tool callers cannot load code or supply a webhook URL. Use a [backbone extension](#1-core-boundaries--three-tier-pluggability) for ongoing replication.
 
 ## 1. Core Boundaries & Three-Tier Pluggability
 

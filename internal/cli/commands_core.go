@@ -1,15 +1,11 @@
 package cli
 
 import (
-	"cmp"
 	"context"
-	"crypto/rand"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
 	"os/signal"
-	"path/filepath"
 	"slices"
 	"strings"
 	"syscall"
@@ -17,6 +13,7 @@ import (
 	"github.com/ryanhelms/agent-bus/internal/bus"
 	"github.com/ryanhelms/agent-bus/internal/config"
 	buserr "github.com/ryanhelms/agent-bus/internal/errors"
+	"github.com/ryanhelms/agent-bus/internal/identity"
 	"github.com/ryanhelms/agent-bus/internal/mcp"
 	"github.com/ryanhelms/agent-bus/internal/state"
 	"github.com/ryanhelms/agent-bus/internal/version"
@@ -208,6 +205,33 @@ func cmdMCP(ctx context.Context, rt *Runtime, flags ParsedFlags) error {
 	if ag := flags.Str("agent"); ag != "" {
 		runEnv["AGENT_BUS_AGENT"] = ag
 	}
+	if host := flags.Str("host"); host != "" {
+		runEnv["AGENT_BUS_HOST"] = host
+	}
+	if session := flags.Str("session"); session != "" {
+		runEnv["AGENT_BUS_SESSION_ID"] = session
+	}
+	if flags.Has("operator-handle") || flags.Has("operator-name") || flags.Has("operator-email") {
+		// Explicit operator details replace the whole inherited identity.
+		runEnv["AGENT_BUS_OPERATOR_HANDLE"] = flags.Str("operator-handle")
+		runEnv["AGENT_BUS_OPERATOR_NAME"] = flags.Str("operator-name")
+		runEnv["AGENT_BUS_OPERATOR_EMAIL"] = flags.Str("operator-email")
+	}
+	kind := runEnv["AGENT_BUS_ACTOR_KIND"]
+	if flags.Has("actor-kind") {
+		kind = flags.Str("actor-kind")
+	}
+	if flags.Bool("as-operator") {
+		kind = identity.ActorKindOperator
+	}
+	if kind != "" || flags.Has("agent") {
+		actor, err := identity.NormalizeActorKind(kind)
+		if err != nil {
+			return err
+		}
+		runEnv["AGENT_BUS_ACTOR_KIND"] = actor
+		ctx = bus.WithHostActor(ctx, bus.HostActor{Kind: actor, Principal: flags.Str("agent")})
+	}
 	srv := mcp.NewServer(mcp.ServerOptions{
 		CWD:              rt.CWD,
 		Env:              runEnv,
@@ -220,23 +244,7 @@ func cmdMCP(ctx context.Context, rt *Runtime, flags ParsedFlags) error {
 	return srv.Serve(ctx, rt.Stdin, rt.Stdout)
 }
 
-type initialAdapter struct {
-	Type string `json:"type"`
-}
-
-type initialConfig struct {
-	Agent    string                    `json:"agent"`
-	Root     string                    `json:"root"`
-	Routes   []string                  `json:"routes"`
-	Adapters map[string]initialAdapter `json:"adapters"`
-}
-
-type initResult struct {
-	Path    string `json:"path"`
-	Created bool   `json:"created"`
-	Root    string `json:"root,omitempty"`
-	Agent   string `json:"agent,omitempty"`
-}
+type initResult = config.InitResult
 
 func validateConfigSelectors(flags ParsedFlags) error {
 	for _, option := range []string{"config", "profile"} {
@@ -255,98 +263,19 @@ func cmdInit(rt *Runtime, flags ParsedFlags) error {
 	if cfgFlag := flags.Str("config"); cfgFlag != "" {
 		runEnv["AGENT_BUS_CONFIG"] = cfgFlag
 	}
-	profile := cmp.Or(flags.Str("profile"), runEnv["AGENT_BUS_PROFILE"])
-	cfgPath, err := config.TargetUserConfigPath(runEnv, profile)
+	result, err := config.Initialize(config.InitOptions{
+		CWD: rt.CWD, Env: runEnv, Profile: flags.Str("profile"),
+		Agent: flags.Str("agent"), Root: flags.Str("root"), Force: flags.Bool("force"),
+	})
 	if err != nil {
 		return err
 	}
-	if !filepath.IsAbs(cfgPath) {
-		cfgPath = filepath.Join(rt.CWD, cfgPath)
+	message := "config already exists: " + result.Path
+	if result.Created {
+		message = fmt.Sprintf("initialized %s (agent=%s root=%s)", result.Path, result.Agent, result.Root)
 	}
-	base, name := filepath.Dir(cfgPath), filepath.Base(cfgPath)
-	if profile != "" {
-		base, name = filepath.Dir(base), filepath.Join("profiles", name)
-	}
-	if err := os.MkdirAll(base, 0o700); err != nil {
-		return err
-	}
-	dir, err := os.OpenRoot(base)
-	if err != nil {
-		return err
-	}
-	defer dir.Close()
-	if profile != "" {
-		if err := dir.Mkdir("profiles", 0o700); err != nil && !errors.Is(err, os.ErrExist) {
-			return err
-		}
-		if info, err := dir.Lstat("profiles"); err != nil || !info.IsDir() {
-			return buserr.New("bad_config", "profiles must be a directory")
-		}
-	}
-	if info, err := dir.Lstat(name); err == nil {
-		if !info.Mode().IsRegular() {
-			return buserr.New("bad_config", "configuration must be a regular file")
-		}
-		if !flags.Bool("force") {
-			rt.print(flags, initResult{Path: cfgPath}, "config already exists: "+cfgPath)
-			return nil
-		}
-	} else if !errors.Is(err, os.ErrNotExist) {
-		return err
-	}
-	agent := cmp.Or(flags.Str("agent"), runEnv["AGENT_BUS_AGENT"], "agent-alpha")
-	rootDir := cmp.Or(flags.Str("root"), runEnv["AGENT_BUS_ROOT"])
-	if rootDir == "" {
-		home := runEnv["HOME"]
-		if home == "" {
-			home, err = os.UserHomeDir()
-			if err != nil {
-				return err
-			}
-		}
-		rootDir = config.DefaultRoot(runEnv, home)
-		if profile != "" {
-			rootDir = filepath.Join(rootDir, "profiles", profile)
-		}
-	}
-	if !filepath.IsAbs(rootDir) {
-		rootDir = filepath.Join(rt.CWD, rootDir)
-	}
-	if err := os.MkdirAll(rootDir, 0o700); err != nil {
-		return err
-	}
-	doc := initialConfig{
-		Agent: agent, Root: rootDir, Routes: []string{"local"},
-		Adapters: map[string]initialAdapter{"local": {Type: "local"}},
-	}
-	if err := writeInitialConfig(dir, name, doc, flags.Bool("force")); err != nil {
-		return err
-	}
-	rt.print(flags, initResult{Path: cfgPath, Created: true, Root: rootDir, Agent: agent}, fmt.Sprintf("initialized %s (agent=%s root=%s)", cfgPath, agent, rootDir))
+	rt.print(flags, result, message)
 	return nil
-}
-
-func writeInitialConfig(dir *os.Root, name string, doc initialConfig, force bool) error {
-	b, err := json.MarshalIndent(doc, "", "  ")
-	if err != nil {
-		return err
-	}
-	// Publish a complete, private file. Link fails if a concurrent writer
-	// already created the profile. Rename replaces only the selected entry.
-	tmp := filepath.Join(filepath.Dir(name), ".init-"+rand.Text())
-	file, err := dir.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
-	if err != nil {
-		return err
-	}
-	defer dir.Remove(tmp)
-	_, writeErr := file.Write(append(b, '\n'))
-	if err := errors.Join(writeErr, file.Close()); err != nil {
-		return err
-	}
-	if force {
-		return dir.Rename(tmp, name)
-	}
-	return dir.Link(tmp, name)
 }
 
 func cmdDoctor(ctx context.Context, rt *Runtime, flags ParsedFlags) (int, error) {

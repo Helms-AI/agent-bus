@@ -124,3 +124,63 @@ func TestPackRejectsUnsafeInputs(t *testing.T) {
 		})
 	}
 }
+
+func TestPackWorkspacePaths(t *testing.T) {
+	top := t.TempDir()
+	cwd := filepath.Join(top, "workspace")
+	for _, dir := range []string{top, cwd} {
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		writePackFixture(t, dir, "extension.template.json", sampleTemplate)
+		writePackFixture(t, dir, "main.mts", "throw new Error('do not run')")
+	}
+	root, err := os.OpenRoot(cwd)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer root.Close()
+	if err := root.Symlink("..", "outside"); err != nil {
+		t.Fatal(err)
+	}
+	for _, paths := range []struct{ source, output string }{
+		{top, "release"}, {"..", "release"}, {"outside", "release"},
+		{".", filepath.Join(top, "release")}, {".", "../release"}, {".", "outside/release"},
+		{".", "outside/dist/release"}, {".", "outside"}, {".", "sub/../release"},
+		{".", `..\release`}, {".", `C:\release`},
+	} {
+		if _, err := PackExtension(PackOptions{Workspace: root, Source: paths.source, Output: paths.output}); err == nil {
+			t.Errorf("accepted unsafe paths %+v", paths)
+		}
+	}
+	for _, name := range []string{"release", "dist", "workspace/release"} {
+		if _, err := os.Lstat(filepath.Join(top, name)); !os.IsNotExist(err) {
+			t.Errorf("unexpected write to %s", name)
+		}
+	}
+}
+
+func TestPackWorkspaceClaimsOutputOnce(t *testing.T) {
+	cwd := t.TempDir()
+	writePackFixture(t, cwd, "extension.template.json", sampleTemplate)
+	writePackFixture(t, cwd, "main.mts", "throw new Error('do not run')")
+	root, err := os.OpenRoot(cwd)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer root.Close()
+	results := make(chan error, 2)
+	for range 2 {
+		go func() {
+			_, err := PackExtension(PackOptions{Workspace: root, Source: ".", Output: "dist"})
+			results <- err
+		}()
+	}
+	first, second := <-results, <-results
+	if (first == nil) == (second == nil) {
+		t.Fatalf("expected exactly one successful pack, got %v and %v", first, second)
+	}
+	if _, err := ParseChecksums(readPackFixture(t, filepath.Join(cwd, "dist"), "checksums.txt")); err != nil {
+		t.Fatal(err)
+	}
+}

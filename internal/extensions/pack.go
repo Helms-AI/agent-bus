@@ -7,8 +7,10 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -20,6 +22,9 @@ import (
 type PackOptions struct {
 	Source string
 	Output string
+	// Workspace is supplied by a host that restricts both paths to its root.
+	// A direct CLI invocation can instead use paths selected by the operator.
+	Workspace *os.Root
 }
 
 // PackResult describes the three assets consumed by FetchGitHubReleasePackage.
@@ -34,7 +39,16 @@ type PackResult struct {
 // the interpreter, reading bus credentials, or recursively including developer files.
 func PackExtension(opts PackOptions) (PackResult, error) {
 	var result PackResult
-	source, err := os.OpenRoot(opts.Source)
+	openSource := os.OpenRoot
+	if opts.Workspace != nil {
+		for _, name := range []string{opts.Source, opts.Output} {
+			if !fs.ValidPath(name) || !filepath.IsLocal(name) || strings.ContainsAny(name, `\:`) {
+				return result, buserr.New("bad_package", "use workspace-relative paths with forward slashes and no parent components")
+			}
+		}
+		openSource = opts.Workspace.OpenRoot
+	}
+	source, err := openSource(opts.Source)
 	if err != nil {
 		return result, err
 	}
@@ -104,7 +118,7 @@ func PackExtension(opts PackOptions) (PackResult, error) {
 		return result, buserr.New("bad_package", "extension.json exceeds metadata size limit")
 	}
 	checksums := fmt.Sprintf("%s  extension.json\n%s  %s\n", packDigest(metadata), manifest.Artifact.SHA256, manifest.Artifact.Filename)
-	if err := writePackOutput(opts.Output, map[string][]byte{
+	if err := writePackOutput(opts.Workspace, opts.Output, map[string][]byte{
 		"extension.json": metadata, manifest.Artifact.Filename: archive, "checksums.txt": []byte(checksums),
 	}); err != nil {
 		return result, err
@@ -163,7 +177,10 @@ func packEntrypoint(name string, data []byte) ([]byte, error) {
 	return out.Bytes(), nil
 }
 
-func writePackOutput(dir string, assets map[string][]byte) error {
+func writePackOutput(workspace *os.Root, dir string, assets map[string][]byte) error {
+	if workspace != nil {
+		return writeWorkspacePack(workspace, dir, assets)
+	}
 	if _, err := os.Lstat(dir); err == nil {
 		return buserr.New("bad_package", "choose a new output directory")
 	} else if !os.IsNotExist(err) {
@@ -184,4 +201,40 @@ func writePackOutput(dir string, assets map[string][]byte) error {
 		}
 	}
 	return os.Rename(stage, dir)
+}
+
+// Directory creation claims the output name exclusively, even under competing
+// requests. Keep every operation rooted and never replace files or follow a
+// preexisting output symlink. Publish the checksums last.
+func writeWorkspacePack(workspace *os.Root, dir string, assets map[string][]byte) error {
+	if err := workspace.MkdirAll(filepath.Dir(dir), 0o700); err != nil {
+		return err
+	}
+	if err := workspace.Mkdir(dir, 0o700); err != nil {
+		if os.IsExist(err) {
+			return buserr.New("bad_package", "choose a new output directory")
+		}
+		return err
+	}
+	out, err := workspace.OpenRoot(dir)
+	if err != nil {
+		return err
+	}
+	defer out.Close()
+	write := func(name string, data []byte) error {
+		f, err := out.OpenFile(name, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+		if err != nil {
+			return err
+		}
+		_, writeErr := f.Write(data)
+		return errors.Join(writeErr, f.Close())
+	}
+	for name, data := range assets {
+		if name != "checksums.txt" {
+			if err := write(name, data); err != nil {
+				return err
+			}
+		}
+	}
+	return write("checksums.txt", assets["checksums.txt"])
 }

@@ -1,0 +1,52 @@
+{
+  "actions": {
+    "doctor": "doctor",
+    "presence": "identity_set_presence",
+    "send": "send",
+    "reply": "reply",
+    "ack": "ack",
+    "room_create": "room_create",
+    "room_invite": "room_invite",
+    "room_archive": "room_archive",
+    "adapter_pause": "adapter_pause",
+    "adapter_resume": "adapter_resume",
+    "extension_pause": "extension_pause",
+    "extension_resume": "extension_resume",
+    "extension_restart": "extension_restart",
+    "extension_unquarantine": "extension_unquarantine",
+    "protocol_reload": "protocol_reload"
+  },
+  "reads": [
+    { "name": "config_explain" },
+    { "name": "doctor", "args": { "offline": true } },
+    { "name": "enroll_auto_status" },
+    { "name": "enroll_pending" },
+    { "name": "extension_dlq", "args": { "action": "list", "name": "traffic" } },
+    { "name": "extension_health", "args": { "name": "traffic" } },
+    { "name": "extension_list" },
+    { "name": "extension_logs", "args": { "name": "traffic", "lines": 100 } },
+    { "name": "extension_supervisor_status" },
+    { "name": "identity_list" },
+    { "name": "inbox", "args": { "all": true, "peek": true, "limit": 250 } },
+    { "name": "nats_grants", "args": { "role": "extension", "namespace": "bus", "bridge": false } },
+    { "name": "protocol_show" },
+    { "name": "protocol_status", "args": { "agents": true } },
+    { "name": "protocol_versions" },
+    { "name": "records", "args": { "action": "list" } },
+    { "name": "requests" },
+    { "name": "room_list", "args": { "no_register": true } },
+    { "name": "room_list", "args": { "state": "archived", "no_register": true } },
+    { "name": "room_members", "args": { "room": "team" } },
+    { "name": "service_status" },
+    { "name": "status", "args": { "no_register": true } },
+    { "name": "timeouts" },
+    { "name": "update_status" }
+  ],
+  "password_env": "AGENT_BUS_INVITE_PASSWORD",
+  "invitation": {
+    "version": "agent-bus/invite/v1",
+    "server": "tls://broker.example.test:4222",
+    "namespace": "bus",
+    "room": "team"
+  }
+}

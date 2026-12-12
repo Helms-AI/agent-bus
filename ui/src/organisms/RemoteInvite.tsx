@@ -1,7 +1,7 @@
 import type { JSX } from 'preact';
 import { useState } from 'preact/hooks';
 import { Input } from '../atoms/Input';
-import { invitationFor, joinCommand, validBroker } from '../domain/invitation';
+import { INVITE_PASSWORD_ENV, invitationFor, joinCommand, validBroker } from '../domain/invitation';
 import { CopyField } from '../molecules/CopyField';
 import { Field } from '../molecules/Field';
 
@@ -65,7 +65,7 @@ export function RemoteInvite({ endpoint, namespace, initialRoom }: RemoteInviteP
           </Field>
           {command ? (
             <>
-              <p>Confirm the server address independently. Set <code>AGENT_BUS_NATS_PASSWORD</code> locally. For a private CA, append <code>--ca-file ca.pem</code> with the verified certificate.</p>
+              <p>Confirm the server address independently. Set <code>{INVITE_PASSWORD_ENV}</code> locally through your password manager. For a private CA, append <code>--ca-file ca.pem</code> with the verified certificate.</p>
               <CopyField block value={command} label="Copy the join command" />
               {agent ? (
                 <p>Start the local harness with <code>AGENT_BUS_PROFILE={profile}</code>. Use a separate profile and ID for each agent.</p>

@@ -13,35 +13,6 @@ import (
 	"github.com/ryanhelms/agent-bus/internal/spi"
 )
 
-type spiRegisterOutput struct {
-	OK    bool     `json:"ok"`
-	Files []string `json:"files"`
-}
-
-type spiUnregisterOutput struct {
-	OK      bool     `json:"ok"`
-	Removed []string `json:"removed"`
-}
-
-type spiContractStatus struct {
-	Tier       spi.ResolutionTier   `json:"tier"`
-	Directive  string               `json:"directive"`
-	Candidates []spi.CandidateTrace `json:"candidates"`
-}
-
-type spiStatusOutput struct {
-	SPIHome   string                       `json:"spi_home"`
-	Contracts map[string]spiContractStatus `json:"contracts"`
-}
-
-func buildSPIContractStatus(plan spi.ResolutionPlan) spiContractStatus {
-	return spiContractStatus{
-		Tier:       plan.Tier,
-		Directive:  plan.Directive,
-		Candidates: plan.Candidates,
-	}
-}
-
 func cmdSPI(ctx context.Context, rt *Runtime, rest []string, flags ParsedFlags) (int, error) {
 	if len(rest) == 0 {
 		return ExitUsage, buserr.New("usage", "usage: agent-bus spi <exec|serve|watch-events|register|unregister|status>")
@@ -120,47 +91,18 @@ func cmdSPI(ctx context.Context, rt *Runtime, rest []string, flags ParsedFlags) 
 		if err != nil {
 			return ExitError, err
 		}
-		rt.print(flags, spiRegisterOutput{OK: true, Files: written}, fmt.Sprintf("registered %d SPI provider descriptor(s)", len(written)))
+		rt.print(flags, spi.Registration{OK: true, Files: written}, fmt.Sprintf("registered %d SPI provider descriptor(s)", len(written)))
 		return ExitOK, nil
 
 	case "unregister":
-		removed := []string{}
-		for _, pair := range []struct{ contract, id string }{
-			{spi.ContractAgentMessaging, "agent-bus"},
-			{spi.ContractContextProvider, "agent-bus"},
-			{spi.ContractPolicyGuard, "agent-bus-guard"},
-			{spi.ContractDLPSanitizer, "agent-bus-dlp"},
-		} {
-			ok, err := spi.UnregisterProvider(pair.contract, pair.id, runEnv)
-			if err != nil {
-				return ExitError, err
-			}
-			if ok {
-				removed = append(removed, pair.contract+"/"+pair.id)
-			}
+		out, err := bus.UnregisterDefaultSPIProviders(runEnv)
+		if err != nil {
+			return ExitError, err
 		}
-		rt.print(flags, spiUnregisterOutput{OK: true, Removed: removed}, fmt.Sprintf("unregistered %d SPI provider(s)", len(removed)))
+		rt.print(flags, out, fmt.Sprintf("unregistered %d SPI provider(s)", len(out.Removed)))
 		return ExitOK, nil
-
 	case "status":
-		container := spi.NewContainer(spi.ContainerOptions{Env: runEnv, WorkspaceRoot: rt.CWD})
-		disc := container.ResolveCandidates(spi.ContractHarnessDiscovery, spi.ResolveOptions{ContractRange: spi.ContractHarnessDiscoveryRange})
-		voice := container.ResolveCandidates(spi.ContractVoiceProfile, spi.ResolveOptions{ContractRange: spi.ContractVoiceProfileRange})
-		msg := container.ResolveCandidates(spi.ContractAgentMessaging, spi.ResolveOptions{ContractRange: "^1.0.0"})
-		guard := container.ResolveCandidates(spi.ContractPolicyGuard, spi.ResolveOptions{ContractRange: spi.ContractPolicyGuardRange})
-		dlp := container.ResolveCandidates(spi.ContractDLPSanitizer, spi.ResolveOptions{ContractRange: spi.ContractDLPSanitizerRange})
-		contextPlan := container.ResolveCandidates(spi.ContractContextProvider, spi.ResolveOptions{ContractRange: "^1.0.0"})
-		out := spiStatusOutput{
-			SPIHome: spi.ResolveSPIHome(runEnv),
-			Contracts: map[string]spiContractStatus{
-				spi.ContractHarnessDiscovery: buildSPIContractStatus(disc),
-				spi.ContractVoiceProfile:     buildSPIContractStatus(voice),
-				spi.ContractAgentMessaging:   buildSPIContractStatus(msg),
-				spi.ContractPolicyGuard:      buildSPIContractStatus(guard),
-				spi.ContractDLPSanitizer:     buildSPIContractStatus(dlp),
-				spi.ContractContextProvider:  buildSPIContractStatus(contextPlan),
-			},
-		}
+		out := spi.InspectRegistry(rt.CWD, runEnv)
 		rt.print(flags, out, fmt.Sprintf("SPI home: %s", spi.ResolveSPIHome(runEnv)))
 		return ExitOK, nil
 

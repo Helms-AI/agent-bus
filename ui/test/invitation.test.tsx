@@ -17,6 +17,8 @@ describe('Remote invites', () => {
     fireEvent.input(view.getByLabelText('Personal broker login'), { target: { value: person.login } });
     fireEvent.input(view.getByLabelText('New local profile'), { target: { value: person.profile } });
     fireEvent.input(view.getByLabelText('Verified peers'), { target: { value: person.peers } });
+    expect(view.getByText('AGENT_BUS_INVITE_PASSWORD')).toBeTruthy();
+    expect(view.getByText(/--password-env AGENT_BUS_INVITE_PASSWORD/)).toBeTruthy();
     expect(view.getByText('agent-bus --profile review --as-operator room join team')).toBeTruthy();
     fireEvent.input(view.getByLabelText('Agent ID (optional)'), { target: { value: person.agent } });
     expect(file.getAttribute('href')).toBe(before);

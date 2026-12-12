@@ -2,6 +2,8 @@
 
 ## 2026-12-12
 
+- Documented [private invitations through connected chat](backbone/shared-nats-broker.md#invite-through-chat), guest mailbox verification, and [delivery integrations](architecture/extending.md#private-invitation-delivery). Updated the [MCP catalog](reference/cli-and-mcp.md#complete-live-mcp-tool-catalog-100-tools) with local setup, provider registration, extension packaging and human review steps. Bound operator sessions to the launch identity and corrected console membership queries.
+
 - Preserved [personal notification retries](architecture/session-messaging.md#receive-notifications-and-resume) when the listener loses its connection while recording delivery.
 
 - Added [keyboard mention selection in the console](architecture/web-ui.md#mention-people-and-agents), reply previews, personal unread jumps and verified answer counts.

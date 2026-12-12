@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/ryanhelms/agent-bus/internal/config"
+	"github.com/ryanhelms/agent-bus/internal/invitation"
 )
 
 const inviteServer = "tls://broker.example.test:4222"
@@ -64,7 +65,7 @@ func TestInviteCreatesIsolatedProfile(t *testing.T) {
 	pin := strings.Repeat("a", 64)
 	join := append(inviteJoinArgs(), "--agent", "reviewer", "--peers", "bob="+pin+",writer", "--json")
 	code, out, stderr = runCLITest(t, cwd, env, "", join...)
-	var result inviteResult
+	var result invitation.Result
 	if code != ExitOK || json.Unmarshal([]byte(out), &result) != nil || result.Profile != "team" || result.Room != "review" || result.Agent != "reviewer" {
 		t.Fatalf("join failed %d %s %s", code, out, stderr)
 	}
@@ -89,7 +90,7 @@ func TestInviteCreatesIsolatedProfile(t *testing.T) {
 			t.Errorf("inherited unexpected setting or printed a secret: %s", unsafe)
 		}
 	}
-	var doc inviteProfile
+	var doc invitation.Profile
 	if err := json.Unmarshal(resolved, &doc); err != nil {
 		t.Fatal(err)
 	}
@@ -98,7 +99,7 @@ func TestInviteCreatesIsolatedProfile(t *testing.T) {
 		!slices.Equal(doc.Registry.Agents["bob"].Devices, []string{pin}) || cfg.Root() != filepath.Join(config.DefaultRoot(env, cwd), "profiles", "team") {
 		t.Fatalf("incorrect trusted profile %+v", doc)
 	}
-	for _, c := range []inviteConnection{doc.Adapters["nats"], doc.Directory, doc.Mailbox, doc.Protocol.Registry} {
+	for _, c := range []invitation.Connection{doc.Adapters["nats"], doc.Directory, doc.Mailbox, doc.Protocol.Registry} {
 		if c.Type != "nats" || !slices.Equal(c.Servers, []string{inviteServer}) || c.Namespace != "engineering" ||
 			c.User != "alice-dev" || c.PasswordEnv != "TEAM_PASSWORD" || c.InboxPrefix != "_INBOX.alice_dev" || c.Provision || c.TLS.Insecure {
 			t.Fatalf("unexpected NATS settings %+v", c)
@@ -123,12 +124,12 @@ func TestInviteRejectsUnsafeServer(t *testing.T) {
 		"tls://broker:4222/other", "tls://broker,other:4222", "tls://broker:4222,tls://other:4222",
 		"tls://broker%2cother:4222", "tls://./file:4222", "tls://bad host:4222", "tls://[::1%lo]:4222",
 	} {
-		if validInviteServer(url) {
+		if _, err := invitation.Create(invitation.CreateOptions{Server: url}); err == nil {
 			t.Errorf("accepted %q", url)
 		}
 	}
 	for _, url := range []string{inviteServer, "tls://[::1]:4222", "tls://127.0.0.1:4222"} {
-		if !validInviteServer(url) {
+		if _, err := invitation.Create(invitation.CreateOptions{Server: url}); err != nil {
 			t.Errorf("rejected %q", url)
 		}
 	}
@@ -150,7 +151,7 @@ func TestInviteRejectsUntrustedFields(t *testing.T) {
 		}
 	}
 	for _, item := range []string{
-		"null", valid + "{}", valid + "!", strings.Repeat(" ", maxInviteSize) + valid, strings.Replace(valid, "v1", "v2", 1),
+		"null", valid + "{}", valid + "!", strings.Repeat(" ", invitation.MaxSize) + valid, strings.Replace(valid, "v1", "v2", 1),
 		strings.Replace(valid, "tls://", "nats://", 1), strings.Replace(valid, "broker.", "other.", 1),
 		strings.Replace(valid, `"bus"`, `"bus.*"`, 1),
 	} {
@@ -185,6 +186,18 @@ func TestInviteLocalConsentAndSymlinks(t *testing.T) {
 	code, out, stderr := runCLITest(t, cwd, env, "", inviteJoinArgs()...)
 	if code != ExitOK || !strings.Contains(out, "No remote senders") || !strings.Contains(out, "alice-dev") {
 		t.Fatalf("default join failed %d %s %s", code, out, stderr)
+	}
+	profilePath, err := config.TargetUserConfigPath(env, "team")
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(profilePath)
+	var profile invitation.Profile
+	if err != nil || json.Unmarshal(data, &profile) != nil {
+		t.Fatalf("could not load invitation profile: %v", err)
+	}
+	if _, ok := profile.Registry.Agents["alice-dev"]; !ok || len(profile.Registry.Agents) != 1 {
+		t.Fatal("omitting peers must allow only the local agent")
 	}
 	if runtime.GOOS == "windows" {
 		return

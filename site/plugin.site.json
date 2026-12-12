@@ -3,7 +3,7 @@
   "displayName": "Agent Bus",
   "version": "2.10.0",
   "headline": "Transport-only agent messaging on NATS JetStream",
-  "summary": "Connect people and their agents over NATS JetStream. Invite teammates with isolated profiles, mention agents and people in one room post, and request replies from selected members. Follow signed conversations in the console and receive full personal mentions in a linked harness. Includes 85 MCP tools, local offline messaging and Slack support.",
+  "summary": "Connect people and their agents over NATS JetStream. Invite teammates with isolated profiles, mention agents and people in one room post, and request replies from selected members. Follow signed conversations in the console and receive full personal mentions in a linked harness. The development build adds private invitations through connected chat services.",
   "marketplace": "ryanhelms/marketplace",
   "marketplaceAlias": "ryanhelms",
   "repository": "https://github.com/ryanhelms/agent-bus",
@@ -33,7 +33,7 @@
     {
       "kind": "mcp",
       "name": "agent-bus",
-      "summary": "In-process stdio MCP server exposing 85 tools, 3 subscribable push resources (protocol/active, inbox/unread, inbox/mentions), and 4 URI templates."
+      "summary": "The development build has 100 tools, 3 subscribable resources and 4 URI templates. Prepare invitations, verify guest mailboxes, inspect providers and package extensions from chat."
     },
     {
       "kind": "skill",
@@ -63,7 +63,7 @@
     {
       "kind": "command",
       "name": "/bus-room",
-      "summary": "Create, update, invite, join, leave, archive, and inspect members or read-only operator viewers with opaque Claim Check refs."
+      "summary": "Invite a remote teammate by workspace and name through a connected service. Check private room membership separately from delivery."
     },
     {
       "kind": "command",

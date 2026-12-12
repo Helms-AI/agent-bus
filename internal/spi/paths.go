@@ -1,7 +1,9 @@
 package spi
 
 import (
+	"crypto/rand"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"os/user"
@@ -208,26 +210,43 @@ func CheckDescriptorPermissions(filePath string) PermissionCheck {
 
 // WriteJSONAtomic writes JSON with 0700 parent dir and 0600 file permissions atomically.
 func WriteJSONAtomic[T any](filePath string, payload T) error {
-	dir := filepath.Dir(filePath)
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return err
-	}
-	_ = os.Chmod(dir, 0o700)
 	data, err := json.MarshalIndent(payload, "", "  ")
 	if err != nil {
 		return err
 	}
-	data = append(data, '\n')
-	tmp := fmt.Sprintf("%s.%d.tmp", filePath, os.Getpid())
-	if err := os.WriteFile(tmp, data, 0o600); err != nil {
+	dir := filepath.Dir(filePath)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return err
 	}
-	if err := os.Rename(tmp, filePath); err != nil {
-		_ = os.Remove(tmp)
+	root, err := os.OpenRoot(dir)
+	if err != nil {
 		return err
 	}
-	_ = os.Chmod(filePath, 0o600)
-	return nil
+	defer root.Close()
+	parent, err := os.Lstat(dir)
+	if err != nil {
+		return err
+	}
+	if opened, err := root.Stat("."); err != nil || !parent.IsDir() || !os.SameFile(parent, opened) {
+		return errors.New("expected a stable SPI directory")
+	}
+	if err := root.Chmod(".", 0o700); err != nil {
+		return err
+	}
+
+	// Multiple MCP requests can register the same descriptor concurrently.
+	// Each writer owns a private sibling file until it publishes by rename.
+	tmp := ".spi-" + rand.Text() + ".tmp"
+	file, err := root.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	if err != nil {
+		return err
+	}
+	defer root.Remove(tmp)
+	_, writeErr := file.Write(append(data, '\n'))
+	if err := errors.Join(writeErr, file.Close()); err != nil {
+		return err
+	}
+	return root.Rename(tmp, filepath.Base(filePath))
 }
 
 // EnvFromOS snapshots os.Environ() into a map.

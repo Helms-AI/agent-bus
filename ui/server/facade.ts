@@ -464,7 +464,7 @@ export class BusBridgeFacade {
       .slice(0, 20);
     if (roomsNeedingMembers.length > 0) {
       const memberResults = await Promise.allSettled(
-        roomsNeedingMembers.map((r) => this.source.callTool<unknown>('room_members', { name: r.name })),
+        roomsNeedingMembers.map((r) => this.source.callTool<unknown>('room_members', { room: r.name })),
       );
       for (let i = 0; i < roomsNeedingMembers.length; i += 1) {
         const room = roomsNeedingMembers[i];
@@ -527,8 +527,7 @@ export class BusBridgeFacade {
   }
 
   async getConfigExplain(): Promise<readonly ConfigExplainRow[]> {
-    const args = this.config.mode === 'readonly' ? { no_register: true } : {};
-    const raw = await this.source.callTool<unknown>('config_explain', args);
+    const raw = await this.source.callTool<unknown>('config_explain');
     return this.normalizeConfigExplain(raw);
   }
 

@@ -222,7 +222,7 @@ func (s *SlackAdapter) apiCall(ctx context.Context, method string, params map[st
 	endpoint := s.apiBase + "/" + method
 	var req *http.Request
 	var err error
-	if strings.HasPrefix(method, "conversations.") && method != "conversations.create" && method != "conversations.invite" && method != "conversations.join" && method != "conversations.leave" && method != "conversations.archive" {
+	if strings.HasPrefix(method, "conversations.") && method != "conversations.open" && method != "conversations.create" && method != "conversations.invite" && method != "conversations.join" && method != "conversations.leave" && method != "conversations.archive" {
 		q := url.Values{}
 		for k, v := range params {
 			q.Set(k, fmt.Sprint(v))
@@ -252,6 +252,9 @@ func (s *SlackAdapter) apiCall(ctx context.Context, method string, params map[st
 			sec = 1
 		}
 		return nil, errors.New("rate_limit", fmt.Sprintf("Slack rate limit (retry_after=%ds)", sec))
+	}
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return nil, errors.New("bad_response", fmt.Sprintf("Slack HTTP status %d", resp.StatusCode))
 	}
 	raw, err := io.ReadAll(io.LimitReader(resp.Body, 4*1024*1024))
 	if err != nil {

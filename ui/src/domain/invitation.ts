@@ -19,6 +19,8 @@ export interface Invitee {
   readonly peers: string;
 }
 
+export const INVITE_PASSWORD_ENV = 'AGENT_BUS_INVITE_PASSWORD';
+
 export function validBroker(server: string): boolean {
   const parts = /^tls:\/\/([A-Za-z0-9.-]+|\[[A-Fa-f0-9:.]+\]):([0-9]{1,5})$/.exec(server);
   const host = parts?.[1];
@@ -55,6 +57,6 @@ export function joinCommand(invite: BrokerInvitation, { login, profile, agent, p
     pins.set(name, digest !== undefined);
   }
   const base = `agent-bus invite join --in project.json --profile ${profile} --trust-server "${invite.server}"`;
-  return base + ` --login ${login} --password-env AGENT_BUS_NATS_PASSWORD` + (agent ? ` --agent ${agent}` : '')
+  return base + ` --login ${login} --password-env ${INVITE_PASSWORD_ENV}` + (agent ? ` --agent ${agent}` : '')
     + ` --peers ${trusted.join(',')}`;
 }

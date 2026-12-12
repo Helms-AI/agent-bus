@@ -50,15 +50,21 @@ func SenderTag(env map[string]string) string {
 	return ""
 }
 
-// Descriptor returns the structured version & wire compatibility payload for `--version --json`.
-func Descriptor() map[string]any {
-	return map[string]any{
-		"version":            Version,
-		"wire_version":       WireVersion,
-		"wire_versions":      slices.Clone(WireVersions),
-		"default_wire_codec": DefaultWireCodec,
-		"min_plugin_version": MinPluginVersion,
-		"channel":            Channel,
-		"commit":             Commit,
+// Info is shared by --version and the MCP version tool.
+type Info struct {
+	Version          string   `json:"version"`
+	WireVersion      string   `json:"wire_version"`
+	WireVersions     []string `json:"wire_versions"`
+	DefaultWireCodec string   `json:"default_wire_codec"`
+	MinPluginVersion string   `json:"min_plugin_version"`
+	Channel          string   `json:"channel"`
+	Commit           string   `json:"commit"`
+}
+
+func Descriptor() Info {
+	return Info{
+		Version: Version, WireVersion: WireVersion, WireVersions: slices.Clone(WireVersions),
+		DefaultWireCodec: DefaultWireCodec, MinPluginVersion: MinPluginVersion,
+		Channel: Channel, Commit: Commit,
 	}
 }

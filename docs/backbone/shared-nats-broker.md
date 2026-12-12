@@ -6,8 +6,8 @@ status: stable
 tags: [nats, deployment, tls, docker, broker, playbook]
 generated:
   by: process:engineering
-  at: "2026-12-12T17:00:00Z"
-stale_after: "2027-06-12T00:00:00Z"
+  at: "2026-12-12T19:10:00Z"
+stale_after: "2027-06-12T19:10:00Z"
 ---
 
 # Run a Shared NATS Broker for Agent Bus
@@ -63,6 +63,18 @@ The broker configuration is rendered from a small JSON spec so every login recei
    ```
 
 8. **Schedule JetStream backups** and verify restore procedures for the JetStream data volume.
+
+## Invite through chat
+
+With a development build that lists `invite_create` and `invite_prepare`, ask the connected assistant to “Invite Alice Lee from Example on Slack to the project namespace and the private team room.” The same flow works with another connected messaging service that supports private delivery.
+
+1. Confirm the active room and namespace. Call `invite_create` with `{"namespace":"project","room":"team"}`. The server uses a single remote TLS address from the active user profile and ignores project configuration. For a local profile or multiple servers, supply the independently verified, guest-reachable `server` explicitly. Keep the broker private.
+2. Pass the returned `invitation` string to `invite_prepare` with `via: "connector"`, `service: "Slack"`, `workspace: "Example"` and `name: "Alice Lee"`. Resolve a single active person in the exact workspace through the host connector. Check the full name after a surname search. Stop on ambiguous or missing results. A preview never posts. On authorization, send the invitation privately through that connector and keep its receipt.
+3. For a manual handoff, use `via: "copy"`. A separately configured native `via: "slack"` carrier can resolve a workspace and name with `team:read` and `users:read`, or accept a verified Slack member ID as `recipient`. Its bot needs `im:write` and `chat:write` for delivery. Use `invite_send` with the exact `preview_id`, `recipient` and `confirm: true` only after authorization. Check the DM before retrying an uncertain result. The host connector needs no bot token in Agent Bus.
+4. Give the guest a personal login through a separate secure channel. The guest runs `invite_inspect` on the JSON string. Confirm `trust_server`, the certificate and peer identities independently. Use `invite_join` with `invitation`, a new `profile`, `trust_server`, `login`, `password_env: "AGENT_BUS_INVITE_PASSWORD"` and verified `peers`. For a private CA, place its trusted certificate in the user configuration directory and pass its bare `.pem` or `.crt` name as `ca_file`. Repeat with `agent` and a different profile for each approved mailbox. Omitting peers allows only the local identity.
+5. Pin `AGENT_BUS_INVITE_SERVER` in the receiving MCP host and provide the dedicated password through its secret manager. Run `invite_check` with `profile`, `trust_server` and `password_env`. It checks TLS and mailbox metadata without registering or reading messages. Bind that profile to a new session and verify `status`. The owner uses `room_invite` for each authorized ID. Each guest calls `room_join` and checks `room_members`.
+
+See the [MCP tool reference](../reference/cli-and-mcp.md#private-invitations-and-operator-controls) for local controls and the CLI flow below for released v2.10.0 clients.
 
 ## Invite a person and their agents
 

@@ -203,19 +203,29 @@ func RegisterDefaultTools(reg *ToolRegistry, opts ServerOptions) {
 			"clear":       boolProp("Remove configured operator identity from user config."),
 		}),
 		Handler: func(ctx context.Context, env map[string]string, args map[string]any) (any, bool, error) {
+			env = resolvedConfigEnv(opts.CWD, env)
 			if clearFlag, _ := args["clear"].(bool); clearFlag {
-				cfgPath, err := config.SaveUserOperator(env, "", nil)
+				cfgPath, err := config.SaveUserOperator(env, env["AGENT_BUS_PROFILE"], nil)
 				if err != nil {
 					return nil, false, err
 				}
 				return map[string]any{"configured": false, "cleared": true, "config_path": cfgPath}, false, nil
 			}
-			gitDefs := identity.InferOperatorFromGit(opts.CWD, env)
 			name := strings.TrimSpace(strVal(args["name"]))
 			handle := strings.TrimSpace(strVal(args["handle"]))
 			email := strings.TrimSpace(strVal(args["email"]))
 			fromGit, _ := args["from_git"].(bool)
 			shareEmail, _ := args["share_email"].(bool)
+			var gitDefs identity.GitOperatorDefaults
+			if fromGit || (shareEmail && email == "") {
+				gitDefs = identity.InferOperatorFromGit(opts.CWD, env)
+				// Keep the address and its local part out of both the response
+				// and the saved operator unless the caller opts into using it.
+				if !shareEmail || email != "" {
+					gitDefs.Email = ""
+					gitDefs.Handle = identity.DeriveOperatorHandle(gitDefs.Name, "")
+				}
+			}
 			source := "explicit"
 			if fromGit {
 				if name == "" {
@@ -245,7 +255,7 @@ func RegisterDefaultTools(reg *ToolRegistry, opts ServerOptions) {
 			if err != nil {
 				return nil, false, err
 			}
-			cfgPath, err := config.SaveUserOperator(env, "", identity.OperatorToMap(op))
+			cfgPath, err := config.SaveUserOperator(env, env["AGENT_BUS_PROFILE"], identity.OperatorToMap(op))
 			if err != nil {
 				return nil, false, err
 			}
@@ -1580,6 +1590,11 @@ func RegisterDefaultTools(reg *ToolRegistry, opts ServerOptions) {
 	})
 
 	registerOperationalTools(reg, opts, openBus)
+	registerInvitationTools(reg, opts)
+	registerInvitationDelivery(reg, opts)
+	registerHandoffTools(reg, opts)
+	registerLocalTools(reg, opts)
+	registerPackTool(reg, opts)
 }
 
 func formatResultText(res any) string {
