@@ -28,7 +28,10 @@ const state = {
 };
 
 function persist() {
-  if (stateFile) fs.writeFileSync(stateFile, JSON.stringify(state));
+  if (!stateFile) return;
+  const next = stateFile + '.tmp';
+  fs.writeFileSync(next, JSON.stringify(state));
+  fs.renameSync(next, stateFile);
 }
 
 function send(obj) {
@@ -90,9 +93,7 @@ rl.on('line', (line) => {
         poll_inbound: Boolean(c.pollInbound),
       });
       if (Array.isArray(c.pushOnInit) && c.pushOnInit.length > 0) {
-        setTimeout(() => {
-          send({ jsonrpc: '2.0', method: 'inbound', params: { items: c.pushOnInit } });
-        }, 15);
+        send({ jsonrpc: '2.0', method: 'inbound', params: { items: c.pushOnInit } });
       }
       return;
     }
@@ -335,13 +336,14 @@ describe('SubprocessExtension (Tier 3 Out-of-Process Protocol v1)', () => {
             emitted.push(item);
           },
         });
-        await new Promise((r) => setTimeout(r, 80));
+        // The worker handles lines in order. Its health reply follows earlier notifications.
+        assert.equal((await pushExt.health()).ok, true);
         assert.equal(emitted.length, 1);
         assert.equal(emitted[0].envelope.id, pushedEnv.id);
 
         await pushExt.ackInbound([pushedEnv.id]);
         await pushExt.nackInbound('bad-id-1', 'policy_denied');
-        await new Promise((r) => setTimeout(r, 40));
+        assert.equal((await pushExt.health()).ok, true);
 
         const st = fx.readState();
         assert.deepEqual(st.acks, [pushedEnv.id]);
@@ -368,7 +370,7 @@ describe('SubprocessExtension (Tier 3 Out-of-Process Protocol v1)', () => {
       });
       try {
         await pullExt.start({ backbone: 'nats' });
-        await new Promise((r) => setTimeout(r, 80));
+        assert.equal((await pullExt.health()).ok, true);
         const items = await pullExt.pollInbound({});
         const ids = items.map((i) => i.envelope.id);
         assert.ok(ids.includes(pushedEnv.id));
