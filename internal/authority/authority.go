@@ -129,11 +129,11 @@ func New(js *natsutil.JSClient, opts Options) (*Authority, error) {
 		protoRT:   opts.ProtocolRuntime,
 		plainLang: plPolicy,
 		nonces:    make(map[string]int64),
-		inboxes:  make(map[string][]storedRow),
-		outboxes: make(map[string][]storedRow),
-		seenIDs:  make(map[string]struct{}),
-		rooms:    make(map[string]*roomEntry),
-		bindings: make(map[string]string),
+		inboxes:   make(map[string][]storedRow),
+		outboxes:  make(map[string][]storedRow),
+		seenIDs:   make(map[string]struct{}),
+		rooms:     make(map[string]*roomEntry),
+		bindings:  make(map[string]string),
 	}, nil
 }
 
@@ -414,7 +414,7 @@ func (a *Authority) checkReplayNonce(ctx context.Context, actor, op, nonce strin
 		return nil
 	}
 	msgID := fmt.Sprintf("%s-%s-%s", a.paths.Namespace, op, nonce)
-	subj := fmt.Sprintf("%s.nonces.%s", a.paths.Namespace, crypto.SHA256Hex([]byte(actor+"\x00"+msgID))[:24])
+	subj := fmt.Sprintf("%s.nonces.%s", a.paths.Namespace, crypto.SHA256Hex([]byte(actor + "\x00" + msgID))[:24])
 	ack, err := a.js.JS.Publish(subj, nil, nats.MsgId(msgID), nats.Context(ctx))
 	if err == nil {
 		if ack.Duplicate {
@@ -1316,6 +1316,23 @@ func (a *Authority) execSend(ctx context.Context, actor string, env envelope.Env
 	}
 	if err := envelope.Validate(&env); err != nil {
 		return adapters.SendReceipt{}, 0, "", err
+	}
+	attention, err := envelope.ParseAttention(&env)
+	if err != nil {
+		return adapters.SendReceipt{}, 0, "", err
+	}
+	if len(attention.Mentions) > 0 {
+		if system {
+			return adapters.SendReceipt{}, 0, "", errors.New("not_allowed", "system posts cannot request personal attention")
+		}
+		if !identity.VerifyDirectoryEnvelope(ctx, a.dir, &env) {
+			return adapters.SendReceipt{}, 0, "", errors.New("bad_signature", "invalid room mention signature")
+		}
+		for _, address := range attention.Mentions {
+			if !slices.Contains(recipients, address) {
+				return adapters.SendReceipt{}, 0, "", errors.New("not_member", "mention recipient outside the room audience")
+			}
+		}
 	}
 	if env.From != actor {
 		return adapters.SendReceipt{}, 0, "", errors.New("identity", fmt.Sprintf("connection is bound to %s, not %s", actor, env.From))

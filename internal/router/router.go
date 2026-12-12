@@ -24,33 +24,35 @@ import (
 
 // SendRequest specifies an outbound message to validate, stamp, sign, deliver, and optionally record.
 type SendRequest struct {
-	From           string
-	To             string
-	Room           *string
-	Thread         string
-	Marker         string
-	Subject        string
-	Body           string
-	Refs           []string
-	ReplyTo        *string
-	Needs          string
-	TTL            *float64
-	ProtocolFields map[string]any
-	SubmissionID   string
-	Record         *bool
-	System         bool
-	Enroll         bool
-	EnrollAuto     bool
-	MachineFields  *envelope.MachineLineFields
+	From                 string
+	To                   string
+	Direct               bool // The original envelope already selected a private mailbox.
+	Room                 *string
+	Thread               string
+	Marker               string
+	Subject              string
+	Body                 string
+	Refs                 []string
+	Mentions, Responders []string
+	ReplyTo              *string
+	Needs                string
+	TTL                  *float64
+	ProtocolFields       map[string]any
+	SubmissionID         string
+	Record               *bool
+	System               bool
+	Enroll               bool
+	EnrollAuto           bool
+	MachineFields        *envelope.MachineLineFields
 }
 
 // SendResult captures the committed envelope, per-route receipts, failed routes, quiet notices, and optional record status.
 type SendResult struct {
-	Envelope *envelope.Envelope       `json:"envelope"`
-	Receipts []*adapters.SendReceipt  `json:"receipts"`
-	Failed   []RouteFailure           `json:"failed,omitempty"`
-	Recorded map[string]any           `json:"recorded,omitempty"`
-	Notices  []string                 `json:"notices,omitempty"`
+	Envelope *envelope.Envelope      `json:"envelope"`
+	Receipts []*adapters.SendReceipt `json:"receipts"`
+	Failed   []RouteFailure          `json:"failed,omitempty"`
+	Recorded map[string]any          `json:"recorded,omitempty"`
+	Notices  []string                `json:"notices,omitempty"`
 }
 
 // RouteFailure captures a single route delivery failure inside a multi-route send.
@@ -69,6 +71,7 @@ type ReceiveFilter struct {
 	Markers        []string
 	Needs          []string
 	InfoOnly       bool
+	MentionedOnly  bool
 	IncludeHandled bool
 	Chronological  bool
 	Limit          int
@@ -220,11 +223,16 @@ func (r *Router) addressedToMe(env *envelope.Envelope) bool {
 	if env == nil {
 		return false
 	}
-	if env.Room != nil {
+	if env.IsBroadcast() {
 		return true
 	}
 	if env.To == r.Self {
 		return true
+	}
+	// A private message with room context was addressed to a canonical
+	// mailbox at send time. Never expand its address via a local role.
+	if env.Room != nil {
+		return false
 	}
 	resolved := r.resolveTarget(env.To)
 	if resolved != env.To {
@@ -442,6 +450,10 @@ func (r *Router) buildInboundPipeline() *interceptors.Pipeline {
 		},
 		"core_auth": func(ctx context.Context, st map[string]any, next interceptors.Next) (map[string]any, error) {
 			msg := st["message"].(InboxItem)
+			a, err := envelope.ParseAttention(msg.Envelope)
+			if err != nil || (len(a.Mentions) > 0 && (r.Identity == nil || msg.Envelope.SessionAuth == nil)) {
+				return map[string]any{"rejected": true, "reason": "invalid_attention"}, nil
+			}
 			if r.Identity != nil && msg.Envelope.SessionAuth != nil {
 				if !r.Identity.VerifyEnvelope(msg.Envelope) {
 					return map[string]any{"rejected": true, "reason": "bad_signature"}, nil
@@ -475,7 +487,10 @@ func (r *Router) Send(ctx context.Context, req SendRequest) (*SendResult, error)
 	if sender != r.Self {
 		return nil, errors.New("identity", fmt.Sprintf("router is bound to %s, not %s", r.Self, sender))
 	}
-	to := r.resolveTarget(req.To)
+	to := req.To
+	if !req.Direct {
+		to = r.resolveTarget(req.To)
+	}
 	if !req.Enroll && !(req.System && markers.Contains(markers.ControlMarkers, req.Marker)) && !r.maySend(sender, req.Marker) {
 		return nil, errors.New("not_allowed", fmt.Sprintf("%s may not send %s", sender, req.Marker))
 	}
@@ -501,13 +516,14 @@ func (r *Router) Send(ctx context.Context, req SendRequest) (*SendResult, error)
 	if req.Room != nil && *req.Room != "" {
 		rm := *req.Room
 		roomPtr = &rm
-	} else if envelope.RoomRe.MatchString(to) && r.Adapters != nil {
+	} else if !req.Direct && envelope.RoomRe.MatchString(to) && r.Adapters != nil {
 		// Check if recipient matches an active room name
 		if rm, _ := r.State.GetRoom(ctx, to); rm != nil {
 			roomPtr = &to
 		}
 	}
-	if r.Identity != nil && (roomPtr == nil || to != *roomPtr) {
+	privateContext := roomPtr != nil && to != *roomPtr
+	if !req.Direct && r.Identity != nil && (roomPtr == nil || privateContext) {
 		target, lErr := r.Identity.Lookup(to)
 		if lErr != nil {
 			return nil, lErr
@@ -519,6 +535,12 @@ func (r *Router) Send(ctx context.Context, req SendRequest) (*SendResult, error)
 				to = target.Mailbox
 			}
 		}
+	}
+
+	// A direct recipient sharing a name with the context room cannot be
+	// represented on the wire without changing the audience. Fail closed.
+	if roomPtr != nil && to == *roomPtr && (req.Direct || privateContext) {
+		return nil, errors.New("ambiguous_address", "private recipient matches the context room")
 	}
 
 	var env *envelope.Envelope
@@ -557,21 +579,6 @@ func (r *Router) Send(ctx context.Context, req SendRequest) (*SendResult, error)
 		return nil, err
 	}
 
-	pipeState := map[string]any{"envelope": env, "req": req}
-	pipeOut, err := r.OutboundPipeline.Execute(ctx, pipeState, func(ctx context.Context, st map[string]any) (map[string]any, error) {
-		return map[string]any{"ok": true, "envelope": st["envelope"]}, nil
-	})
-	if err != nil {
-		return nil, err
-	}
-	if vetoed, _ := pipeOut["veto"].(bool); vetoed {
-		reason, _ := pipeOut["reason"].(string)
-		return nil, errors.New("policy_denied", fmt.Sprintf("send vetoed: %s", reason))
-	}
-	if upEnv, ok := pipeOut["envelope"].(*envelope.Envelope); ok && upEnv != nil {
-		env = upEnv
-	}
-
 	// Determine target fan-out recipients for room broadcasts
 	recipients := []string{to}
 	if env.Room != nil {
@@ -601,6 +608,38 @@ func (r *Router) Send(ctx context.Context, req SendRequest) (*SendResult, error)
 		}
 	}
 
+	var original *envelope.Envelope
+	var signature string
+	if req.SubmissionID != "" && r.State != nil {
+		stored, err := r.State.Outbox(r.Self).Get(ctx, req.SubmissionID)
+		if err != nil {
+			return nil, err
+		}
+		original = decodeStoredOutboxEnvelope(stored)
+		if original != nil && (!sameValue(env.Room, original.Room) || !sameValue(env.ReplyTo, original.ReplyTo)) {
+			return nil, errors.New("submission_conflict", "room or reply target changed")
+		}
+		signature, _ = stored["signature"].(string)
+	}
+	if err := r.prepareAttention(ctx, req, env, recipients, original); err != nil {
+		return nil, err
+	}
+
+	pipeState := map[string]any{"envelope": env, "req": req}
+	pipeOut, err := r.OutboundPipeline.Execute(ctx, pipeState, func(ctx context.Context, st map[string]any) (map[string]any, error) {
+		return map[string]any{"ok": true, "envelope": st["envelope"]}, nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	if vetoed, _ := pipeOut["veto"].(bool); vetoed {
+		reason, _ := pipeOut["reason"].(string)
+		return nil, errors.New("policy_denied", fmt.Sprintf("send vetoed: %s", reason))
+	}
+	if upEnv, ok := pipeOut["envelope"].(*envelope.Envelope); ok && upEnv != nil {
+		env = upEnv
+	}
+
 	if r.Identity != nil {
 		signed, sErr := r.Identity.SignEnvelope(env)
 		if sErr != nil {
@@ -620,22 +659,7 @@ func (r *Router) Send(ctx context.Context, req SendRequest) (*SendResult, error)
 	if subKey == "" {
 		subKey = env.ID
 	}
-	refsDigest := slices.Clone(env.Refs)
-	if refsDigest == nil {
-		refsDigest = []string{}
-	}
-	inputDigest := map[string]any{
-		"from":     req.From,
-		"to":       to,
-		"room":     env.Room,
-		"thread":   env.Thread,
-		"marker":   env.Marker,
-		"subject":  env.Subject,
-		"body":     req.Body,
-		"reply_to": env.ReplyTo,
-		"needs":    env.Needs,
-		"refs":     refsDigest,
-	}
+	inputDigest := newIntent(req, env).forRecord(original, signature)
 
 	var receipts []*adapters.SendReceipt
 	var failures []RouteFailure
@@ -661,6 +685,11 @@ func (r *Router) Send(ctx context.Context, req SendRequest) (*SendResult, error)
 			sendEnv := env
 			if pe := decodeStoredOutboxEnvelope(stored); pe != nil {
 				sendEnv = pe
+				if payload, ok := stored["envelope"].(map[string]any); ok {
+					if saved := strSlice(payload["recipients"]); saved != nil {
+						recipients = saved
+					}
+				}
 			}
 			rcp, sErr := ad.Send(ctx, sendEnv, adapters.SendOptions{Recipients: recipients, System: req.System})
 			if sErr != nil {
@@ -843,14 +872,23 @@ func (r *Router) RetrySubmission(ctx context.Context, subKey string) (*SendResul
 		routes = r.effectiveRoutes()
 	}
 	recipients := strSlice(envObj["recipients"])
-	if len(recipients) == 0 {
+	if recipients == nil {
 		recipients = []string{env.To}
 	}
 
 	var receipts []*adapters.SendReceipt
 	var failures []RouteFailure
 	freshRoutes := map[string]*adapters.SendReceipt{}
-	rec, obErr := ob.Submit(ctx, subKey, stored["input"], envObj, routes, func(route string, _ map[string]any) (map[string]any, error) {
+	intent, err := storedIntent(stored, env)
+	if err != nil {
+		return nil, err
+	}
+	rec, obErr := ob.Submit(ctx, subKey, intent, envObj, routes, func(route string, _ map[string]any) (map[string]any, error) {
+		if paused, err := r.State.IsPaused(ctx, route); err != nil {
+			return nil, err
+		} else if paused {
+			return nil, errors.New("paused", "route "+route+" is paused")
+		}
 		ad := r.Adapters[route]
 		if ad == nil {
 			return nil, errors.New("bad_config", "missing adapter "+route)
@@ -1085,6 +1123,15 @@ func (r *Router) Receive(ctx context.Context, filter ReceiveFilter) (*ReceiveRes
 			item.Held = r.Notifications.isHeldByQuietHours(item)
 			if item.Held {
 				canResume = false
+			}
+			item.SignatureVerified = r.Identity != nil && item.Envelope.SessionAuth != nil
+			attention := item.Attention()
+			if r.Identity != nil && !r.Identity.IsViewer() {
+				item.Mentioned = slices.Contains(attention.Mentions, r.Self)
+				item.ReplyRequested = slices.Contains(attention.Responders, r.Self)
+			}
+			if filter.MentionedOnly && !item.Mentioned {
+				continue
 			}
 			if !strat.Matches(item, InboxFilter{Markers: filter.Markers, Needs: filter.Needs, InfoOnly: filter.InfoOnly}) {
 				continue

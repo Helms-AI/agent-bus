@@ -55,7 +55,9 @@ func watchSPIEvents(ctx context.Context, rt *Runtime, flags ParsedFlags) (int, e
 	enc := json.NewEncoder(rt.Stdout)
 	var writeErr error
 	_, err = bus.WatchInbox(stream, bc.Router, bus.WatchOptions{
-		Filter: router.ReceiveFilter{DryRun: true}, Limit: limit, Deadline: deadline, Interval: time.Second,
+		Announce: true,
+		Filter:   router.ReceiveFilter{DryRun: true, MentionedOnly: flags.Bool("mentioned-only")},
+		Limit:    limit, Deadline: deadline, Interval: time.Second,
 		OnError: func(err error) { fmt.Fprintln(rt.Stderr, secrets.ScrubText(err.Error())) },
 		OnBatch: func(batch []router.InboxItem) {
 			for _, item := range batch {

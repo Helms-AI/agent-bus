@@ -246,6 +246,10 @@ func (s *SlackExtension) OnEvent(ctx context.Context, ev BackboneEvent, _ Extens
 		if ev.Envelope == nil {
 			return nil, buserr.New("invalid_envelope", "post event missing envelope")
 		}
+		if ev.Envelope.Room != nil && !ev.Envelope.IsBroadcast() && (ev.Envelope.ReplyTo != nil || !markers.Contains(markers.ControlMarkers, ev.Envelope.Marker)) {
+			s.rememberOutbound(key)
+			return map[string]any{"skipped": true, "reason": "private"}, nil
+		}
 		if HasVia(ev.Envelope, s.name) {
 			s.rememberOutbound(key)
 			return map[string]any{"skipped": true, "reason": "loop"}, nil

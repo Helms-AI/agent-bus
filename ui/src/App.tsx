@@ -1,3 +1,5 @@
+import { roomAudience } from '../server/attention';
+import { mentionReads } from './state/mentionReads';
 import type { JSX } from 'preact';
 import { useEffect } from 'preact/hooks';
 import {
@@ -85,13 +87,21 @@ export function App(): JSX.Element {
   const selfAddr = snap?.status.identity ?? null;
   const selfId = selfAddr ? idByAddr.get(selfAddr) ?? null : null;
   const resolvedTheme = resolveEffectiveTheme(theme);
-  const hasIdentity = Boolean(selfAddr);
+  const hasIdentity = mode === 'operator' && Boolean(selfAddr);
+  const mentions = mentionReads.unread(snap);
+  const nextMention = mentions[0];
+  const jumpToMessage = (id: string, room: string | null, peer: string): void => {
+    navigateTrace(room ? { kind: 'room', name: room } : { kind: 'direct', peer });
+    if (window.matchMedia?.('(max-width: 1179px)').matches) detailsOpenSignal.value = false;
+    messageJumpSignal.value = id;
+  };
 
   const roomUnread: Record<string, number> = Object.create(null);
   for (const env of envelopes) {
-    if (env.room && (!hasIdentity || !env.handled)) roomUnread[env.room] = (roomUnread[env.room] ?? 0) + 1;
+    const room = roomAudience(env);
+    if (room && (!hasIdentity || !env.handled)) roomUnread[room] = (roomUnread[room] ?? 0) + 1;
   }
-  const direct: DirectEntry[] = directPeers(envelopes, identities).map((d) => {
+  const direct: DirectEntry[] = directPeers(hasIdentity ? envelopes : [], identities, selfAddr).map((d) => {
     const id = idByAddr.get(d.peer);
     const env = envelopes.find((e) => e.from === d.peer);
     return {
@@ -154,14 +164,10 @@ export function App(): JSX.Element {
       id: `env:${env.id}`,
       label: env.subject || env.marker,
       group: 'Message',
-      detail: `${labels.get(env.from) ?? env.fromAlias} · ${env.room ? '#' + env.room : 'Direct'} · ${formatAbsoluteTime(env.ts)}`,
+      detail: `${labels.get(env.from) ?? env.fromAlias} · ${roomAudience(env) ? '#' + env.room : 'Direct'} · ${formatAbsoluteTime(env.ts)}`,
       body: env.body,
       keywords: `${env.id} ${env.from} ${env.marker} ${env.ts}`,
-      onSelect: () => {
-        navigateTrace(env.room ? { kind: 'room', name: env.room } : { kind: 'direct', peer: env.from });
-        if (window.matchMedia?.('(max-width: 1179px)').matches) detailsOpenSignal.value = false;
-        messageJumpSignal.value = env.id;
-      },
+      onSelect: () => jumpToMessage(env.id, roomAudience(env), env.from === selfAddr ? env.to : env.from),
     })),
   ] : [];
 
@@ -232,6 +238,10 @@ export function App(): JSX.Element {
           scope={route.trace}
           hasIdentity={hasIdentity}
           inboxUnread={unreadPriorityCount(envelopes)}
+          mentionCount={mentions.length}
+          onJumpMention={() => {
+            if (nextMention) jumpToMessage(nextMention.id, roomAudience(nextMention), nextMention.from);
+          }}
           openRequestsCount={snap?.openRequestIds.length ?? 0}
           timeoutsCount={snap?.timeoutIds.length ?? 0}
           rooms={sortedRooms}

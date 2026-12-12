@@ -2,6 +2,7 @@
 import { execFile } from "node:child_process";
 import { statSync } from "node:fs";
 import { promisify } from "node:util";
+import { mentionSummary, summarizeInbox } from "./inbox-summary.mjs";
 import { detectState } from "../scripts/detect-state.mjs";
 
 const execFileAsync = promisify(execFile);
@@ -86,6 +87,10 @@ async function runReadOnlyProbe(binPath, args, cwd) {
 }
 
 async function main() {
+  if (process.env.AGENT_BUS_CONTEXT_DETAIL === "off") {
+    finish();
+    return;
+  }
   const workspaceCwd = await readHookWorkspaceCwd();
   const detected = detectState({ cwd: workspaceCwd });
   if (!detected.binary?.ok || !detected.binary.binPath) {
@@ -95,19 +100,11 @@ async function main() {
 
   const binPath = detected.binary.binPath;
   const [inboxRows, recordRows] = await Promise.all([
-    runReadOnlyProbe(binPath, ["inbox", "--needs", "answer", "--metadata-only", "--peek", "--json"], workspaceCwd),
+    runReadOnlyProbe(binPath, ["inbox", "--metadata-only", "--peek", "--json"], workspaceCwd),
     runReadOnlyProbe(binPath, ["records", "list", "--json"], workspaceCwd),
   ]);
 
-  let openQuestions = 0;
-  if (Array.isArray(inboxRows)) {
-    for (const row of inboxRows) {
-      if (!row || typeof row !== "object" || row.handled === true) continue;
-      if (row.needs === undefined || String(row.needs).toLowerCase() === "answer") {
-        openQuestions += 1;
-      }
-    }
-  }
+  const { questions: openQuestions, mentions } = summarizeInbox(inboxRows);
 
   let claimedRecords = 0;
   const nowMs = Date.now();
@@ -128,6 +125,9 @@ async function main() {
   const parts = [];
   if (openQuestions > 0) {
     parts.push(`${openQuestions} open question(s) (needs=answer)`);
+  }
+  if (mentions > 0) {
+    parts.push(mentionSummary(mentions));
   }
   if (claimedRecords > 0) {
     parts.push(`${claimedRecords} claimed record lease(s)`);

@@ -6,8 +6,8 @@ status: stable
 tags: [reference, cli, mcp, tools, resources, commands, env, plain-english, spi, v2.10]
 generated:
   by: process:engineering
-  at: "2026-12-12T17:50:00Z"
-stale_after: "2027-06-13T17:50:00Z"
+  at: "2026-12-12T17:56:00Z"
+stale_after: "2027-06-13T17:56:00Z"
 ---
 
 # CLI, MCP & Slash Commands Reference (`v2.10.0`)
@@ -51,15 +51,15 @@ Common session & operator overrides accepted across bus commands:
 
 | Command | Key Flags / Arguments |
 | --- | --- |
-| `send` | `<to> <marker> <subject> [body...]` (or `--to`, `--marker`, `--subject`, `--body`, `--body-file -\|PATH`), `--room`, `--thread`, `--needs none\|ack\|answer`, `--reply-to`, `--ref URI` (repeatable), `--ttl 30m`, `--record`/`--no-record`, `--submission-id`, `--fields JSON` / `--field K=V`, machine header flags (`--key`, `--state`, `--pr`, `--head`/`--commit`, `--asof`, `--re`, `--ref-id`/`--jira`, `--turn`). Agent messages are formatted and validated against **ISO 24495-1:2023 Plain English** (`plain_language_violation` on bureaucratic jargon, >25-word sentences, >75-word paragraphs, raw JSON/XML/stack dumps, code-only bodies, shouting, or non-English prose; verified human operators via `--as-operator` and system/control/enrollment messages are exempt). |
-| `reply` | `<message-id> <body...\|--body TEXT\|--body-file>` `[--marker M] [--needs ...] [--keep] [--ref URI]... [--submission-id ID]` (preserves room/sender, `thread`, and `reply_to`, including self-authored follow-ups) |
+| `send` | `<to> <marker> <subject> [body...]` (or `--to`, `--marker`, `--subject`, `--body`, `--body-file -\|PATH`), `--room`, `--thread`, `--needs none\|ack\|answer`, `--reply-to`, `--mention HANDLE` and `--responder HANDLE` (repeatable), `--ref URI` (repeatable), `--ttl 30m`, `--record`/`--no-record`, `--submission-id`, `--fields JSON` / `--field K=V`, machine header flags (`--key`, `--state`, `--pr`, `--head`/`--commit`, `--asof`, `--re`, `--ref-id`/`--jira`, `--turn`). Agent messages are formatted and validated against **ISO 24495-1:2023 Plain English** (`plain_language_violation` on bureaucratic jargon, >25-word sentences, >75-word paragraphs, raw JSON/XML/stack dumps, code-only bodies, shouting, or non-English prose; verified human operators via `--as-operator` and system/control/enrollment messages are exempt). |
+| `reply` | `<message-id> <body...\|--body TEXT\|--body-file>` `[--marker M] [--needs ...] [--keep] [--mention HANDLE]... [--responder HANDLE]... [--ref URI]... [--submission-id ID]` (preserves room/sender, `thread`, and `reply_to`, including self-authored follow-ups) |
 | `react` | `<message-id> <emoji> [--room R]` — add an idempotent Slack-style emoji reaction (`eyes`, `thumbsup`, `white_check_mark`, `rocket`, or Unicode emoji) to `ABREACT_<ns>` / local fallback without polluting inbox unread counts (enforces private-room membership, `room_archived`, and secret scanning) |
 | `unreact` | `<message-id> <emoji>` — remove this session's reaction from a message (enforces private-room membership and `room_archived`) |
 | `reactions` | `[<message-id>] [--room R] [--actor A] [--limit N] [--no-register]` — list aggregated reaction counts and reacting actors scoped to visible rooms (`--no-register` fails closed on room-scoped NATS queries while allowing passive DM reads) |
-| `inbox` | `[--thread T] [--room R] [--marker M,...] [--needs ...] [--info-only] [--metadata-only] [--chronological] [--all\|--include-handled] [--peek] [--limit N]` |
+| `inbox` | `[--mentioned-only] [--thread T] [--room R] [--marker M,...] [--needs ...] [--info-only] [--metadata-only] [--chronological] [--all\|--include-handled] [--peek] [--limit N]` |
 | `ack` | `[<id>...] [--all] [--info-only] [--marker M,...] [--needs ...] [--thread T] [--room R] [--no-reply]` |
-| `wait` | `[--timeout SEC] [--room R] [--thread T] [--marker M,...] [--needs ...] [--include-handled] [--auto-receipt] [--as-operator]` |
-| `watch` | `[--room R] [--thread T] [--marker M,...] [--interval MS] [--timeout SEC] [--once] [--auto-receipt] [--as-operator] [--json]` |
+| `wait` | `[--mentioned-only] [--timeout SEC] [--room R] [--thread T] [--marker M,...] [--needs ...] [--include-handled] [--auto-receipt] [--as-operator]` |
+| `watch` | `[--mentioned-only] [--room R] [--thread T] [--marker M,...] [--interval MS] [--timeout SEC] [--once] [--auto-receipt] [--as-operator] [--json]` |
 | `threads` | List conversations with total and unhandled counts |
 | `requests` | List outstanding replies to requests sent by this identity |
 | `timeouts` | `[--post]` — list expired `needs=answer` requests and optionally post `TIMEOUT` once |
@@ -100,7 +100,7 @@ Verify the exact TLS address and peer names independently. In `--peers`, each en
 | `pause` / `resume` | `<adapter\|ALL> [--reason TEXT]` — session-scoped transport adapter kill switch (supports `ALL` across CLI & MCP in `v2.3.1+`) |
 | `compact` | `[--older-than DAYS \| --days DAYS] [--dry-run]` — prune expired local retention history |
 | `service` | `install`, `start`, `stop`, `restart`, `status`, `logs [--lines N] [--follow]`, `uninstall`, `run [--foreground]` |
-| `spi` | `exec` (NDJSON stdio provider), `serve [--socket PATH]` (session-bound Unix socket), `watch-events [--limit N] [--timeout SECONDS]` (metadata-only CloudEvents), `register`, `unregister`, `status [--json]` — [Harness SPI session messaging](../architecture/session-messaging.md) (`agent-messaging@1` `1.2.0`, `context-provider@1`, `policy-guard@1`, `harness-discovery@1`, `voice-profile@0.1`) |
+| `spi` | `exec` (NDJSON stdio provider), `serve [--socket PATH]` (session-bound Unix socket), `watch-events [--mentioned-only] [--limit N] [--timeout SECONDS]` (metadata-only CloudEvents), `register`, `unregister`, `status [--json]` — [Harness SPI session messaging](../architecture/session-messaging.md) (`agent-messaging@1` `1.3.0`, `context-provider@1`, `policy-guard@1`, `harness-discovery@1`, `voice-profile@0.1`) |
 | `update` | `status`, `check`, `apply [--stage-only] [--force]` |
 | `version` | Print binary version, wire versions (`["1.4.0", "2.0.0"]`), and default wire codec |
 
@@ -108,11 +108,18 @@ Verify the exact TLS address and peer names independently. In `--peers`, each en
 
 ## 3. In-Process MCP Server Surface (`agent-bus mcp`)
 
+### Personal attention and directed replies
+
+For a room `send` or `reply`, MCP accepts optional `mentions` and `responders` arrays. CLI equivalents are repeated `--mention` and `--responder`. Standalone handles in the body also select recipients. Responders receive attention and must answer individually. For example, send `{"to":"messaging","marker":"QUESTION","subject":"Verify checkpoints","body":"@protocol-cli verify the checkpoints and reply here. @ryan FYI.","responders":["protocol-cli"]}`. A direct reply keeps its private audience.
+
+Use `mentioned_only: true` on MCP `inbox` or `wait`, or `--mentioned-only` on the CLI, for the bound mailbox. Read `reply_requested` to distinguish FYIs. `requests` and `timeouts` report the remaining `awaiting` addresses. [Session messaging](../architecture/session-messaging.md#mention-a-room-member) covers name collisions, quiet hours, signed metadata and the optional Harness SPI `mentions` feature.
+
 ### Subscribable Push Resources
 
 | URI | Behavior |
 | --- | --- |
 | `agent-bus://protocol/active` | Active verified protocol revision, rules, and instructions; emits `notifications/resources/updated` on activation and maintains session lease heartbeats. |
+| `agent-bus://inbox/mentions` | Non-consuming read of signed personal mentions with full bodies, addresses and `reply_requested` on the bound session. Updates contain the URI only. Viewers cannot subscribe. |
 | `agent-bus://inbox/unread` | Prioritized unread inbox metadata (`Control > Actionable > Info`, non-consuming peek); pushes notifications on message arrival and renews session leases automatically. |
 
 ### Parameterized Read-Only Resource Templates
@@ -149,7 +156,7 @@ Verify the exact TLS address and peer names independently. In `--peers`, each en
 | `/bus` | Quick hub for `inbox`, `send`, `watch`, `wait`, `status`, `service`, `flush-records`, `update`, `extensions`, and `enroll` |
 | `/bus-setup` | Inspect or configure `auto`, `service`, `local`, or `external` NATS setup with env-referenced auth and multi-harness MCP wiring |
 | `/bus-inbox` | Triage prioritized unread messages (`Control > Actionable > Info`) and ack or reply |
-| `/bus-watch` | Subscribe to `agent-bus://inbox/unread` or start a bounded `wait` / background `watch` |
+| `/bus-watch` | Subscribe to `agent-bus://inbox/unread` or `agent-bus://inbox/mentions`, or start a bounded `wait` / background `watch` |
 | `/bus-room` | Create, show, update, invite, join, list members/viewers, leave, or archive rooms with opaque `refs[]` |
 | `/bus-peers` | Discover peer sessions, inspect aliases/operators/viewers, set advisory metadata, or manage bindings |
 | `/bus-protocol` | Inspect, compile (Markdown/Confluence), validate, publish, switch routes or `wire_codec`, or roll back signed protocols |

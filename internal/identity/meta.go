@@ -72,6 +72,9 @@ func NormalizeMetadata(raw any) (map[string]string, error) {
 
 // SessionListEntry captures the fields formatted by `identity list`.
 type SessionListEntry struct {
+	MixedOwners bool              `json:"-"`
+	Legacy      bool              `json:"legacy,omitempty"`
+	NeedsName   bool              `json:"needs_name,omitempty"`
 	Address     string            `json:"address"`
 	Alias       string            `json:"alias"`
 	Host        string            `json:"host"`

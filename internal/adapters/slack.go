@@ -333,13 +333,27 @@ func (s *SlackAdapter) Send(ctx context.Context, env *envelope.Envelope, opts Se
 	if len(text) > s.maxSize {
 		return nil, errors.New("too_large", fmt.Sprintf("Slack text exceeds max_size %d", s.maxSize))
 	}
-	cid, err := s.resolveChannelID(ctx, env.Room)
-	if err != nil {
-		return nil, err
+	var cid string
+	if env.Room != nil && !env.IsBroadcast() && (!opts.System || env.ReplyTo != nil) {
+		// Room context on a private message must never select a shared channel.
+		cid = s.users[env.To]
+		if !slackUserIDRe.MatchString(cid) {
+			return nil, errors.New("unknown_recipient", "private Slack delivery requires a mapped recipient")
+		}
+	} else {
+		var err error
+		cid, err = s.resolveChannelID(ctx, env.Room)
+		if err != nil {
+			return nil, err
+		}
 	}
+	// The canonical envelope is data. Slack must not expand its text into
+	// a second set of recipients (including native channel-wide pings).
 	doc, err := s.apiCall(ctx, "chat.postMessage", map[string]any{
-		"channel": cid,
-		"text":    text,
+		"channel":    cid,
+		"text":       text,
+		"mrkdwn":     false,
+		"link_names": false,
 	})
 	if err != nil {
 		return nil, err

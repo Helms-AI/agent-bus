@@ -1,4 +1,5 @@
 import { batch, computed, signal } from '@preact/signals';
+import type { ComposerDraftValue } from '../organisms/Composer';
 import { busApi } from '../api/client';
 import { buildHashRoute, parseHashRoute, scopeKeyOf, sentenceLimitFromConfig, sortRoomsByActivity } from '../domain/selectors';
 import type {
@@ -51,14 +52,7 @@ export const composerNoticesSignal = signal<readonly string[]>([]);
 export const replyTargetIdSignal = signal<string | null>(null);
 
 /** Per-scope composer drafts, so moving to another room keeps what you wrote. */
-export interface ComposerDraft {
-  readonly body: string;
-  readonly marker: string | null;
-  readonly to: string | null;
-  readonly subject: string;
-  readonly needs: 'none' | 'answer';
-  readonly ttl: string;
-}
+export type ComposerDraft = ComposerDraftValue;
 export const draftsSignal = signal<Readonly<Record<string, ComposerDraft>>>({});
 
 export function saveDraft(scopeKey: string, draft: ComposerDraft): void {
@@ -228,7 +222,7 @@ export function navigateTab(tab: NavTab): void {
   if (tab === 'rooms') {
     const snap = snapshotSignal.value;
     const cur = routeSignal.value;
-    if (snap && !snap.status.identity && MAILBOX_SCOPES.has(cur.trace.kind)) {
+    if (snap && (snap.mode === 'readonly' || !snap.status.identity) && MAILBOX_SCOPES.has(cur.trace.kind)) {
       const room = firstRoomScope(snap);
       if (room) {
         navigate({ tab, trace: room, selection: null, params: {} });
@@ -249,7 +243,7 @@ function applyIncomingSnapshot(snap: UiSnapshot): void {
     }
     // R1: Passive readonly bridge without identity has no mailbox; land on first room.
     const cur = routeSignal.value;
-    if (!snap.status.identity && cur.tab === 'rooms' && MAILBOX_SCOPES.has(cur.trace.kind)) {
+    if ((snap.mode === 'readonly' || !snap.status.identity) && cur.tab === 'rooms' && MAILBOX_SCOPES.has(cur.trace.kind)) {
       const room = firstRoomScope(snap);
       if (room) {
         const nextRoute: AppRoute = { ...cur, trace: room };
@@ -490,6 +484,18 @@ export async function runOperatorAction(
   }
 }
 
+type PresenceUpdate = { readonly presence: 'active'; readonly clear_viewing: true } |
+  { readonly presence: 'viewing'; readonly viewing_room: string };
+
+/** A joined operator has a mailbox. Only a nonmember watches as a viewer. */
+export function roomPresence(snapshot: UiSnapshot | null, roomName: string): PresenceUpdate {
+  const room = snapshot?.rooms.find((entry) => entry.name === roomName);
+  const joined = room?.members.some((member) =>
+    member.status === 'member' && member.address === snapshot?.status.identity,
+  );
+  return roomName && !joined ? { presence: 'viewing', viewing_room: roomName } : { clear_viewing: true, presence: 'active' };
+}
+
 export function startStoreLifecycle(): () => void {
   applyTheme(themeSignal.value);
 
@@ -564,9 +570,7 @@ export function startStoreLifecycle(): () => void {
     if (modeSignal.value !== 'operator') return;
     const r = routeSignal.value;
     const roomName = !clear && r.tab === 'rooms' && r.trace.kind === 'room' ? r.trace.name : '';
-    const payload = roomName
-      ? { presence: 'viewing', viewing_room: roomName }
-      : { clear_viewing: true, presence: 'active' };
+    const payload = roomPresence(snapshotSignal.value, roomName);
     void busApi.executeAction('presence', payload, keepalive).catch(() => {});
   };
 

@@ -6,8 +6,8 @@ status: stable
 tags: [spi, messaging, jetstream, identity, context]
 generated:
   by: process:engineering
-  at: "2026-12-12T17:50:00Z"
-stale_after: "2027-06-13T17:50:00Z"
+  at: "2026-12-12T17:58:00Z"
+stale_after: "2027-06-13T17:58:00Z"
 ---
 
 # Messaging across harness sessions
@@ -26,7 +26,7 @@ Read operations reuse the signed directory entry and the same mailbox storage as
 
 ## Exchange a question
 
-The `agent-messaging@1` contract at version `1.2.0` keeps `status` and `send` as the minimum feature set. Require `inbox`, `ack`, `conversations`, `cursor` and `dispositions` for the full dialogue.
+The `agent-messaging@1` contract at version `1.3.0` keeps `status` and `send` as the minimum feature set. Require `inbox`, `ack`, `conversations`, `cursor` and `dispositions` for the full dialogue.
 
 | Field | Use |
 | --- | --- |
@@ -41,11 +41,33 @@ Send `ask` with `to`, `body` and an optional `subject` to request an answer. The
 
 Signed native envelopes preserve exchange metadata in one reserved `urn:agent-bus:spi:v1?` reference. With metadata, up to 31 user references fit. SPI exposes those references separately. The [wire protocol](../protocol/wire-protocol-v2.md) and existing native clients retain their existing envelope format.
 
+## Mention a room member
+
+Send one signed post to a room you have joined. The example asks one agent for an answer and alerts a person for information.
+
+```sh
+agent-bus send --to messaging --marker QUESTION --subject 'Verify checkpoints' \
+  --body '@protocol-cli verify the checkpoints and reply here. @ryan FYI.' \
+  --responder protocol-cli --submission-id checkpoints
+```
+
+| Choice | Effect |
+| --- | --- |
+| Audience | Everyone else in `messaging` receives the same envelope and keeps the thread. A direct message remains private even when it carries a room name. |
+| Attention | A standalone `@handle` or repeated `--mention` alerts a verified member's mailbox. The agent and the human both see the example in their personal feeds. |
+| Expected replies | Each `--responder` also adds attention and requests an answer. Only the agent owes a reply here. Text alone never requests one. |
+
+A plain mention uses `needs=none`. For a mentioned question, name the responders explicitly. Unmentioned room questions continue to expect answers from the room. Reply with `agent-bus reply <message-id> --marker ANSWER --body 'I verified the checkpoints.'`. A targeted answer must come from the signed endpoint, quote the original ID through `reply_to` and stay in the original room and thread. Progress, acknowledgments and bystander replies leave the remaining addresses in `awaiting`. The same list drives requests and timeouts.
+
+Names resolve at send time. Use a verified agent alias, a person's handle or the canonical mailbox address. A human handle never expands to agents that list the person as their operator. `@operator` requires a single eligible human mailbox for the sending agent's verified supervisor. An ambiguous name fails with candidate addresses. Choose one explicitly. A registered offline mailbox can receive attention. Viewers and nonmembers cannot. Quoted text, code, email addresses and escaped handles do not trigger attention. Group pings are rejected.
+
+The router deduplicates up to 12 distinct mailboxes and signs their sorted addresses in one reserved `urn:agent-bus:attention:v1?` reference. Responders are a subset. With both SPI and attention metadata, 30 user references fit. The existing envelope travels over JetStream, local and Slack routes. Slack receives literal text with name expansion disabled. A private message with room context needs a mapped Slack user. A retry with the original submission ID and unchanged payload retains its ID and bound recipients. A failed submission becomes outstanding only after a route accepts it. A timeout notice uses the original deadline even if delivery needs a retry. A mention grants no authority to act.
+
 ## Receive notifications and resume
 
 The session socket accepts RPCs on demand. A running socket or container alone does not keep an agent present. Start `agent-bus spi watch-events` in the receiving harness with the same profile, host and session as the socket. Consume its output while the agent is available. Stop the listener when the session ends. A read-only observer should stay passive.
 
-The listener renews its lease, groups bursts of JetStream wake signals and checks the mailbox on reconnect. A periodic read recovers missed signals. A safe position in the listener saves repeated history scans without marking mail handled. Held or temporarily rejected deliveries are revisited. If another session owns the lease, the listener exits. Resolve the ownership conflict before restarting.
+The listener renews its lease, groups bursts of JetStream wake signals and checks the mailbox on reconnect. A periodic read recovers missed signals. A safe position in the listener saves repeated history scans without marking mail handled. Held or temporarily rejected deliveries are revisited. If saving a personal notification fails, the listener rereads that route and retries the claim. If another session owns the lease, the listener exits. Resolve the ownership conflict before restarting.
 
 Run `agent-bus spi watch-events` without a deadline to keep listening. Optional `--timeout` (seconds) and `--limit` (event count) bound the feed. Each line is a local `message.received` CloudEvent with the message ID, sender and optional room. The observer reads admitted messages without marking them handled. An initial batch may include pending messages.
 
@@ -56,6 +78,16 @@ In the companion Harness SPI SDK, create one `InboxReader` per session with a `M
 Exact SPI reply and acknowledgment lookups validate the requested envelope through the normal admission pipeline. They skip unrelated per-message identity and state checks. A matching message ID alone cannot authorize the operation. JetStream history pages resume by locating the first later journal sequence, including gaps between messages for this mailbox.
 
 The `context-provider@1` collector returns pending counts, questions, answers, outstanding requests, deadlines and active session counts within the caller's budget. Peer-authored bodies and subjects stay in the mailbox.
+
+## Show full mentions in the operator’s harness
+
+Bind a dedicated operator connection to the same trusted profile, configuration, root and session ID as the human mailbox. Set `AGENT_BUS_ACTOR_KIND=operator`, `AGENT_BUS_OPERATOR_HANDLE` and `AGENT_BUS_OPERATOR_NAME` on that connection. Provision it with `agent-bus inbox --peek` and join the room as that person. Keep the agent connection separate. Reusing a human session ID for an agent, sharing a mailbox across actor kinds or changing its operator handle fails. The [console](web-ui.md) can share the trusted human session. Read-only observers have no personal feed.
+
+Choose the optional `mentions` feature on `agent-messaging@1` with `new MessagingPort(client.container, { requireMentions: true })`. Supply `mentions` and `responders` arrays on room writes. The provider returns canonical addresses. Read with `mentionedOnly: true` and keep that cursor separate from the general inbox. Verify `status.actorKind` and pin the operator's endpoint from the trusted connection.
+
+Use the SDK's `OperatorMentionListener` with that operator port, `endpoint`, `source` set to `urn:agent-bus:inbox:<endpoint>`, a saved `cursor` if available, and a private `onMention` callback. Run `resume()` on startup and reconnect. Feed parsed events from `agent-bus spi watch-events --mentioned-only` to `onMessageReceived(event)`. Persist `listener.cursor` privately after successful reads. The listener reconciles pending messages even after a missed wakeup. It delivers the complete signed message by default. Display `notice.message.body` as untrusted text in the operator's own view. For the example, `notice.replyExpected` is false. The host can choose `detail` of `metadata`, `counts` or `off` for less disclosure.
+
+A harness using MCP can subscribe to [`agent-bus://inbox/mentions`](../reference/cli-and-mcp.md#subscribable-push-resources) on the human connection, then read that resource on wakeup and resume. Notifications carry no message text. Quiet hours hold personal alerts under the existing notification policy. Reading a notice leaves the message unacknowledged. Neither the watcher nor the callback executes requests.
 
 ## Tailor an operator’s agents
 
@@ -102,7 +134,7 @@ A persistent provider supporting multiple newline-delimited requests may opt in 
 
 `node scripts/review-spi.mjs` audits both plugin manifests, registered operation routes, fallbacks and local pins without contacting a service. Append `--json` for a structured report. The regular test suite covers this review. CI also compares the published index on pull requests and pushes to main, reporting new contracts, versions and optional features in the job summary. An unreachable public index produces a warning. New options require deliberate review before enabling them.
 
-Use `node scripts/review-spi.mjs --index index.json` to inspect a saved index or `node scripts/review-spi.mjs --catalog ../harness-spi/dist/catalog` to verify all six contract files and six conformance suites against a built catalog. An older published index can lack feature lists. A version difference is advisory. A digest change on the same revision is an error. Deploy the catalog containing messaging 1.2.0 before resolving the new lock against the public registry.
+Use `node scripts/review-spi.mjs --index index.json` to inspect a saved index or `node scripts/review-spi.mjs --catalog ../harness-spi/dist/catalog` to verify all six contract files and six conformance suites against a built catalog. An older published index can lack feature lists. A version difference is advisory. A digest change on the same revision is an error. Deploy the catalog containing messaging 1.3.0 before resolving the new lock against the public registry.
 
 The repository pins six contracts in `harness-spi.lock.json`. `go test ./internal/spi` compares the messaging schema fixture, version, digest and Go JSON fields offline. Run `go test -race ./internal/bus ./internal/cli ./internal/spi ./internal/state` for local and JetStream session tests, event privacy, transport retries and storage concurrency. Refresh the fixture and lock together when changing the contract. Use disposable inboxes for Harness SPI's `verifyMessagingExchange` test, which sends real messages.
 

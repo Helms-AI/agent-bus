@@ -191,7 +191,7 @@ describe("Harness SPI Wave 2 JS integration", () => {
     assert.match(parsed.hookSpecificOutput.additionalContext, /ASD-STE100/);
   });
 
-  it("agent-messaging@1 (1.1.0), context-provider@1, and policy-guard@1 JS provider handlers pass contract ops", () => {
+  it("agent-messaging@1 (1.3.0), context-provider@1, and policy-guard@1 JS provider handlers pass contract ops", () => {
     const home = makeTmp("ab-js-prov-home-");
     const spiHome = makeTmp("ab-js-prov-spi-");
     const secretKey = "wh-test-key-secret";
@@ -330,7 +330,8 @@ describe("Session-bound messaging capabilities", () => {
     const descriptors = registered.files.map(file => JSON.parse(fs.readFileSync(file, "utf8")));
     const msg = descriptors.find(d => d.contract === "agent-messaging@1");
     const spec = root.provides.find(d => d.contract === msg.contract);
-    assert.equal(msg.contractVersion, "1.2.0");
+    assert.equal(msg.contractVersion, "1.3.0");
+    assert.ok(msg.features.includes("mentions"));
     assert.equal(msg.contractVersion, spec.contractVersion);
     assert.deepEqual(msg.features, spec.features);
     assert.equal(msg.transports.ipc.sessionBound, true);

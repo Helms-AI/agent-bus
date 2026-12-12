@@ -63,7 +63,7 @@ const mkEnv = (overrides: Partial<EnvelopeRecord> & { id: string }): EnvelopeRec
   actorKind: overrides.actorKind ?? 'agent',
   operator: overrides.operator ?? null,
   signatureState: overrides.signatureState ?? 'verified',
-  to: overrides.to ?? 'schema-migrations',
+  to: overrides.to ?? overrides.room ?? 'schema-migrations',
   room: overrides.room ?? 'schema-migrations',
   thread: overrides.thread ?? 'schema-migrations',
   marker: overrides.marker ?? 'PROGRESS',

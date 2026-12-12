@@ -147,3 +147,32 @@ body { padding-bottom:0; }
   .ck-top .ck-brandmark { display:none; }
   .ab-conversation .ck-people > span:last-child { display:none; }
 }
+
+/* The popup belongs to the composer so the feed keeps its scroll position. */
+.ab-mention, .ck-nav-i.ab-mention-jump { color:var(--accent-text); background:var(--accent-soft); }
+.ab-mention { font-weight:var(--weight-medium); }
+.ck-nav-i.ab-mention-jump { width:100%; border:0; text-align:left; cursor:pointer; }
+.ab-mention-jump b { min-width:var(--space-4); text-align:center; }
+.ab-mentions { position:absolute; bottom:calc(100% + var(--space-1)); left:0; right:0; z-index:var(--z-tip);
+  background:var(--bg-100); border:var(--line-width) solid var(--line-300); box-shadow:var(--shadow-pop); }
+.ab-mentions p { margin:0; padding:var(--space-2) var(--space-3); color:var(--text-200); }
+.ab-mentions ul { max-height:min(34vh, 14rem); overflow-y:auto; list-style:none; margin:0; padding:0; }
+.ab-mentions li { display:flex; flex-wrap:wrap; align-items:center; gap:var(--space-1) var(--space-3);
+  padding:var(--space-2) var(--space-3); min-height:var(--size-control); overflow-wrap:anywhere;
+  font-size:var(--font-size-small); cursor:pointer; }
+.ab-mentions li .ck-meta { color:var(--text-200); margin-left:auto; }
+.ab-mentions li:hover { background:var(--bg-200); }
+.ab-mentions li[aria-selected="true"] { color:var(--accent-text); background:var(--accent-soft); box-shadow:inset var(--accent-bar) 0 0 var(--accent); }
+.actor-name > .ck-meta { margin-inline-start:var(--space-2); }
+.ab-audience { min-width:0; color:var(--text-200); font-size:var(--font-size-small); overflow-wrap:anywhere; }
+.ab-audience p, .ab-audience fieldset { display:flex; flex-wrap:wrap; align-items:center; gap:var(--space-1) var(--space-4); margin:0; }
+.ab-audience fieldset { padding:var(--space-1) 0 0; border:0; min-width:0; }
+.ab-audience legend { float:left; padding:0; }
+.ab-audience label { display:inline-flex; align-items:center; gap:var(--space-1); min-height:var(--size-control-sm); cursor:pointer; }
+.ab-audience input { accent-color:var(--accent); }
+.ab-audience b { color:var(--text-100); font-weight:var(--weight-medium); }
+.ck-row-h .ck-needs { white-space:normal; overflow-wrap:anywhere; min-height:var(--size-kind); height:auto;
+  text-transform:none; letter-spacing:normal; line-height:var(--leading-label); }
+@media (forced-colors:active) {
+  .ab-mentions li[aria-selected="true"] { outline:var(--line-width) solid Highlight; outline-offset:calc(-1 * var(--line-width)); }
+}

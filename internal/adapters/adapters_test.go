@@ -207,6 +207,30 @@ func TestSlackAdapterHTTPAndEnroll(t *testing.T) {
 	if err != nil || rec.Ref != "slack:C12345/1700000001.000100" || len(posted) != 1 {
 		t.Fatalf("Slack Send mismatch: rec=%+v err=%v", rec, err)
 	}
+	room := "agent-bus"
+	env.Room = &room
+	if _, err := ad.Send(t.Context(), env, SendOptions{}); !buserr.HasCode(err, "unknown_recipient") || len(posted) != 1 {
+		t.Fatalf("private post reached a Slack channel: %v", err)
+	}
+	env.To = "operator"
+	ad.users[env.To] = "U1234567"
+	if _, err := ad.Send(t.Context(), env, SendOptions{}); err != nil || len(posted) != 2 || posted[1]["channel"] != "U1234567" {
+		t.Fatalf("mapped private recipient: %v", err)
+	}
+	env.To = room
+	env.Refs = []string{envelope.Attention{Mentions: []string{"operator"}}.Reference()}
+	if _, err := ad.Send(t.Context(), env, SendOptions{}); err != nil || len(posted) != 3 || posted[2]["channel"] != "C12345" {
+		t.Fatalf("room mention routing: %v", err)
+	}
+	if posted[2]["mrkdwn"] != false || posted[2]["link_names"] != false {
+		t.Fatal("Slack must not expand message content into native pings")
+	}
+	text, _ := posted[2]["text"].(string)
+	framed, err := envelope.ParseText(text)
+	if err != nil || len(envelope.AttentionFor(framed).Mentions) != 1 {
+		t.Fatalf("lost signed metadata: %v", err)
+	}
+	ad.users["operator"] = "U0USER1"
 	hist, err := ad.History(context.Background(), HistoryFilter{})
 	if err != nil || len(hist) != 1 || hist[0].Envelope.From != "operator" || hist[0].Envelope.Marker != "STATUS" {
 		t.Fatalf("Slack person history mismatch: %+v err=%v", hist, err)

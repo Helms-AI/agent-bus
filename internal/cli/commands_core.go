@@ -29,6 +29,10 @@ Usage:
 
 Core Messaging:
   send | retry | reply | react | unreact | reactions | inbox | wait | watch | threads | ack | requests | retry-acks | timeouts
+  send | reply        [--mention HANDLE] [--responder HANDLE] (repeatable for room posts)
+    @handles alert room members. A responder is also mentioned and expected to answer.
+    Mentions never authorize commands. Other members still see room posts.
+  inbox | wait | watch | spi watch-events  [--mentioned-only]
 
 Rooms, Records & Identity:
   room <list|show|create|update|invite|join|leave|members|viewers|archive|sync>

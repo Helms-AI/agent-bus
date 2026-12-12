@@ -66,16 +66,24 @@ func conversationBroker(t *testing.T) conversationRoute {
 	return conversationRoute{Type: "nats", ClientConfig: cfg}
 }
 
+func conversationPeers(t *testing.T, jetStream bool) (*MultiContractSPIHandler, *MultiContractSPIHandler) {
+	t.Helper()
+	peer := conversationPeerFactory(t, jetStream)
+	return peer("alpha"), peer("beta")
+}
+
+type conversationPeer func(name string) *MultiContractSPIHandler
+
 // Only JetStream and the authority are shared between distributed participants.
 // The filesystem adapter shares its transport root as it does in normal use.
-func conversationPeers(t *testing.T, jetStream bool) (*MultiContractSPIHandler, *MultiContractSPIHandler) {
+func conversationPeerFactory(t *testing.T, jetStream bool) conversationPeer {
 	t.Helper()
 	shared := t.TempDir()
 	route := conversationRoute{Type: "local"}
 	if jetStream {
 		route = conversationBroker(t)
 	}
-	peer := func(name string) *MultiContractSPIHandler {
+	return func(name string) *MultiContractSPIHandler {
 		t.Helper()
 		home := t.TempDir()
 		config := conversationConfig{Agent: name, Root: shared, Routes: []string{route.Type}, Adapters: map[string]conversationRoute{route.Type: route}}
@@ -104,14 +112,13 @@ func conversationPeers(t *testing.T, jetStream bool) (*MultiContractSPIHandler, 
 		_ = bc.Close()
 		return h
 	}
-	return peer("alpha"), peer("beta")
 }
 
 type messagingInput interface {
-	spi.MessagingSendParams | spi.MessagingInboxParams | spi.MessagingAckParams | spi.MessagingOutstandingParams
+	spi.MessagingStatusParams | spi.MessagingSendParams | spi.MessagingInboxParams | spi.MessagingAckParams | spi.MessagingOutstandingParams
 }
 type messagingOutput interface {
-	spi.MessagingSendResult | spi.MessagingInboxResult | spi.MessagingAckResult | spi.MessagingOutstandingResult
+	spi.MessagingStatusResult | spi.MessagingSendResult | spi.MessagingInboxResult | spi.MessagingAckResult | spi.MessagingOutstandingResult
 }
 
 func messageRequest[P messagingInput](t *testing.T, h *MultiContractSPIHandler, op string, p P) spi.RawWireResponse {

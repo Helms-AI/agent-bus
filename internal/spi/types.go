@@ -8,7 +8,7 @@ import "encoding/json"
 const (
 	SPIVersion                    = "0.2"
 	ContractAgentMessaging        = "agent-messaging@1"
-	ContractAgentMessagingVersion = "1.2.0"
+	ContractAgentMessagingVersion = "1.3.0"
 	ContractHarnessDiscovery      = "harness-discovery@1"
 	ContractHarnessDiscoveryRange = "^1.0.0"
 	ContractVoiceProfile          = "voice-profile@0.1"
@@ -353,21 +353,32 @@ type VoiceTransformResult struct {
 	Metrics         VoiceTextMetrics `json:"metrics"`
 }
 
-// --- agent-messaging@1 (1.2.0) ---
+// --- agent-messaging@1 (1.3.0) ---
 
 // MessagingStatusParams is the empty parameter struct for status.
 type MessagingStatusParams struct{}
 
+// MessagingActorKind is set only for a verified, bound mailbox.
+type MessagingActorKind string
+
+const (
+	MessagingAgent    MessagingActorKind = "agent"
+	MessagingOperator MessagingActorKind = "operator"
+)
+
 // MessagingStatusResult is the output of agent-messaging@1 status.
 type MessagingStatusResult struct {
-	Endpoint  string  `json:"endpoint,omitempty"`
-	Connected bool    `json:"connected"`
-	Identity  *string `json:"identity,omitempty"`
-	Transport string  `json:"transport"`
+	ActorKind MessagingActorKind `json:"actorKind,omitempty"`
+	Endpoint  string             `json:"endpoint,omitempty"`
+	Connected bool               `json:"connected"`
+	Identity  *string            `json:"identity,omitempty"`
+	Transport string             `json:"transport"`
 }
 
 // MessagingSendParams represents send, ask (needs=answer), and reply (replyTo required).
 type MessagingSendParams struct {
+	Mentions       []string `json:"mentions,omitempty"`
+	Responders     []string `json:"responders,omitempty"`
 	To             string   `json:"to"`
 	Room           *string  `json:"room,omitempty"`
 	Body           string   `json:"body"`
@@ -385,20 +396,26 @@ type MessagingSendParams struct {
 
 // MessagingSendResult is the output of agent-messaging@1 send.
 type MessagingSendResult struct {
-	Delivered bool     `json:"delivered"`
-	MessageID *string  `json:"messageId,omitempty"`
-	Receipts  []string `json:"receipts,omitempty"`
-	Failures  []string `json:"failures,omitempty"`
+	Mentions   []string `json:"mentions,omitempty"`
+	Responders []string `json:"responders,omitempty"`
+	Delivered  bool     `json:"delivered"`
+	MessageID  *string  `json:"messageId,omitempty"`
+	Receipts   []string `json:"receipts,omitempty"`
+	Failures   []string `json:"failures,omitempty"`
 }
 
 // MessagingInboxParams parameterizes agent-messaging@1 inbox.
 type MessagingInboxParams struct {
-	Cursor string `json:"cursor,omitempty"`
-	Limit  int    `json:"limit,omitempty"`
+	MentionedOnly bool   `json:"mentionedOnly,omitempty"`
+	Cursor        string `json:"cursor,omitempty"`
+	Limit         int    `json:"limit,omitempty"`
 }
 
 // AgentMessage is a canonical message record for agent-messaging@1 inbox.
 type AgentMessage struct {
+	Mentions       []string           `json:"mentions,omitempty"`
+	Responders     []string           `json:"responders,omitempty"`
+	Awaiting       []string           `json:"awaiting,omitempty"`
 	ID             string             `json:"id"`
 	From           string             `json:"from"`
 	To             string             `json:"to"`

@@ -4,10 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
-	"encoding/json"
 	"maps"
-	"slices"
-	"strings"
 	"time"
 
 	"github.com/ryanhelms/agent-bus/internal/adapters"
@@ -73,6 +70,7 @@ func FlushAcks(ctx context.Context, r *router.Router) (sent []map[string]any, fa
 		}
 		res, sendErr := r.Send(ctx, router.SendRequest{
 			To:           to,
+			Direct:       true,
 			Room:         roomPtr,
 			Marker:       "ACK",
 			Subject:      subj,
@@ -97,39 +95,6 @@ func FlushAcks(ctx context.Context, r *router.Router) (sent []map[string]any, fa
 		sent = append(sent, map[string]any{"id": replyTo, "to": to})
 	}
 	return sent, failed, nil
-}
-
-func decodeOutboxEnvelope(saved map[string]any) *envelope.Envelope {
-	if saved == nil {
-		return nil
-	}
-	raw := saved["envelope"]
-	if raw == nil {
-		return nil
-	}
-	if envPtr, ok := raw.(*envelope.Envelope); ok {
-		return envPtr
-	}
-	if envMap, ok := raw.(map[string]any); ok {
-		if inner, hasInner := envMap["envelope"]; hasInner && inner != nil {
-			if envPtr, ok := inner.(*envelope.Envelope); ok {
-				return envPtr
-			}
-			if b, err := json.Marshal(inner); err == nil {
-				var e envelope.Envelope
-				if json.Unmarshal(b, &e) == nil && e.ID != "" {
-					return &e
-				}
-			}
-		}
-		if b, err := json.Marshal(envMap); err == nil {
-			var e envelope.Envelope
-			if json.Unmarshal(b, &e) == nil && e.ID != "" {
-				return &e
-			}
-		}
-	}
-	return nil
 }
 
 // Outstanding inspects sent needs!=none messages awaiting ACK or ANSWER replies.
@@ -157,164 +122,8 @@ func Outstanding(ctx context.Context, r *router.Router) (map[string]any, error) 
 	return map[string]any{"pending": pending, "errors": errs}, nil
 }
 
-type pendingRequest struct {
-	Envelope *envelope.Envelope
-	Awaiting []string
-}
-
-// Use one matching rule for pending requests in the CLI, MCP, SPI and context summaries.
-func outstandingRequests(ctx context.Context, r *router.Router) ([]pendingRequest, []router.RouteFailure, error) {
-	if r.Self == "" {
-		return nil, nil, buserr.New("no_agent", "no agent configured")
-	}
-	rcv, err := r.Receive(ctx, router.ReceiveFilter{IncludeHandled: true, DryRun: true})
-	if err != nil {
-		return nil, nil, err
-	}
-	replies := map[string][]*envelope.Envelope{}
-	for _, m := range rcv.Messages {
-		if m.Envelope != nil && m.Envelope.ReplyTo != nil && *m.Envelope.ReplyTo != "" {
-			replies[*m.Envelope.ReplyTo] = append(replies[*m.Envelope.ReplyTo], m.Envelope)
-		}
-	}
-
-	type sentRecord struct {
-		env    *envelope.Envelope
-		recips []string
-	}
-	seenIDs := map[string]struct{}{}
-	records := []sentRecord{}
-
-	resolveFallbackRecips := func(e *envelope.Envelope) []string {
-		if e.Room == nil || e.To != *e.Room {
-			return []string{e.To}
-		}
-		members, mErr := r.Rooms.Members(ctx, *e.Room)
-		if mErr != nil {
-			return nil
-		}
-		out := make([]string, 0, len(members))
-		for _, m := range members {
-			if m.Status == "member" && m.Address != e.From {
-				out = append(out, m.Address)
-			}
-		}
-		return out
-	}
-
-	if r.State != nil {
-		savedList, err := r.State.Outbox(r.Self).List(ctx)
-		if err != nil {
-			return nil, nil, err
-		}
-		for _, saved := range savedList {
-			e := decodeOutboxEnvelope(saved)
-			if e == nil || e.From != r.Self || e.Needs == "" || e.Needs == "none" {
-				continue
-			}
-			if _, dup := seenIDs[e.ID]; dup {
-				continue
-			}
-			seenIDs[e.ID] = struct{}{}
-			recips := []string{}
-			if dests, _ := saved["destinations"].(map[string]any); dests != nil {
-				for _, rawDest := range dests {
-					if dm, ok := rawDest.(map[string]any); ok {
-						for _, u := range anyToStrings(dm["unresolved"]) {
-							if !slices.Contains(recips, u) {
-								recips = append(recips, u)
-							}
-						}
-						for _, rec := range anyToStrings(dm["recipients"]) {
-							if !slices.Contains(recips, rec) {
-								recips = append(recips, rec)
-							}
-						}
-						for _, del := range anyToStrings(dm["delivered"]) {
-							if !slices.Contains(recips, del) {
-								recips = append(recips, del)
-							}
-						}
-					}
-				}
-			}
-			if len(recips) == 0 {
-				recips = resolveFallbackRecips(e)
-			}
-			records = append(records, sentRecord{env: e, recips: recips})
-		}
-	}
-
-	// Merge any needs!=none outbound envelopes from adapter outbox history not present in local outbox state.
-	for _, ad := range r.Adapters {
-		if ad == nil {
-			continue
-		}
-		if r.State != nil {
-			if paused, _ := r.State.IsPaused(ctx, ad.Name()); paused {
-				continue
-			}
-		}
-		hist, hErr := ad.History(ctx, adapters.HistoryFilter{Address: r.Self, Box: "outbox"})
-		if hErr != nil {
-			rcv.Errors = append(rcv.Errors, router.RouteFailure{Adapter: ad.Name(), Code: buserr.Classify(hErr).Code, Error: hErr.Error()})
-			continue
-		}
-		for _, item := range hist {
-			e := item.Envelope
-			if e == nil || e.From != r.Self || e.Needs == "" || e.Needs == "none" {
-				continue
-			}
-			if _, dup := seenIDs[e.ID]; dup {
-				continue
-			}
-			seenIDs[e.ID] = struct{}{}
-			records = append(records, sentRecord{env: e, recips: resolveFallbackRecips(e)})
-		}
-	}
-
-	principalOf := func(addr string) string {
-		if r.Identity == nil || addr == "" {
-			return ""
-		}
-		if owner := r.Identity.OwnerOf(addr); owner != "" {
-			return owner
-		}
-		if d, lErr := r.Identity.Lookup(addr); lErr == nil && d != nil && d.Principal != "" {
-			return d.Principal
-		}
-		return ""
-	}
-
-	pending := []pendingRequest{}
-	for _, sr := range records {
-		e := sr.env
-		recips := slices.Clone(sr.recips)
-		wantMarker := "ANSWER"
-		if e.Needs == "ack" {
-			wantMarker = "ACK"
-		}
-		for _, rep := range replies[e.ID] {
-			if rep.Marker != wantMarker || rep.Thread != e.Thread {
-				continue
-			}
-			recips = removeString(recips, rep.From)
-			if repPrin := principalOf(rep.From); repPrin != "" {
-				filtered := recips[:0]
-				for _, cand := range recips {
-					if strings.EqualFold(cand, repPrin) || strings.EqualFold(principalOf(cand), repPrin) {
-						continue
-					}
-					filtered = append(filtered, cand)
-				}
-				recips = filtered
-			}
-		}
-		if len(recips) > 0 {
-			pending = append(pending, pendingRequest{Envelope: e, Awaiting: recips})
-		}
-	}
-	return pending, rcv.Errors, nil
+func outstandingRequests(ctx context.Context, r *router.Router) ([]router.PendingRequest, []router.RouteFailure, error) {
+	return r.Outstanding(ctx)
 }
 
 // WatchOptions configures WatchInbox for `wait`, `watch`, and MCP inbox subscriptions.
@@ -325,6 +134,7 @@ type WatchOptions struct {
 	Interval time.Duration
 	Limit    int
 	Claim    bool
+	Announce bool // claim each personal notification once across reconnects
 	OnBatch  func([]router.InboxItem)
 	OnError  func(error)
 	OnReady  func()
@@ -472,6 +282,19 @@ func WatchInbox(ctx context.Context, r *router.Router, opts WatchOptions) (int, 
 			if _, ok := seen[it.Envelope.ID]; ok {
 				continue
 			}
+			if opts.Announce && it.Mentioned {
+				fresh, err := r.State.MarkAnnounced(ctx, r.Self, it.Envelope.ID)
+				if err != nil {
+					// The listener may already have advanced its ephemeral
+					// JetStream cursor. Revisit the page on the next poll.
+					delete(filter.After, it.Adapter)
+					reportError(err)
+					continue
+				}
+				if !fresh {
+					continue
+				}
+			}
 			seen[it.Envelope.ID] = struct{}{}
 			fresh = append(fresh, it)
 			if opts.Limit > 0 && count+len(fresh) >= opts.Limit {
@@ -540,14 +363,4 @@ func WatchInbox(ctx context.Context, r *router.Router, opts WatchOptions) (int, 
 			}
 		}
 	}
-}
-
-func removeString(list []string, target string) []string {
-	var out []string
-	for _, s := range list {
-		if !strings.EqualFold(s, target) {
-			out = append(out, s)
-		}
-	}
-	return out
 }

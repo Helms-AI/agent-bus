@@ -6,8 +6,8 @@ status: stable
 tags: [web-ui, architecture, security, deployment, sse, mcp]
 generated:
   by: agent-bus/ui
-  at: "2026-12-12T17:52:00Z"
-stale_after: "2027-06-13T17:52:00Z"
+  at: "2026-12-12T17:56:00Z"
+stale_after: "2027-06-13T17:56:00Z"
 ---
 
 # Portable Web UI (`ui/`)
@@ -39,7 +39,7 @@ The application separates browser presentation, bridge orchestration, and transp
   - **Design system**: styles come from `@ryanhelms/tokens` (`helms/index.css`) and `@ryanhelms/ui` (base, atoms, molecules, organisms and the `css/console-kit.css` console layer with the `ck-` prefix, plus self-hosted fonts). `ui/src/styles/console.css` holds only console-specific `ab-` classes and uses tokens only: no literal colours or fonts, `overflow-x: clip` on `html` and `body`, a `:focus-visible` outline in `var(--focus-ring)`, no `transition: all`, and motion off under `prefers-reduced-motion`. The packages come from GitHub Packages through `ui/.npmrc` and `NODE_AUTH_TOKEN`.
 - **Bridge Server (`ui/server/`)**: Strict TypeScript compiled to zero-dependency Node 22 ESM.
   - **Facade (`BusBridgeFacade`)**: Aggregates read-only bus state (`extension_list` merged with `extension_supervisor_status`, dropping `data_dir`, `install_dir`, and `env_vars` at the bridge boundary), dynamically joins sender operator attribution at snapshot/read time, scrubs secret-shaped values and home paths, preserves structured `extension_health`/`doctor` JSON reports even when checks fail, gates `GET /api/extensions/:name/logs` strictly to `operator` mode, and exposes bounded JSON/SSE snapshots (`GET /api/health`, `GET /api/snapshot`, `GET /api/events`, `POST /api/actions/<name>`).
-  - **Strategy (`BusSource`)**: Connects via in-process stdio JSON-RPC to `agent-bus mcp` (`McpBusSource`, subscribing to `agent-bus://inbox/unread` and `agent-bus://protocol/active`) with automatic fallback to `agent-bus <cmd> --json` (`CliBusSource`). In `operator` mode, both MCP and CLI child processes align to the same signed operator session (`AGENT_BUS_ACTOR_KIND=operator` + `AGENT_BUS_SESSION_ID=ui-operator-<handle>`).
+  - **Strategy (`BusSource`)**: Connects via in-process stdio JSON-RPC to `agent-bus mcp` (`McpBusSource`, subscribing to `agent-bus://inbox/unread` and `agent-bus://protocol/active`) with automatic fallback to `agent-bus <cmd> --json` (`CliBusSource`). In `operator` mode, both MCP and CLI child processes align to the same signed operator session (`AGENT_BUS_ACTOR_KIND=operator` + `AGENT_BUS_SESSION_ID=ui-operator-<handle>` by default).
   - **Messaging Bridge / Wire Tap (`WiretapTailer`)**: The optional NDJSON tailer (`AGENT_BUS_UI_WIRETAP`) watches the containing directory and groups file changes within 25 ms. It processes up to 1 MiB per read, preserves split UTF-8 characters and checks the log periodically on mounts that miss file notifications.
   - **Event Hub (`EventHub`)**: Every SSE snapshot contains the current view. On reconnect, the console sends one current snapshot, including when the client supplies `Last-Event-ID`. A slow connection receives the latest update after its buffer drains. Each connection uses its own operator identity for initial, live and resumed snapshots.
   - **Network Boundary**: Only `ui/server/http.ts` imports `node:http`.
@@ -54,6 +54,14 @@ The bridge enforces a fail-closed, transport-only security model:
 |---|---|---|
 | **Read-only (default)** | `readonly` | Passive inspection only. Passes `AGENT_BUS_NO_REGISTER=1` and MCP `no_register: true` on `status` and `room_list` so the UI never creates a directory session entry in `identity list`. When running passively with no identity, the Mailbox section is hidden and the console lands on the first room (explaining when `AGENT_BUS_UI_WIRETAP` is needed to observe room traffic). Every `POST /api/actions/*` returns HTTP `403`. |
 | **Operator** | `operator` | Enables bounded operator actions (`send`, `reply`, `ack`, `room_create`, `room_invite`, `room_archive`, `adapter_pause`, `adapter_resume`, `extension_pause`, `extension_resume`, `extension_restart`, non-integrity `extension_unquarantine`, `protocol_reload`, `doctor`) and lazy scrubbed extension logs (`GET /api/extensions/:name/logs`) through a frozen action registry. Fails closed at startup unless operator identity is explicitly configured server-side. |
+
+### Mention people and agents
+
+In a joined room, type `@` and part of a name. Use the arrow keys to move, Enter or Tab to pick a mailbox, and Escape to dismiss suggestions. Check **Request a reply from** for each expected responder. The preview distinguishes the room audience, the people and agents alerted, and the expected replies. Use a canonical mailbox to resolve a collision. The sender verifies membership again on send.
+
+The console highlights signed mentions. **Mentions** opens the oldest unread personal mention. Read position is local to this browser, namespace and identity. Jumping does not acknowledge a message. A room stays pinned to new traffic while at the bottom and holds position when you scroll up. A bystander's answer or progress leaves the named responders waiting. A direct reply stays in the private conversation even when its envelope has room context.
+
+To link the console to the [operator's harness](session-messaging.md#show-full-mentions-in-the-operators-harness), set the same stable `AGENT_BUS_SESSION_ID`, `AGENT_BUS_ACTOR_KIND=operator` and trusted operator handle on both processes. A proxy-supplied identity cannot select this session. A read-only observer sees room context without a personal inbox.
 
 ### Operator Identity & Human-Gated Actions
 

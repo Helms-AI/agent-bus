@@ -13,14 +13,11 @@ import (
 	"github.com/ryanhelms/agent-bus/internal/spi"
 )
 
-// The v1 signing tuple covers refs on every transport. A single scoped URI
-// carries extension metadata without changing signed protocol schemas or
-// smuggling metadata into the human-readable body. It conveys no authority.
-const spiReference = "urn:agent-bus:spi:v1?"
+const spiReference = envelope.MessagingReference
 
 func metadataRefs(p spi.MessagingSendParams, now time.Time) ([]string, *float64, error) {
 	for _, ref := range p.Refs {
-		if strings.HasPrefix(ref, spiReference) {
+		if strings.HasPrefix(ref, spiReference) || envelope.IsAttentionRef(ref) {
 			return nil, nil, buserr.New("bad_metadata", "reserved messaging reference")
 		}
 	}
@@ -64,43 +61,14 @@ func metadataRefs(p spi.MessagingSendParams, now time.Time) ([]string, *float64,
 	return refs, ttl, nil
 }
 
-// Do not treat arbitrary native references as SPI state. Only accept known,
-// canonical values from a versioned URI. Other references pass through intact.
 func parseMetadata(ref string) (url.Values, bool) {
-	raw, ok := strings.CutPrefix(ref, spiReference)
-	if !ok || raw == "" {
-		return nil, false
-	}
-	values, err := url.ParseQuery(raw)
-	if err != nil || raw != values.Encode() {
-		return nil, false
-	}
-	for name, fields := range values {
-		if len(fields) != 1 {
-			return nil, false
-		}
-		switch name {
-		case "correlation", "submission":
-			if !envelope.IDRe.MatchString(fields[0]) {
-				return nil, false
-			}
-		case "deadline":
-			if _, err := time.Parse(time.RFC3339Nano, fields[0]); err != nil {
-				return nil, false
-			}
-		case "ttl":
-			if ttl, err := strconv.ParseUint(fields[0], 10, 64); err != nil || ttl == 0 {
-				return nil, false
-			}
-		default:
-			return nil, false
-		}
-	}
-	return values, true
+	return envelope.ParseMessagingMetadata(ref)
 }
 
 func spiMessage(e *envelope.Envelope) spi.AgentMessage {
+	attention := envelope.AttentionFor(e)
 	msg := spi.AgentMessage{
+		Mentions: attention.Mentions, Responders: attention.Responders,
 		ID: e.ID, From: e.From, To: e.To, Room: e.Room, Timestamp: e.TS,
 		Subject: e.Subject, Body: e.Body, Needs: e.Needs, Marker: e.Marker,
 		ConversationID: e.Thread,
@@ -117,6 +85,9 @@ func spiMessage(e *envelope.Envelope) spi.AgentMessage {
 		}
 	}
 	for _, ref := range e.Refs {
+		if envelope.IsAttentionRef(ref) {
+			continue
+		}
 		values, ok := parseMetadata(ref)
 		if !ok {
 			msg.Refs = append(msg.Refs, ref)

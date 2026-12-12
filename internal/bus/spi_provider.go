@@ -117,6 +117,27 @@ func (h *MultiContractSPIHandler) hasConfig() bool {
 	return err == nil || strings.TrimSpace(h.opts.Env["AGENT_BUS_ROOT"]) != ""
 }
 
+// Derive the mailbox role from the verified binding. Agent attribution and
+// ambient environment settings are never proof of a human operator.
+func (bc *Context) messagingActorKind() spi.MessagingActorKind {
+	if bc.Identity == nil || bc.Endpoint == "" {
+		return ""
+	}
+	row, err := bc.Identity.Lookup(bc.Identity.ID)
+	if err != nil || row == nil || row.NeedsName || row.Presence == identity.PresenceViewing || row.ViewingRoom != "" {
+		return ""
+	}
+	switch row.ActorKind {
+	case identity.ActorKindAgent:
+		return spi.MessagingAgent
+	case identity.ActorKindOperator:
+		if row.Operator != nil {
+			return spi.MessagingOperator
+		}
+	}
+	return ""
+}
+
 func (h *MultiContractSPIHandler) registerMessagingOps() {
 	spi.RegisterOp(h.messaging, "status", func(ctx context.Context, _ spi.MessagingStatusParams, _ spi.WireRequestContext) (spi.MessagingStatusResult, *spi.WireError) {
 		transport := h.opts.Transport
@@ -155,6 +176,7 @@ func (h *MultiContractSPIHandler) registerMessagingOps() {
 		}
 		return spi.MessagingStatusResult{
 			Connected: connected,
+			ActorKind: bc.messagingActorKind(),
 			Endpoint:  endpoint,
 			Identity:  idPtr,
 			Transport: transport,

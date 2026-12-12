@@ -1,6 +1,6 @@
 import { execFile, spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import { promisify } from 'node:util';
-import type { UiConfig } from './config.js';
+import { parseOperatorHandle, type UiConfig } from './config.js';
 import { scrubText } from './scrub.js';
 
 const execFileAsync = promisify(execFile);
@@ -90,10 +90,23 @@ export function buildBusChildEnv(
     if (config.configuredOperator.email) {
       out['AGENT_BUS_OPERATOR_EMAIL'] = config.configuredOperator.email;
     }
-    out['AGENT_BUS_SESSION_ID'] = `ui-operator-${config.configuredOperator.handle}`;
   }
   if (envExtra) {
     Object.assign(out, envExtra);
+  }
+  // MCP and CLI must sign with the same host/session pair. A process-wide
+  // session may only belong to this explicitly configured, non-proxy human.
+  const handle = parseOperatorHandle(out['AGENT_BUS_OPERATOR_HANDLE']);
+  if (config.mode === 'operator' && handle) {
+    const pin = baseEnv['AGENT_BUS_SESSION_ID'];
+    const linked = !config.trustProxy && !config.operatorHeader && !config.operatorNameHeader &&
+      baseEnv['AGENT_BUS_ACTOR_KIND'] === 'operator' &&
+      parseOperatorHandle(baseEnv['AGENT_BUS_OPERATOR_HANDLE']) === handle &&
+      handle === config.configuredOperator?.handle;
+    out['AGENT_BUS_SESSION_ID'] = linked && pin?.trim() ? pin : `ui-operator-${handle}`;
+    if (!out['AGENT_BUS_HOST']) out['AGENT_BUS_HOST'] = 'operator';
+  } else {
+    delete out['AGENT_BUS_SESSION_ID'];
   }
   return out;
 }

@@ -491,10 +491,11 @@ func registerOperationalTools(reg *ToolRegistry, opts ServerOptions, openBus ope
 				"maximum":     120,
 				"description": "Maximum seconds to wait for a matching message (default 30, capped at 120 per call; re-arm for longer waits).",
 			},
-			"room":    strProp("Filter messages by room name.", map[string]any{"minLength": 1, "maxLength": 128}),
-			"thread":  strProp("Filter messages by thread identifier.", map[string]any{"minLength": 1, "maxLength": 200}),
-			"markers": map[string]any{"type": "array", "maxItems": 32, "items": map[string]any{"type": "string", "minLength": 1, "maxLength": 64}, "description": "Filter messages by one or more uppercase marker names."},
-			"needs":   needsProp("Filter messages by requested response type."),
+			"room":           strProp("Filter messages by room name.", map[string]any{"minLength": 1, "maxLength": 128}),
+			"thread":         strProp("Filter messages by thread identifier.", map[string]any{"minLength": 1, "maxLength": 200}),
+			"markers":        map[string]any{"type": "array", "maxItems": 32, "items": map[string]any{"type": "string", "minLength": 1, "maxLength": 64}, "description": "Filter messages by one or more uppercase marker names."},
+			"needs":          needsProp("Filter messages by requested response type."),
+			"mentioned_only": boolProp("Only messages that mention this mailbox."),
 		}),
 		Annotations: map[string]any{"readOnlyHint": true},
 		Handler: func(ctx context.Context, env map[string]string, args map[string]any) (any, bool, error) {
@@ -540,11 +541,12 @@ func registerOperationalTools(reg *ToolRegistry, opts ServerOptions, openBus ope
 			var fatalErr error
 			_, err = bus.WatchInbox(ctx, bc.Router, bus.WatchOptions{
 				Filter: router.ReceiveFilter{
-					Thread:  strVal(args["thread"]),
-					Room:    roomPtr,
-					Markers: markersList,
-					Needs:   needsList,
-					DryRun:  true,
+					Thread:        strVal(args["thread"]),
+					Room:          roomPtr,
+					Markers:       markersList,
+					Needs:         needsList,
+					MentionedOnly: boolArg(args["mentioned_only"]),
+					DryRun:        true,
 				},
 				Once:     true,
 				Limit:    1,

@@ -30,35 +30,37 @@ var WiretapKinds = []string{"post", "create", "update", "members", "archive", "p
 
 // WiretapOptions configures NewWiretapExtension.
 type WiretapOptions struct {
-	Name         string
-	Mode         string
-	Path         string
-	Format       string // "" / "json" (NDJSON) or "protobuf" (length-prefixed AB2 frames)
-	OnRecord     func(record map[string]any) error
-	IncludeKinds []string
-	MaxEvents    int
-	Rooms        []string
-	Markers      []string
-	Enabled      *bool
+	VerifyEnvelope func(*envelope.Envelope) bool
+	Name           string
+	Mode           string
+	Path           string
+	Format         string // "" / "json" (NDJSON) or "protobuf" (length-prefixed AB2 frames)
+	OnRecord       func(record map[string]any) error
+	IncludeKinds   []string
+	MaxEvents      int
+	Rooms          []string
+	Markers        []string
+	Enabled        *bool
 }
 
 // WiretapExtension projects secret-scrubbed canonical backbone events to an NDJSON or Protobuf v2 sink file and/or callback.
 type WiretapExtension struct {
-	mu           sync.Mutex
-	name         string
-	mode         string
-	format       string
-	enabled      bool
-	rooms        []string
-	markers      []string
-	sinkPath     string
-	onRecord     func(record map[string]any) error
-	includeKinds []string
-	maxEvents    int
-	seen         map[string]struct{}
-	seenOrder    []string
-	records      []map[string]any
-	writtenCount int
+	verifyEnvelope func(*envelope.Envelope) bool
+	mu             sync.Mutex
+	name           string
+	mode           string
+	format         string
+	enabled        bool
+	rooms          []string
+	markers        []string
+	sinkPath       string
+	onRecord       func(record map[string]any) error
+	includeKinds   []string
+	maxEvents      int
+	seen           map[string]struct{}
+	seenOrder      []string
+	records        []map[string]any
+	writtenCount   int
 }
 
 func normalizeWiretapFormat(name, raw string) (string, error) {
@@ -110,17 +112,18 @@ func NewWiretapExtension(opts WiretapOptions) (*WiretapExtension, error) {
 		upperMarkers[i] = strings.ToUpper(m)
 	}
 	w := &WiretapExtension{
-		name:         name,
-		mode:         mode,
-		format:       format,
-		enabled:      enabled,
-		rooms:        slices.Clone(opts.Rooms),
-		markers:      upperMarkers,
-		sinkPath:     opts.Path,
-		onRecord:     opts.OnRecord,
-		includeKinds: slices.Clone(opts.IncludeKinds),
-		maxEvents:    maxEv,
-		seen:         make(map[string]struct{}),
+		name:           name,
+		verifyEnvelope: opts.VerifyEnvelope,
+		mode:           mode,
+		format:         format,
+		enabled:        enabled,
+		rooms:          slices.Clone(opts.Rooms),
+		markers:        upperMarkers,
+		sinkPath:       opts.Path,
+		onRecord:       opts.OnRecord,
+		includeKinds:   slices.Clone(opts.IncludeKinds),
+		maxEvents:      maxEv,
+		seen:           make(map[string]struct{}),
 	}
 	if err := CheckExtension(w); err != nil {
 		return nil, err
@@ -346,6 +349,9 @@ func (w *WiretapExtension) OnEvent(_ context.Context, ev BackboneEvent, _ Extens
 		}
 	}
 	record := projectTapRecord(ev)
+	if ev.Kind == "post" && ev.Envelope != nil && w.verifyEnvelope != nil && w.verifyEnvelope(ev.Envelope) {
+		record["signature_verified"] = true
+	}
 	if w.sinkPath != "" {
 		_ = os.MkdirAll(filepath.Dir(w.sinkPath), 0o700)
 		var b []byte

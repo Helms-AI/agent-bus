@@ -7,9 +7,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/ryanhelms/agent-bus/internal/adapters"
 	"github.com/ryanhelms/agent-bus/internal/crypto"
 	"github.com/ryanhelms/agent-bus/internal/envelope"
+	"github.com/ryanhelms/agent-bus/internal/errors"
 	"github.com/ryanhelms/agent-bus/internal/markers"
 )
 
@@ -20,16 +20,17 @@ const (
 
 // TimeoutItem summarizes an expired unanswered question (`needs: "answer"`).
 type TimeoutItem struct {
-	ID      string `json:"id"`
-	To      string `json:"to"`
-	Marker  string `json:"marker"`
-	Subject string `json:"subject"`
-	Thread  string `json:"thread"`
-	TS      string `json:"ts"`
-	TTL     int    `json:"ttl"`
-	Posted  bool   `json:"posted"`
-	SentNow bool   `json:"sent_now,omitempty"`
-	Error   string `json:"error,omitempty"`
+	ID       string   `json:"id"`
+	To       string   `json:"to"`
+	Marker   string   `json:"marker"`
+	Subject  string   `json:"subject"`
+	Thread   string   `json:"thread"`
+	TS       string   `json:"ts"`
+	TTL      int      `json:"ttl"`
+	Awaiting []string `json:"awaiting"`
+	Posted   bool     `json:"posted"`
+	SentNow  bool     `json:"sent_now,omitempty"`
+	Error    string   `json:"error,omitempty"`
 }
 
 // TimeoutsResult lists (and optionally posts TIMEOUT notices for) expired questions.
@@ -42,7 +43,7 @@ type NotificationCoordinator struct {
 	router *Router
 }
 
-func (nc *NotificationCoordinator) isUrgent(env *envelope.Envelope) bool {
+func (nc *NotificationCoordinator) IsUrgent(env *envelope.Envelope) bool {
 	if env == nil {
 		return false
 	}
@@ -54,7 +55,7 @@ func (nc *NotificationCoordinator) isUrgent(env *envelope.Envelope) bool {
 }
 
 func (nc *NotificationCoordinator) isHeldByQuietHours(item InboxItem) bool {
-	if item.Envelope == nil || nc.isUrgent(item.Envelope) {
+	if item.Envelope == nil || nc.IsUrgent(item.Envelope) {
 		return false
 	}
 	target := nc.router.Self
@@ -71,7 +72,7 @@ func (nc *NotificationCoordinator) isHeldByQuietHours(item InboxItem) bool {
 // QuietNotice returns a once-per-local-day advisory notice when recipient is outside configured quiet hours
 // and the envelope marker is non-urgent, matching Node v1.4.0 lib/notifications.mjs.
 func (nc *NotificationCoordinator) QuietNotice(ctx context.Context, agent string, env *envelope.Envelope) string {
-	if agent == "" || env == nil || nc.isUrgent(env) {
+	if agent == "" || env == nil || nc.IsUrgent(env) {
 		return ""
 	}
 	hours := nc.router.hoursFor(agent)
@@ -121,6 +122,9 @@ func (nc *NotificationCoordinator) SendReceipts(ctx context.Context, items []Inb
 		if e == nil || e.From == nc.router.Self || e.Marker == "ACK" || it.Handled || it.Held {
 			continue
 		}
+		if targets := it.Attention().Responders; len(targets) > 0 && !slices.Contains(targets, nc.router.Self) {
+			continue
+		}
 		if strings.HasPrefix(e.Marker, "ENROLL") || markers.Contains(markers.EnrollMarkers, e.Marker) || markers.Contains(markers.NeverRecordMarkers, e.Marker) {
 			continue
 		}
@@ -157,6 +161,7 @@ func (nc *NotificationCoordinator) SendReceipts(ctx context.Context, items []Inb
 		subID := "receipt-" + crypto.SHA256Hex([]byte(e.ID))
 		res, err := nc.router.Send(ctx, SendRequest{
 			To:           e.From,
+			Direct:       true,
 			Room:         e.Room,
 			Thread:       e.Thread,
 			Marker:       "ACK",
@@ -220,78 +225,63 @@ func (nc *NotificationCoordinator) NextAnnouncements(ctx context.Context, filter
 	return out, nil
 }
 
-// Timeouts scans caller's outbox for `needs: "answer"` messages past their TTL without a non-ACK reply,
-// and optionally posts one `TIMEOUT` notice per expired ID.
+// Timeouts uses the same admitted replies and remaining recipients as Outstanding.
 func (nc *NotificationCoordinator) Timeouts(ctx context.Context, post bool) (*TimeoutsResult, error) {
 	now := nc.router.Now()
-	sentByMe := map[string]*envelope.Envelope{}
-	repliedIDs := map[string]struct{}{}
-
-	for _, adName := range nc.router.effectiveRoutes() {
-		ad := nc.router.Adapters[adName]
-		if ad == nil {
-			continue
-		}
-		outHist, err := ad.History(ctx, adapters.HistoryFilter{Address: nc.router.Self, Box: "outbox"})
-		if err == nil {
-			for _, m := range outHist {
-				if m.Envelope != nil && m.Envelope.From == nc.router.Self && m.Envelope.Needs == "answer" && m.Envelope.TTL != nil && *m.Envelope.TTL > 0 {
-					sentByMe[m.Envelope.ID] = m.Envelope
-				}
-			}
-		}
-		inHist, err := ad.History(ctx, adapters.HistoryFilter{Address: nc.router.Self, Box: "inbox"})
-		if err == nil {
-			for _, m := range inHist {
-				if m.Envelope != nil &&
-					m.Envelope.ReplyTo != nil &&
-					m.Envelope.From != nc.router.Self &&
-					m.Envelope.Marker != "ACK" &&
-					m.Envelope.Marker != "TIMEOUT" {
-					repliedIDs[*m.Envelope.ReplyTo] = struct{}{}
-				}
-			}
-		}
+	pending, failures, err := nc.router.Outstanding(ctx)
+	if err != nil {
+		return nil, err
 	}
-
+	if len(failures) > 0 {
+		return nil, errors.New("network", "incomplete history while checking timeouts")
+	}
 	out := &TimeoutsResult{Timeouts: []TimeoutItem{}}
-	for id, e := range sentByMe {
-		if _, answered := repliedIDs[id]; answered {
+	for _, request := range pending {
+		e := request.Envelope
+		if e.Needs != "answer" || e.TTL == nil || *e.TTL <= 0 {
 			continue
 		}
+		id := e.ID
 		sentAt, err := time.Parse(time.RFC3339Nano, e.TS)
 		if err != nil {
 			continue
 		}
-		ttlDur := time.Duration(*e.TTL) * time.Second
-		if now.Before(sentAt.Add(ttlDur)) {
+		deadline := sentAt.Add(time.Duration(*e.TTL * float64(time.Second)))
+		for _, ref := range e.Refs {
+			if metadata, ok := envelope.ParseMessagingMetadata(ref); ok {
+				if due, err := time.Parse(time.RFC3339Nano, metadata.Get("deadline")); err == nil && due.Before(deadline) {
+					deadline = due
+				}
+			}
+		}
+		if now.Before(deadline) {
 			continue
 		}
 
 		alreadyPosted, _ := nc.router.State.IsTimedOut(ctx, nc.router.Self, id)
 		item := TimeoutItem{
-			ID:      e.ID,
-			To:      e.To,
-			Marker:  e.Marker,
-			Subject: e.Subject,
-			Thread:  e.Thread,
-			TS:      e.TS,
-			TTL:     int(*e.TTL),
-			Posted:  alreadyPosted,
+			ID:       e.ID,
+			To:       e.To,
+			Marker:   e.Marker,
+			Subject:  e.Subject,
+			Thread:   e.Thread,
+			TS:       e.TS,
+			TTL:      int(*e.TTL),
+			Posted:   alreadyPosted,
+			Awaiting: request.Awaiting,
 		}
 		if post && !alreadyPosted {
-			minutes := int(now.Sub(sentAt).Minutes())
-			if minutes < 1 {
-				minutes = int(*e.TTL / 60)
-			}
+			// Keep one immutable notice even when a retry crosses a minute
+			// boundary or a partial answer arrives between attempts.
 			subID := "timeout-" + crypto.SHA256Hex([]byte(e.ID))
 			res, sendErr := nc.router.Send(ctx, SendRequest{
 				To:           e.To,
+				Direct:       !e.IsBroadcast(),
 				Room:         e.Room,
 				Thread:       e.Thread,
 				Marker:       "TIMEOUT",
-				Subject:      "No answer: " + e.Subject,
-				Body:         fmt.Sprintf("No answer after %dm for %s (%s)", minutes, e.Marker, e.Subject),
+				Subject:      "Reply overdue",
+				Body:         "Replies were still pending at " + deadline.UTC().Format(time.RFC3339Nano) + ".",
 				ReplyTo:      &e.ID,
 				Needs:        "none",
 				SubmissionID: subID,

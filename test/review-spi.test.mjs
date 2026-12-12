@@ -116,7 +116,7 @@ test('new catalog contracts, features and versions are advisory and cannot load 
 test('immutable contract and TCK drift fail the review even with a matching index digest', t => {
   const root = fixture(t);
   const catalog = catalogFixture(root);
-  write(catalog, 'v0.1/contracts/agent-messaging@1/1.2.0/tck.json', {});
+  write(catalog, 'v0.1/contracts/agent-messaging@1/1.3.0/tck.json', {});
   write(catalog, 'v0.1/contracts/voice-profile@0.1/0.1.0/contract.json', {});
   const report = reviewSpi({ root, catalog });
   assert.equal(report.ok, false);
@@ -139,7 +139,7 @@ test('a published index can advertise new capabilities without running catalog c
   const catalog = catalogFixture(root);
   const published = read(catalog, index);
   const messaging = published.items.find(item => item.id === 'agent-messaging@1');
-  messaging.version = '1.3.0';
+  messaging.version = '1.4.0';
   messaging.features.optional.push('future-feature');
   write(root, 'index.json', published);
   fs.rmSync(catalog, { recursive: true });
@@ -147,7 +147,7 @@ test('a published index can advertise new capabilities without running catalog c
   const report = reviewSpi({ root, index: indexPath });
   assert.deepEqual(report.errors, []);
   assert.match(report.suggestions.join(' '), /future-feature/);
-  assert.match(report.suggestions.join(' '), /1\.3\.0/);
+  assert.match(report.suggestions.join(' '), /1\.4\.0/);
   assert.equal(reviewSpi({ root, catalog, index: indexPath }).ok, false);
   for (const item of published.items) delete item.features;
   write(root, 'index.json', published);

@@ -1797,3 +1797,68 @@ exit 0
     child.kill("SIGTERM");
   }
 });
+
+test("harness hooks count only personal alerts and requested answers from the bound session", () => {
+  const sandbox = mkTemp("ab-hook-alerts-");
+  const home = join(sandbox, "home");
+  const cwd = join(sandbox, "workspace");
+  const config = join(home, ".config", "agent-bus");
+  const bin = join(home, ".local", "bin");
+  const root = join(home, ".local", "state", "agent-bus");
+  const log = join(sandbox, "mailboxes.log");
+  for (const dir of [cwd, config, bin, root]) mkdirSync(dir, { recursive: true });
+  writeFileSync(join(config, "config.json"), JSON.stringify({ agent: "alpha", root, routes: ["local"] }));
+  const asked = { id: "private-question", needs: "answer", mentioned: true, reply_requested: true, responders: ["private-mailbox"] };
+  const fyi = { ...asked, id: "notice", reply_requested: false, subject: "private-subject", body: "private-body" };
+  const rows = [
+    asked, asked, fyi,
+    { ...asked, id: "muted", held: true },
+    { ...asked, id: "malformed", responders: "private-mailbox" },
+    { ...asked, id: "malformed-flag", reply_requested: "true" },
+    { ...asked, id: "read", handled: true },
+    { ...fyi, id: "bystander", mentioned: false },
+    { id: "earlier", needs: "answer" },
+    { id: "delivery", needs: "ack" },
+    null,
+  ];
+  writeFileSync(join(bin, "agent-bus"), `#!/bin/sh
+if [ "$1" = "--version" ]; then echo '{"version":"${MIN_BINARY_VERSION}","wire_version":"1.4.0"}'; exit 0; fi
+if [ "$1" = "status" ]; then echo '{"routes":["local"],"mailbox":"private-mailbox"}'; exit 0; fi
+if [ "$1" = "inbox" ]; then
+  echo "$AGENT_BUS_ACTOR_KIND $*" >> "$PROBE_LOG"
+  if [ "$AGENT_BUS_ACTOR_KIND" = "operator" ]; then
+    echo '${JSON.stringify([fyi])}'
+  else
+    echo '${JSON.stringify(rows)}'
+  fi
+  exit 0
+fi
+echo '[]'
+`, { mode: 0o755 });
+  const probe = "inbox --metadata-only --peek --json";
+  for (const hook of ["session-start", "pre-compact"]) {
+    const start = hook === "session-start";
+    const path = resolve("plugins/agent-bus/hooks", hook + ".mjs");
+    for (const kind of ["agent", "operator"]) {
+      for (const detail of ["counts", "off"]) {
+        writeFileSync(log, "");
+        const env = {
+          PATH: "/usr/bin:/bin", HOME: home, PROBE_LOG: log,
+          AGENT_BUS_ACTOR_KIND: kind, AGENT_BUS_CONTEXT_DETAIL: detail,
+        };
+        const output = execFileSync(process.execPath, [path], { cwd, env, encoding: "utf8", input: "{}" });
+        assert.doesNotMatch(output, /private-(mailbox|subject|body|question)/);
+        assert.equal(readFileSync(log, "utf8").trim(), detail === "off" ? "" : `${kind} ${probe}`);
+        if (detail === "off") {
+          assert.doesNotMatch(output, /actionable|personal mention|open question/);
+        } else if (kind === "operator") {
+          assert.match(output, /1 personal mention\b/);
+          assert.doesNotMatch(output, /actionable|open question/);
+        } else {
+          assert.match(output, /2 personal mentions/);
+          assert.match(output, start ? /3 actionable/ : /2 open question/);
+        }
+      }
+    }
+  }
+});

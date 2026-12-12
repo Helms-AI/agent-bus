@@ -285,12 +285,12 @@ describe('server security & operator attribution', () => {
         if (name === 'status') return { version: '2.3.2', adapters: { local: { paused: false } }, routes: ['local'] };
         if (name === 'inbox') {
           return [
-            { id: 'e-none', ts: '2026-12-10T18:00:00Z', from: 'a', to: 'b', marker: 'NOTE', subject: 'A', body: 'a' },
+            { id: 'e-none', ts: '2026-12-10T18:00:00Z', from: 'a', room: 'team', to: 'team', marker: 'NOTE', subject: 'A', body: 'a' },
             {
               id: 'e-signed',
               ts: '2026-12-10T18:00:01Z',
               from: 'a',
-              to: 'b',
+              room: 'team', to: 'team',
               marker: 'NOTE',
               subject: 'B',
               body: 'b',
@@ -300,7 +300,7 @@ describe('server security & operator attribution', () => {
               id: 'e-verified',
               ts: '2026-12-10T18:00:02Z',
               from: 'a',
-              to: 'b',
+              room: 'team', to: 'team',
               marker: 'NOTE',
               subject: 'C',
               body: 'c',

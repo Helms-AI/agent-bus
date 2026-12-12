@@ -22,7 +22,7 @@ const consumers = new Map([
   [dlp, { range: '^0.1.0', required: ['scan-payload'], fallback: 'builtin-secret-scanner' }],
 ]);
 const providers = new Map([
-  [messaging, ['conversations', 'cursor', 'dispositions', 'watch-events']],
+  [messaging, ['conversations', 'cursor', 'dispositions', 'watch-events', 'mentions']],
   ['context-provider@1', ['collect', 'budget-aware']],
   ['policy-guard@1', ['evaluate-command', 'evaluate-network', 'evaluate-file-write']],
   [dlp, ['scan-payload', 'redact-payload']],
