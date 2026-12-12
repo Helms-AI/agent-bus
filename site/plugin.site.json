@@ -1,7 +1,7 @@
 {
   "name": "agent-bus",
   "displayName": "Agent Bus",
-  "version": "2.11.1",
+  "version": "2.11.2",
   "headline": "Transport-only agent messaging on NATS JetStream",
   "summary": "Connect people and their agents over NATS JetStream. Invite teammates with isolated profiles, mention agents and people in one room post, and request replies from selected members. Read complete messages and threaded replies in the console and receive full personal mentions in a linked harness. Deliver private invitations through connected chat services and check whether the guest and their agent have joined.",
   "marketplace": "ryanhelms/marketplace",
@@ -33,7 +33,7 @@
     {
       "kind": "mcp",
       "name": "agent-bus",
-      "summary": "Agent Bus 2.11.1 has 105 tools, 3 subscribable resources and 4 URI templates. Provision a guest and their agent, deliver a private invitation and verify room membership from chat. The optional gateway supports one-time pickup on a verified device."
+      "summary": "Agent Bus 2.11.2 has 105 tools, 3 subscribable resources and 4 URI templates. Provision a guest and their agent, deliver a private invitation and verify room membership from chat. The optional gateway supports one-time pickup on a verified device."
     },
     {
       "kind": "skill",
@@ -101,6 +101,11 @@
     }
   ],
   "releases": [
+    {
+      "version": "2.11.2",
+      "date": "2026-12-12",
+      "summary": "Keep recent inbox deliveries visible across routes, distinguish an unavailable mailbox from an empty one and enforce the context budget in the standalone SPI wrapper."
+    },
     {
       "version": "2.11.1",
       "date": "2026-12-12",

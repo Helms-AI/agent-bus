@@ -863,7 +863,7 @@ func (h *MultiContractSPIHandler) registerDLPOps() {
 	})
 }
 
-// RegisterDefaultSPIProviders writes agent-messaging@1, context-provider@1, and policy-guard@1
+// RegisterDefaultSPIProviders writes agent-messaging@1, context-provider@1, policy-guard@1 and dlp-sanitizer@0.1
 // provider descriptors into the active SPI home (guarded against clobbering global user SPI home from tests).
 func RegisterDefaultSPIProviders(env map[string]string, execCmd string, execArgs []string, healthPath string) ([]string, error) {
 	if env == nil {

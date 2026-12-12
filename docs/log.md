@@ -2,6 +2,8 @@
 
 ## 2026-12-12
 
+- Updated [latest inbox reads](reference/cli-and-mcp.md#core-messaging) for multiple routes and clarified [standalone SPI behavior](architecture/session-messaging.md#check-the-standalone-fallback) in 2.11.2.
+
 - Aligned the version shown in [console health and snapshots](architecture/web-ui.md#how-live-conversations-recover) so an idle signed build no longer alternates between its release number and sender commit.
 
 - Serialized [concurrent MCP session writes](architecture/go-runtime-rfc.md#concurrent-session-writes) by key and decoupled [room navigation](architecture/web-ui.md#how-live-conversations-recover) from extension inventory reads.

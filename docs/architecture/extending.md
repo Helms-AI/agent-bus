@@ -6,13 +6,13 @@ status: stable
 tags: [extending, plugins, supervisor, webhooks, subprocess, wiretap, interceptors, v2.11]
 generated:
   by: process:engineering
-  at: "2026-12-12T20:23:00Z"
-stale_after: "2027-06-12T20:23:00Z"
+  at: "2026-12-12T20:50:00Z"
+stale_after: "2027-06-12T20:50:00Z"
 ---
 
 # Extending `agent-bus`
 
-This guide covers every supported extension seam in `agent-bus` (`v2.11.1`) across the primary Go runtime (`internal/extensions/`, `internal/interceptors/`, `internal/events/`) and the Node.js compatibility SDK (`lib/`) — from built-in `BackboneExtension` implementations, deployable GitHub Release extension packages orchestrated live by the language-agnostic `ExtensionSupervisor` over NATS JetStream, and HMAC-signed outbound webhooks to language-agnostic out-of-process JSON-RPC sidecars, composable named-slot interceptors, custom transport adapters, and protocol sources.
+This guide covers every supported extension seam in `agent-bus` (`v2.11.2`) across the primary Go runtime (`internal/extensions/`, `internal/interceptors/`, `internal/events/`) and the Node.js compatibility SDK (`lib/`) — from built-in `BackboneExtension` implementations, deployable GitHub Release extension packages orchestrated live by the language-agnostic `ExtensionSupervisor` over NATS JetStream, and HMAC-signed outbound webhooks to language-agnostic out-of-process JSON-RPC sidecars, composable named-slot interceptors, custom transport adapters, and protocol sources.
 
 ---
 
@@ -26,7 +26,7 @@ An enabled tap that cannot start on its first attempt retries on a wake or sched
 
 ### Private invitation delivery
 
-Version 2.11.1 supports [chat invitations](../backbone/shared-nats-broker.md#invite-through-chat) without changing the NATS routes. Use `via: "connector"` for a service already connected to the harness. The harness looks up a person and delivers the public routing document. Its credentials remain with the connector.
+Version 2.11.2 supports [chat invitations](../backbone/shared-nats-broker.md#invite-through-chat) without changing the NATS routes. Use `via: "connector"` for a service already connected to the harness. The harness looks up a person and delivers the public routing document. Its credentials remain with the connector.
 
 For a native integration inside the Go runtime, supply an `invitation.Carrier` through `mcp.ServerOptions.InvitationCarriers` at startup. Implement `ValidateRecipient` and `Deliver`, returning a nonempty receipt only on confirmed private delivery. Implement `invitation.Directory.Resolve` for exact workspace and full-name lookup. The dispatcher binds the prepared text and recipient to a single-use preview. Configure endpoints and credentials on the host. Tool callers cannot load code or supply a webhook URL. Use a [backbone extension](#1-core-boundaries--three-tier-pluggability) for ongoing replication.
 

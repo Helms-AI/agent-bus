@@ -748,7 +748,7 @@ export function registerSpiProviderDescriptor(descriptor, { env = process.env } 
 /**
  * Build and register agent-bus's SPI provider descriptors (agent-messaging@1, context-provider@1, policy-guard@1, dlp-sanitizer@0.1).
  */
-export function registerAgentBusSpiProviders({ env = process.env, pluginRoot, trustedBinary = null, version = "2.11.1" } = {}) {
+export function registerAgentBusSpiProviders({ env = process.env, pluginRoot, trustedBinary = null, version = "2.11.2" } = {}) {
   if (!canWriteGlobalSpiRegistry(env)) {
     return { ok: false, skipped: true, files: [] };
   }
@@ -758,11 +758,12 @@ export function registerAgentBusSpiProviders({ env = process.env, pluginRoot, tr
   }
   // Bootstrap supplies the vetted executable only after runtime verification.
   // The wrapper remains a one-shot fallback for standalone installations.
-  const launch = trustedBinary && path.isAbsolute(trustedBinary)
+  const hasRuntime = typeof trustedBinary === "string" && path.isAbsolute(trustedBinary);
+  const launch = hasRuntime
     ? { command: trustedBinary, args: ["spi", "exec"] }
     : { command: process.execPath, args: [providerScript] };
-  const healthPath = trustedBinary && path.isAbsolute(trustedBinary) ? trustedBinary : providerScript;
-  const sockPath = spiSocketPath(env);
+  const healthPath = hasRuntime ? trustedBinary : providerScript;
+  const messagingExec = { ...launch, timeoutMs: 5000 };
   const descriptors = [
     {
       contract: CONTRACT_AGENT_MESSAGING,
@@ -772,24 +773,31 @@ export function registerAgentBusSpiProviders({ env = process.env, pluginRoot, tr
       version,
       priority: 100,
       stage: "default",
-      features: ["status", "send", "inbox", "rooms", "peers", "ack", "webhook-verify", "conversations", "cursor", "dispositions", "watch-events", "mentions"],
-      transport: "hybrid",
-      transports: {
-        ipc: { protocol: "unix", sessionBound: true, socketPath: sockPath, timeoutMs: 1500 },
-        exec: { ...launch, timeoutMs: 5000 },
-      },
-      opRouting: {
-        status: ["ipc", "exec"],
-        send: ["ipc", "exec"],
-        ask: ["ipc", "exec"],
-        reply: ["ipc", "exec"],
-        outstanding: ["ipc", "exec"],
-        inbox: ["ipc", "exec"],
-        rooms: ["ipc", "exec"],
-        peers: ["ipc", "exec"],
-        ack: ["ipc", "exec"],
-        "webhook-verify": ["ipc", "exec"],
-      },
+      ...(hasRuntime ? {
+        features: ["status", "send", "inbox", "rooms", "peers", "ack", "webhook-verify", "conversations", "cursor", "dispositions", "watch-events", "mentions"],
+        transport: "hybrid",
+        transports: {
+          ipc: { protocol: "unix", sessionBound: true, socketPath: spiSocketPath(env), timeoutMs: 1500 },
+          exec: messagingExec,
+        },
+        opRouting: {
+          status: ["ipc", "exec"],
+          send: ["ipc", "exec"],
+          ask: ["ipc", "exec"],
+          reply: ["ipc", "exec"],
+          outstanding: ["ipc", "exec"],
+          inbox: ["ipc", "exec"],
+          rooms: ["ipc", "exec"],
+          peers: ["ipc", "exec"],
+          ack: ["ipc", "exec"],
+          "webhook-verify": ["ipc", "exec"],
+        },
+      } : {
+        // The contract requires status and send. Offline send reports UNAVAILABLE.
+        features: ["status", "send", "webhook-verify"],
+        transport: "exec",
+        exec: messagingExec,
+      }),
       health: { mode: "file-exists", path: healthPath },
       metadata: { registeredBy: `ryanhelms/agent-bus@${version}` },
     },

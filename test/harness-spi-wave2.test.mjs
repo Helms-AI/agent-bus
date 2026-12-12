@@ -12,9 +12,11 @@ import {
   canWriteGlobalSpiRegistry,
   registerAgentBusSpiProviders,
   registerSpiProviderDescriptor,
+  resolveContractCandidates,
   resolveVoiceDirectivesViaSpi,
 } from "../plugins/agent-bus/scripts/spi-port.mjs";
 import { handleSpiRequest } from "../plugins/agent-bus/scripts/spi-provider.mjs";
+import { EXPECTED_WIRE_VERSION, MIN_BINARY_VERSION } from "../plugins/agent-bus/scripts/locate-binary.mjs";
 import { detectHarnessesWithSpi, resolveHarnessAdaptersWithSpi } from "../lib/identity-host.mjs";
 
 const tempDirs = [];
@@ -216,14 +218,6 @@ describe("Harness SPI Wave 2 JS integration", () => {
     assert.equal(sendBad.ok, false);
     assert.equal(sendBad.error.code, "INVALID_PARAMS");
 
-    const rooms = handleSpiRequest({ id: "4", contract: "agent-messaging@1", op: "rooms", params: {} }, env);
-    assert.equal(rooms.ok, true);
-    assert.ok(Array.isArray(rooms.result.rooms));
-
-    const peers = handleSpiRequest({ id: "5", contract: "agent-messaging@1", op: "peers", params: {} }, env);
-    assert.equal(peers.ok, true);
-    assert.ok(Array.isArray(peers.result.peers));
-
     const ack = handleSpiRequest({ id: "6", contract: "agent-messaging@1", op: "ack", params: { messageId: "tck-msg-1" } }, env);
     assert.equal(ack.ok, true);
     assert.equal(ack.result.acknowledged, true);
@@ -342,12 +336,110 @@ describe("Session-bound messaging capabilities", () => {
     }, { env }), /never be persisted/);
   });
 
-  it("reports an unavailable runtime instead of an empty mailbox or lost write", () => {
-    const env = { HOME: makeTmp("ab-absent-") };
-    for (const op of ["ask", "reply", "inbox", "outstanding", "ack"]) {
-      const out = handleSpiRequest({ contract: "agent-messaging@1", op, params: {} }, env);
-      assert.equal(out.ok, false);
-      assert.equal(out.error.code, "UNAVAILABLE");
+  it("limits standalone discovery to required messaging features and local verification", () => {
+    const home = makeTmp("ab-standalone-");
+    const env = { HOME: home, HARNESS_SPI_HOME: path.join(home, "spi") };
+    const pluginRoot = path.resolve("plugins/agent-bus");
+    const spec = JSON.parse(fs.readFileSync("testdata/spi/agent-messaging.json", "utf8"));
+    const contract = "agent-messaging@1";
+    registerAgentBusSpiProviders({ env, pluginRoot, trustedBinary: process.execPath });
+    const reg = registerAgentBusSpiProviders({ env, pluginRoot });
+    const msg = reg.files.map(f => JSON.parse(fs.readFileSync(f, "utf8"))).find(d => d.contract === contract);
+    assert.deepEqual(msg.features, [...spec.features.required, "webhook-verify"]);
+    assert.equal(msg.transport, "exec");
+    assert.deepEqual(msg.exec.args, [path.join(pluginRoot, "scripts", "spi-provider.mjs")]);
+    assert.equal(msg.transports, undefined);
+    assert.equal(msg.opRouting, undefined);
+    for (const feature of spec.features.optional) {
+      const plan = resolveContractCandidates(contract, { env, requiredFeatures: [feature] });
+      assert.equal(plan.selected.length, feature === "webhook-verify" ? 1 : 0, feature);
     }
+  });
+
+  it("reports a disconnected runtime despite stale service health or an ambient role", () => {
+    const home = makeTmp("ab-absent-");
+    const env = {
+      HOME: home, AGENT_BUS_CONFIG: path.join(home, "config.json"),
+      AGENT_BUS_AGENT: "alpha", AGENT_BUS_ACTOR_KIND: "operator",
+    };
+    fs.writeFileSync(env.AGENT_BUS_CONFIG, JSON.stringify({ root: home, agent: "alpha" }));
+    fs.writeFileSync(path.join(home, "service.json"), JSON.stringify({ running: true, healthy: true }));
+    const contract = "agent-messaging@1";
+    const status = handleSpiRequest({ contract, op: "status" }, env);
+    assert.equal(status.ok, true);
+    assert.deepEqual(status.result, { connected: false, identity: null, transport: "exec" });
+    const spec = JSON.parse(fs.readFileSync("testdata/spi/agent-messaging.json", "utf8"));
+    for (const [op, params] of [
+      ["send", { to: "peer", body: "hello" }], ["ask", { to: "peer", body: "hello" }],
+      ["reply", { replyTo: "msg-1", body: "hello" }], ["inbox", {}], ["outstanding", {}],
+      ["rooms", {}], ["peers", {}], ["ack", { messageId: "msg-1" }],
+      ["ack", { messageId: "tck-msg-1", status: "rejected" }],
+      ["ack", { messageId: "tck-msg-1", status: "deferred" }],
+    ]) {
+      const out = handleSpiRequest({ contract, op, params }, env);
+      assert.equal(out.ok, false, op);
+      assert.equal(out.result, undefined, op);
+      assert.equal(out.error.code, "UNAVAILABLE", op);
+      assert.ok(spec.operations[op].errors.includes(out.error.code), op);
+      assert.equal(out.error.retryable, false, op);
+    }
+  });
+
+  it("keeps exec passive, strips IPC credentials and rejects unrelated or failed responses", () => {
+    const home = makeTmp("ab-spi-exec-");
+    const bin = path.join(home, "agent-bus");
+    const version = { version: MIN_BINARY_VERSION, wire_version: EXPECTED_WIRE_VERSION };
+    fs.writeFileSync(bin, `#!/bin/sh
+      [ -z "$HARNESS_SPI_SESSION_BINDING" ] && [ "$AGENT_BUS_NO_REGISTER" = 1 ] || exit 1
+      if [ "$1" = "--version" ]; then
+        echo '${JSON.stringify(version)}'
+        exit 0
+      fi
+      [ "$1" = spi ] && [ "$2" = exec ] || exit 1
+      read -r request
+      case "$request" in
+        *'"op":"status"'*) echo '{"spi":"0.2","provider":"agent-bus","id":"status","ok":true,"result":{"connected":true}}' ;;
+        *'"op":"send"'*) echo '{"spi":"0.2","provider":"agent-bus","id":"other","ok":true,"result":{"delivered":true}}' ;;
+        *) exit 1 ;;
+      esac
+    `, { mode: 0o700 });
+    const input = ["status", "send", "rooms"].map(op => JSON.stringify({
+      spi: "0.2", id: op, contract: "agent-messaging@1", op,
+      params: op === "send" ? { to: "peer", body: "hello" } : {},
+    })).join("\n");
+    const output = execFileSync(process.execPath, [path.resolve("plugins/agent-bus/scripts/spi-provider.mjs")], {
+      input, encoding: "utf8",
+      env: { HOME: home, AGENT_BUS_BIN: bin, AGENT_BUS_NO_REGISTER: "1", HARNESS_SPI_SESSION_BINDING: "ipc-only" },
+    });
+    const [status, send, rooms] = output.trim().split("\n").map(line => JSON.parse(line));
+    assert.equal(status.result.connected, true);
+    assert.equal(send.id, "send");
+    assert.equal(send.error.code, "UNAVAILABLE");
+    assert.equal(send.error.retryable, false);
+    assert.equal(rooms.error.code, "UNAVAILABLE");
+  });
+
+  it("budgets whole UTF-8 lines and reports the exact bytes returned", () => {
+    const home = makeTmp("ab-context-");
+    const env = { HOME: home, HARNESS_SPI_HOME: path.join(home, "spi") };
+    const guidance = "Décrivez le résultat. 🚌";
+    registerSpiProviderDescriptor({
+      contract: "voice-profile@0.1", contractVersion: "0.1.0", id: "voice",
+      features: ["get-profile", "render-directives"], transport: "static",
+      static: { "render-directives": { systemPrompt: guidance } },
+    }, { env });
+    const collect = maxTokens => handleSpiRequest({
+      contract: "context-provider@1", op: "collect", params: { maxTokens },
+    }, env);
+    assert.deepEqual(collect(1).result.items, []);
+    const full = collect(0).result.items[0];
+    assert.ok(full.markdown.includes(guidance));
+    assert.equal(full.tokens, Buffer.byteLength(full.markdown));
+    assert.deepEqual(collect(full.tokens).result.items, [full]);
+    const partial = collect(full.tokens - 1).result.items[0];
+    assert.equal(partial.tokens, Buffer.byteLength(partial.markdown));
+    assert.ok(partial.tokens < full.tokens);
+    assert.equal(partial.markdown, full.markdown.slice(0, full.markdown.indexOf("- Guidance:")));
+    assert.equal(collect(1.5).error.code, "INVALID_PARAMS");
   });
 });

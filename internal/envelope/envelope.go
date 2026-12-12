@@ -633,7 +633,7 @@ func problemsFromMap(m map[string]any) []string {
 	}
 
 	ts, _ := m["ts"].(string)
-	if !validISOTime(ts) {
+	if _, ok := ParseTimestamp(ts); !ok {
 		out = append(out, "ts must be an ISO 8601 time")
 	}
 
@@ -785,9 +785,10 @@ func isSafeInteger(v any) (int64, bool) {
 	}
 }
 
-func validISOTime(ts string) bool {
+// ParseTimestamp uses the envelope wire formats. Zone-less times are read as UTC.
+func ParseTimestamp(ts string) (time.Time, bool) {
 	if ts == "" {
-		return false
+		return time.Time{}, false
 	}
 	layouts := []string{
 		time.RFC3339Nano,
@@ -798,11 +799,11 @@ func validISOTime(ts string) bool {
 		"2006-01-02",
 	}
 	for _, layout := range layouts {
-		if _, err := time.Parse(layout, ts); err == nil {
-			return true
+		if instant, err := time.Parse(layout, ts); err == nil {
+			return instant, true
 		}
 	}
-	return false
+	return time.Time{}, false
 }
 
 func validProtocolRef(v any) bool {

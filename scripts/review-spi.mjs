@@ -71,11 +71,14 @@ function sha256(bytes) {
 
 // Generate descriptors using only the shipped registration code and a fresh
 // temporary registry. No descriptor command or catalog code is ever invoked.
-function descriptors() {
+/** @param {'native' | 'standalone'} mode */
+function descriptors(mode) {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'bus-review-'));
   try {
     const registration = spi.registerAgentBusSpiProviders({
       pluginRoot: path.join(root, 'plugins/agent-bus'),
+      // This inert path exercises the registration branch used after binary verification.
+      trustedBinary: mode === 'native' ? path.join(home, 'agent-bus') : null,
       env: { HOME: home, HARNESS_SPI_HOME: home },
     });
     return registration.files.map(file => readJson(home, path.relative(home, file)));
@@ -186,7 +189,16 @@ export function reviewSpi({ root: base = root, catalog, index } = {}) {
     const pin = lock.contracts[messaging];
     check(schema.id === messaging && schema.version === pin.resolvedVersion && sha256(readFile(base, schemaPath)) === pin.contractSha256,
       `Refresh ${schemaPath} from the verified messaging revision in harness-spi.lock.json`);
-    const registered = descriptors();
+    const standalone = descriptors('standalone');
+    sameSet(standalone.map(entry => entry.contract), providers.keys(), 'Standalone providers');
+    const wrapper = standalone.find(entry => entry.contract === messaging);
+    if (wrapper) {
+      sameSet(wrapper.features, [...schema.features.required, 'webhook-verify'], 'Standalone messaging features');
+      check(wrapper.transport === 'exec' && wrapper.exec?.command === process.execPath
+        && wrapper.transports === undefined && wrapper.opRouting === undefined,
+      'Standalone messaging must use the wrapper without session IPC');
+    }
+    const registered = descriptors('native');
     sameSet(registered.map(entry => entry.contract), providers.keys(), 'Registered providers');
     for (const descriptor of registered) {
       const id = descriptor.contract;
