@@ -8,15 +8,15 @@ node_bin=$(node -p 'process.execPath')
 scratch=$(mktemp -d)
 trap 'rm -rf "$scratch"' EXIT
 scratch=$(cd "$scratch" && pwd -P)
-mkdir "$scratch/home" "$scratch/project"
+mkdir "$scratch/user" "$scratch/project"
 cd "$scratch/project"
 
 bootstrap_local() {
-  env -i HOME="$scratch/home" PATH=/usr/bin:/bin "$node_bin" "$launcher" --mode local --json "$@"
+  env -i HOME="$scratch/user" PATH=/usr/bin:/bin "$node_bin" "$launcher" --mode local --json "$@"
 }
 
 bootstrap_local --force > "$scratch/setup.json"
-jq -e --arg version "${tag#v}" --arg bin "$scratch/home/.local/bin/agent-bus" \
+jq -e --arg version "${tag#v}" --arg bin "$scratch/user/.local/bin/agent-bus" \
   '.ok and .performedSetup and .mode == "local" and .version == $version and .binPath == $bin' \
   "$scratch/setup.json" >/dev/null
 bootstrap_local > "$scratch/restart.json"
