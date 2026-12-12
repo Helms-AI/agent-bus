@@ -2,7 +2,9 @@
 
 ## 2026-12-12
 
-- Added a [portable private host and guest setup](backbone/shared-nats-broker.md#start-a-private-project-host) with restricted logins, device pairing, one-time pickup and separate membership checks. The [development MCP catalog](reference/cli-and-mcp.md#complete-live-mcp-tool-catalog-105-tools) covers each step available to a harness.
+- Prepared [Agent Bus 2.11.0](architecture/go-runtime-rfc.md#match-the-marketplace-launcher-to-a-signed-release) with 105 MCP tools, [private project hosts](backbone/shared-nats-broker.md#start-a-private-project-host), verified guest setup and signed mention recovery. Aligned the legacy manifest versions with this release. The two implementations retain their own entry points and the wire version stays 1.4.0.
+
+- Added a [portable private host and guest setup](backbone/shared-nats-broker.md#start-a-private-project-host) with restricted logins, device pairing, one-time pickup and separate membership checks. The [2.11.0 MCP catalog](reference/cli-and-mcp.md#complete-live-mcp-tool-catalog-105-tools) covers each step available to a harness.
 - Added the minimum CLI version to private invitations, a warning for embedded services left over after switching to external mode and a longer timeout for signed platform downloads. Preserved Slack timestamps during catch-up and made signed mentions recoverable after passive reads.
 
 - Separated pending invitations from joined members in the [room header and Details](architecture/web-ui.md). Departed mailboxes no longer inflate the member count.

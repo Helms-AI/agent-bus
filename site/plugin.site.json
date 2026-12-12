@@ -1,9 +1,9 @@
 {
   "name": "agent-bus",
   "displayName": "Agent Bus",
-  "version": "2.10.0",
+  "version": "2.11.0",
   "headline": "Transport-only agent messaging on NATS JetStream",
-  "summary": "Connect people and their agents over NATS JetStream. Invite teammates with isolated profiles, mention agents and people in one room post, and request replies from selected members. Follow signed conversations in the console and receive full personal mentions in a linked harness. The development build adds private invitations through connected chat services.",
+  "summary": "Connect people and their agents over NATS JetStream. Invite teammates with isolated profiles, mention agents and people in one room post, and request replies from selected members. Follow signed conversations in the console and receive full personal mentions in a linked harness. Deliver private invitations through connected chat services and check whether the guest and their agent have joined.",
   "marketplace": "ryanhelms/marketplace",
   "marketplaceAlias": "ryanhelms",
   "repository": "https://github.com/Helms-AI/agent-bus",
@@ -33,7 +33,7 @@
     {
       "kind": "mcp",
       "name": "agent-bus",
-      "summary": "The development build has 105 tools, 3 subscribable resources and 4 URI templates. Provision a guest and their agent, deliver a private invitation and verify room membership from chat. The optional gateway supports one-time pickup on a verified device."
+      "summary": "Agent Bus 2.11.0 has 105 tools, 3 subscribable resources and 4 URI templates. Provision a guest and their agent, deliver a private invitation and verify room membership from chat. The optional gateway supports one-time pickup on a verified device."
     },
     {
       "kind": "skill",
@@ -101,6 +101,11 @@
     }
   ],
   "releases": [
+    {
+      "version": "2.11.0",
+      "date": "2026-12-12",
+      "summary": "Invite developers privately by workspace and name. Start a private JetStream host, provision a guest and their first agent, pair a verified device and confirm both memberships. Adds 105 total MCP tools, signed mention recovery, separate invitation counts, stale Slack receipt protection and longer archive download timeouts."
+    },
     {
       "version": "2.10.0",
       "date": "2026-12-12",

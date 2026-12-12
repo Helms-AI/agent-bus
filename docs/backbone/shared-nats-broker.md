@@ -6,8 +6,8 @@ status: stable
 tags: [nats, deployment, tls, docker, broker, playbook]
 generated:
   by: process:engineering
-  at: "2026-12-12T19:50:00Z"
-stale_after: "2027-06-12T19:50:00Z"
+  at: "2026-12-12T19:57:00Z"
+stale_after: "2027-06-12T19:57:00Z"
 ---
 
 # Run a Shared NATS Broker for Agent Bus
@@ -18,7 +18,7 @@ The broker configuration is rendered from a small JSON spec so every login recei
 
 ## Start a private project host
 
-The development build includes a small, single-project host for a maintainer and local agents. It runs JetStream and the messaging authority on loopback. Use `agent-bus version` and check `agent-bus --help` for `host`, `invite accept` and `invite pickup`. The released 2.10.0 client supports the [single-profile flow](#invite-through-chat) with `invite join`. It cannot run these new commands.
+Agent Bus 2.11.0 includes a small, single-project host for a maintainer and local agents. It runs JetStream and the messaging authority on loopback. Use `agent-bus version` and check `agent-bus --help` for `host`, `invite accept` and `invite pickup`. The released 2.10.0 client supports the [single-profile flow](#invite-through-chat) with `invite join`. It cannot run these new commands.
 
 Save the following descriptor as `host.json` in a private directory outside the checkout. This is the format in `deploy/onboarding/host.example.json`. Change the names before setup. For the optional gateway, replace `collaboration.example.org` with this machine's Tailscale DNS name without its trailing dot. Pick a free loopback port. The state directory is relative to the descriptor and contains keys, passwords and message history. Keep it private.
 
@@ -142,7 +142,7 @@ Verify both memberships with `invite_status` on the owner connection. Send a sig
 
 ## Invite through chat
 
-With a development build that lists `invite_create` and `invite_prepare`, ask the connected assistant to “Invite Alice Lee from Example on Slack to the project namespace and the private team room.” The same flow works with another connected messaging service that supports private delivery.
+With Agent Bus 2.11.0 or later and a connection that lists `invite_create` and `invite_prepare`, ask the connected assistant to “Invite Alice Lee from Example on Slack to the project namespace and the private team room.” The same flow works with another connected messaging service that supports private delivery.
 
 1. Confirm the active room and namespace. Call `invite_create` with `{"namespace":"project","room":"team"}`. The server uses a single remote TLS address from the active user profile and ignores project configuration. For a local profile or multiple servers, supply the independently verified, guest-reachable `server` explicitly. Keep the broker private.
 2. Pass the returned `invitation` string to `invite_prepare` with `via: "connector"`, `service: "Slack"`, `workspace: "Example"` and `name: "Alice Lee"`. Resolve a single active person in the exact workspace through the host connector. Check the full name after a surname search. Stop on ambiguous or missing results. A preview never posts. On authorization, send the invitation privately through that connector and keep its receipt.
