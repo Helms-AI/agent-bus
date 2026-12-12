@@ -2,9 +2,10 @@
 
 ## 2026-12-12
 
-- Added [live question status and answer links](architecture/web-ui.md) in conversations and message details. Follow-up questions keep their own replies inside the same thread.
-
+- Scoped [Dependabot registry access](architecture/go-runtime-rfc.md) to npm directories configured for GitHub Packages.
 - Documented [signed broker recovery](protocol/session-and-protocol.md) and [voice audit selection](architecture/go-runtime-rfc.md) in 2.11.3. Incomplete profiles keep the message body local. The Node runtime now shares one provenance validator and routes barrier requests through the NATS client.
+
+- Added [live question status and answer links](architecture/web-ui.md) in conversations and message details. Follow-up questions keep their own replies inside the same thread.
 
 - Updated [site dependency sync](architecture/go-runtime-rfc.md) and its workflow generator to request a repository-scoped token from Helms AI Site Sync.
 - Updated [package setup](architecture/go-runtime-rfc.md) to use the `@helms-ai` scope on GitHub Packages. Other dependencies continue to install from npm. Website provisioning now uses `Helms-AI/plugin-deploy-vault`.
