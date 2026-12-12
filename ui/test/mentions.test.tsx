@@ -155,6 +155,10 @@ describe('room attention', () => {
     expect(send.args).toEqual(expect.arrayContaining(['--responder', agent, '--body=' + body]));
     const reply = resolveAction('reply', 'operator', { id: question.id, body: '    @example', responders: [me] }, operator);
     expect(reply.args).toEqual(expect.arrayContaining(['--responder', me, '--body=    @example']));
+    const followUp = { id: question.id, body: 'Any changes?', marker: 'QUESTION', needs: 'answer' };
+    expect(resolveAction('reply', 'operator', followUp, operator).args).toEqual(expect.arrayContaining(['--needs', 'answer']));
+    expect(() => resolveAction('reply', 'operator', { ...followUp, marker: 'ANSWER' }, operator)).toThrow();
+    expect(() => resolveAction('reply', 'operator', { ...followUp, needs: 'invalid' }, operator)).toThrow();
   });
 
   it('retains every named responder until a verified answer matches the room, id, thread and exact mailbox', async () => {
@@ -166,9 +170,16 @@ describe('room attention', () => {
       { ...answer, thread: 'other' }, { ...answer, to: post.from }, { ...answer, signatureState: 'signed' as const },
     ];
     expect(indexAnswers([post, ...invalid]).size).toBe(0);
-    const partial = indexAnswers([post, answer, { ...answer, id: 'retry' }]);
-    expect(partial.get(post.id)).toEqual({ count: 1, latestId: 'answer', awaiting: [me] });
+    const partial = indexAnswers([post, answer, { ...answer }]);
+    expect(partial.get(post.id)).toEqual({
+      count: 1, latestId: 'answer', awaiting: [me], answerIds: ['answer'],
+    });
+    const local = { ...answer, submitted: true, signatureState: 'signed' as const };
+    expect(indexAnswers([post, local, answer]).get(post.id)).toEqual(partial.get(post.id));
     expect(waitsForAnswer(post, new Set(), partial)).toBe(true);
+    const corrected = indexAnswers([post, answer, { ...answer, id: 'correction', body: 'Revised result.' }]);
+    expect(corrected.get(post.id)?.answerIds).toEqual(['answer', 'correction']);
+    expect(corrected.get(post.id)?.awaiting).toEqual([me]);
     const complete = indexAnswers([post, answer, { ...answer, id: 'second', from: me }]);
     expect(waitsForAnswer(post, new Set(), complete)).toBe(false);
     expect(waitsForAnswer({ ...post, timedOut: true }, new Set([post.id]), partial)).toBe(false);

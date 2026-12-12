@@ -1,3 +1,4 @@
+import { roomAudience } from '../../server/attention';
 import { batch, computed, signal } from '@preact/signals';
 import type { ComposerDraftValue } from '../organisms/Composer';
 import { busApi } from '../api/client';
@@ -275,6 +276,22 @@ export function navigateTrace(trace: TraceScope): void {
     replyTargetIdSignal.value = null;
   }
   navigate({ tab: 'rooms', trace, selection: null, params: {} });
+}
+
+/** Open the actual conversation rather than keeping a filter that hides the reply. */
+export function openMessageThread(id: string): void {
+  const snap = snapshotSignal.peek();
+  const env = snap?.envelopes.find((item) => item.id === id);
+  if (!env || !snap) return;
+  const room = roomAudience(env);
+  const peer = env.from === snap.status.identity ? env.to : env.from;
+  const trace: TraceScope = room ? { kind: 'room', name: room } : { kind: 'direct', peer };
+  batch(() => {
+    if (scopeKeyOf(routeSignal.peek().trace) !== scopeKeyOf(trace)) replyTargetIdSignal.value = null;
+    navigate({ tab: 'rooms', trace, selection: null, params: env.thread ? { thread: env.thread } : {} });
+    if (isNarrow()) detailsOpenSignal.value = false;
+    messageJumpSignal.value = id;
+  });
 }
 
 export function selectItem(selection: SelectionTarget | null): void {

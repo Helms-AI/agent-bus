@@ -9,6 +9,7 @@ import {
   directPeers,
   extensionAttentionCount,
   formatAbsoluteTime,
+  openRequestCount,
   scopePath,
   roomSenders,
   sortRoomsByActivity,
@@ -242,7 +243,7 @@ export function App(): JSX.Element {
           onJumpMention={() => {
             if (nextMention) jumpToMessage(nextMention.id, roomAudience(nextMention), nextMention.from);
           }}
-          openRequestsCount={snap?.openRequestIds.length ?? 0}
+          openRequestsCount={openRequestCount(snap)}
           timeoutsCount={snap?.timeoutIds.length ?? 0}
           rooms={sortedRooms}
           archivedCount={snap?.archivedRoomsCount ?? 0}

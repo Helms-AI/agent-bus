@@ -6,7 +6,7 @@ import { AudiencePreview } from '../molecules/AudiencePreview';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { Marker } from '../atoms/Marker';
 import { StatusLight } from '../atoms/StatusLight';
-import { longestSentenceWords, priorityOf } from '../domain/selectors';
+import { formatAbsoluteTime, longestSentenceWords, priorityOf } from '../domain/selectors';
 import type { EnvelopeRecord, EnvelopeNeeds } from '../domain/types';
 import { Disclosure } from '../molecules/Disclosure';
 
@@ -18,7 +18,8 @@ export interface ComposerDraftValue {
   /** null means "the place's own address". */
   readonly to: string | null;
   readonly subject: string;
-  readonly needs: 'none' | 'answer';
+  /** null follows the marker default. The operator can explicitly request no answer. */
+  readonly needs: 'none' | 'answer' | null;
   readonly ttl: string;
   readonly responders?: readonly string[];
   readonly responderParent?: string | null;
@@ -29,7 +30,7 @@ export const EMPTY_DRAFT: ComposerDraftValue = {
   marker: null,
   to: null,
   subject: '',
-  needs: 'none',
+  needs: null,
   ttl: '',
 };
 
@@ -37,6 +38,7 @@ export type ComposerSubmitPayload =
   | {
       readonly kind: 'reply';
       readonly replyTo: string;
+      readonly needs?: 'answer';
       readonly marker: string;
       readonly body: string;
       readonly responders?: readonly string[];
@@ -64,6 +66,12 @@ export interface ComposerReplyTarget {
   readonly waiting: boolean;
 }
 
+interface ReplyMarker {
+  readonly parentId: string;
+  readonly marker: string;
+  readonly needs?: 'answer' | 'none';
+}
+
 export interface ComposerProps {
   /** Changes when the place changes; the composer then shows that place's draft. */
   readonly scopeKey: string;
@@ -75,6 +83,8 @@ export interface ComposerProps {
   readonly self?: string | null;
   readonly draft: ComposerDraftValue;
   readonly replyingTo: ComposerReplyTarget | null;
+  readonly answerTargets?: readonly ComposerReplyTarget[];
+  readonly onAttachAnswer?: (id: string) => void;
   readonly sentenceLimit: number;
   /** True when the limit was read from this bus's config, false when it is the bus default. */
   readonly sentenceLimitFromConfig: boolean;
@@ -116,6 +126,8 @@ export function Composer({
   self = null,
   draft,
   replyingTo,
+  answerTargets = [],
+  onAttachAnswer,
   sentenceLimit,
   sentenceLimitFromConfig,
   notices = [],
@@ -126,15 +138,25 @@ export function Composer({
 }: ComposerProps): JSX.Element {
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [replyMarker, setReplyMarker] = useState<ReplyMarker | null>(null);
   const bodyRef = useRef<HTMLTextAreaElement>(null);
   const markerList = markers.length > 0 ? markers : FALLBACK_MARKERS;
-  const marker = resolveComposerMarker(draft.marker, markers, replyingTo?.waiting ?? false);
+  const parent = replyingTo?.envelope;
+  const answering = Boolean(replyingTo?.waiting && parent?.needs === 'answer');
+  const chosen = parent && replyMarker?.parentId === parent.id
+    ? replyMarker.marker
+    : answering ? null : draft.marker;
+  const marker = resolveComposerMarker(chosen, markers, answering);
   const replying = replyingTo !== null;
+  const detached = !replying && marker === 'ANSWER';
   const to = draft.to ?? defaultTo;
 
   useEffect(() => {
     setError(null);
-  }, [scopeKey, replyingTo?.envelope.id]);
+    // A live update can change waiting while the operator is still typing.
+    // Keep the chosen reply marker stable until they switch targets.
+    setReplyMarker(parent ? { parentId: parent.id, marker } : null);
+  }, [scopeKey, parent?.id]);
 
   useEffect(() => {
     if (replyingTo) bodyRef.current?.focus();
@@ -146,7 +168,6 @@ export function Composer({
 
   const text = draft.body;
   const trimmed = text.trim();
-  const parent = replyingTo?.envelope;
   const audience = parent ? roomAudience(parent) : roomAudience({ room, to: to.trim() || defaultTo });
   const recipient = parent ? (parent.from === self ? parent.to : parent.from) : to.trim() || defaultTo;
   const canMention = audience && marker !== 'ACK' && marker !== 'TIMEOUT';
@@ -154,7 +175,9 @@ export function Composer({
   const responders = (draft.responderParent ?? null) === (parent?.id ?? null)
     ? (draft.responders ?? []).filter((addr) => preview.members.some((m) => m.address === addr))
     : [];
-  const needs = responders.length ? 'answer' : replying ? 'none' : draft.needs;
+  const followUp = replying && marker === 'QUESTION';
+  const requested = parent ? (replyMarker?.parentId === parent.id ? replyMarker.needs : null) : draft.needs;
+  const needs = responders.length ? 'answer' : requested ?? (marker === 'QUESTION' ? 'answer' : 'none');
   const problem = preview.problem ?? (needs === 'answer' && preview.members.length && !responders.length
     ? 'Choose who should reply or change Needs to none.' : null);
   const attention = responders.length ? { responders } : {};
@@ -168,11 +191,12 @@ export function Composer({
       : `Longest sentence: ${longest} of ${sentenceLimit} words.`;
 
   const handleSend = async (): Promise<void> => {
-    if (!trimmed || sending || problem) return;
+    if (!trimmed || sending || problem || detached) return;
     setSending(true);
     setError(null);
     const payload: ComposerSubmitPayload = replyingTo
-      ? { kind: 'reply', replyTo: replyingTo.envelope.id, marker, body: text, ...attention }
+      ? { kind: 'reply', replyTo: replyingTo.envelope.id, marker, body: text, ...attention,
+          ...(followUp && needs === 'answer' ? { needs } : {}) }
       : {
           kind: 'send',
           to: to.trim() || defaultTo,
@@ -187,7 +211,9 @@ export function Composer({
     const outcome = await onSubmit(payload);
     setSending(false);
     if (outcome.ok) {
-      onDraftChange({ ...EMPTY_DRAFT, marker: draft.marker, to: draft.to });
+      // A linked answer must not leave a new, unlinked ANSWER queued up.
+      const nextMarker = replying && draft.marker === 'ANSWER' ? null : draft.marker;
+      onDraftChange({ ...EMPTY_DRAFT, marker: nextMarker, to: draft.to });
       if (replyingTo) onClearReply();
       bodyRef.current?.focus();
     } else {
@@ -211,15 +237,50 @@ export function Composer({
       {replyingTo ? (
         <p className="ck-replying">
           <span>
-            {replyingTo.waiting ? 'Answering' : 'Replying to'} <b>{replyingTo.displayName}</b>
+            {marker === 'ANSWER' && replyNeeds === 'answer' ? 'Answering' : 'Replying to'} <b>{replyingTo.displayName}</b>
           </span>
           <Marker marker={replyingTo.envelope.marker} priority={priorityOf(replyingTo.envelope)} />
-          {replyNeeds === 'answer' && !replyingTo.envelope.responders?.length && !replyingTo.waiting ? <span className="ck-meta">already answered</span> : null}
+          {marker === 'ANSWER' && (
+            <span className="ck-meta">{(replyingTo.envelope.body.trim() || replyingTo.envelope.subject).slice(0, 80)}</span>
+          )}
+          {replyNeeds === 'answer' && replyingTo.envelope.timedOut ? <span className="ck-meta">Timed out</span> : null}
           <button type="button" className="ck-mini" onClick={onClearReply}>
             Cancel reply
           </button>
         </p>
       ) : null}
+
+      {detached && (
+        <div className="ab-notice">
+          <p id="c-answer-hint" role="status">
+            This answer is unlinked. {onAttachAnswer && answerTargets.length > 0
+              ? 'Choose a question below to attach your reply.'
+              : 'Use Answer on a question to attach your reply.'}
+          </p>
+          {onAttachAnswer && answerTargets.length > 0 && (
+            <div className="field">
+              <label htmlFor="c-question">Attach to question</label>
+              <select
+                id="c-question"
+                className="input sm"
+                aria-describedby="c-answer-hint"
+                value=""
+                onChange={(event) => {
+                  const id = event.currentTarget.value;
+                  if (answerTargets.some((target) => target.envelope.id === id)) onAttachAnswer(id);
+                }}
+              >
+                <option value="">Choose a question</option>
+                {answerTargets.map(({ envelope, displayName }) => (
+                  <option key={envelope.id} value={envelope.id}>
+                    {displayName} · {formatAbsoluteTime(envelope.ts)} · {(envelope.body.trim() || envelope.subject).slice(0, 80)}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
+        </div>
+      )}
 
       <div className="ck-box">
         <label className="sr-only" htmlFor="c-marker">
@@ -229,8 +290,13 @@ export function Composer({
           className="ck-pickm"
           id="c-marker"
           name="marker"
+          aria-describedby={detached ? 'c-answer-hint' : undefined}
           value={marker}
-          onChange={(e) => update({ marker: (e.currentTarget as HTMLSelectElement).value })}
+          onChange={(event) => {
+            const selected = event.currentTarget.value;
+            if (parent) setReplyMarker({ parentId: parent.id, marker: selected });
+            else update({ marker: selected });
+          }}
         >
           {markerList.map((m) => (
             <option key={m} value={m}>
@@ -257,7 +323,8 @@ export function Composer({
         <button
           className="btn primary sm ck-send"
           type="submit"
-          disabled={!trimmed || sending || Boolean(problem)}
+          disabled={!trimmed || sending || Boolean(problem) || detached}
+          aria-describedby={detached ? 'c-answer-hint' : undefined}
           aria-busy={sending ? 'true' : undefined}
         >
           {sending ? 'Sending' : 'Send'}{' '}
@@ -300,7 +367,9 @@ export function Composer({
         </p>
         <Disclosure summary="Envelope options" className="ck-opts">
           {replying ? (
-            <p className="ck-gap">A reply goes to its thread. To, Subject, Needs and TTL do not apply.</p>
+            <p className="ck-gap">{followUp
+              ? 'This question stays in the thread. Choose whether it needs an answer.'
+              : 'A reply goes to its thread. To, Subject, Needs and TTL do not apply.'}</p>
           ) : null}
           <div className="ck-opts-g">
             <div className="field">
@@ -335,10 +404,12 @@ export function Composer({
                 id="c-needs"
                 name="needs"
                 value={needs}
-                disabled={off || responders.length > 0}
-                onChange={(e) =>
-                  update({ needs: (e.currentTarget as HTMLSelectElement).value === 'answer' ? 'answer' : 'none' })
-                }
+                disabled={(off && !followUp) || responders.length > 0}
+                onChange={(e) => {
+                  const needs = e.currentTarget.value === 'answer' ? 'answer' : 'none';
+                  if (parent) setReplyMarker({ parentId: parent.id, marker, needs });
+                  else update({ needs });
+                }}
               >
                 <option value="none">none</option>
                 <option value="answer">answer</option>

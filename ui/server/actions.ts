@@ -200,6 +200,13 @@ export const ACTIONS: Readonly<Record<ActionName, ActionDefinition>> = {
         }
         args.push('--marker', upper);
       }
+      const needs = optStr(payload, 'needs', 16);
+      if (needs) {
+        if (marker?.toUpperCase() !== 'QUESTION' || needs !== 'answer') {
+          throw createActionError(400, 'invalid_payload', 'Only a follow-up question can request an answer');
+        }
+        args.push('--needs', needs);
+      }
       return args;
     },
   },

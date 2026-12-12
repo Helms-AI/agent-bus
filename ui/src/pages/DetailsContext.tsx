@@ -25,13 +25,12 @@ import {
   loadExtensionLogs,
   modeSignal,
   navigateTrace,
+  openMessageThread,
   replyTargetIdSignal,
   resetExtensionLogs,
   routeSignal,
   runOperatorAction,
   selectItem,
-  navigate,
-  detailsOpenSignal,
   snapshotSignal,
 } from '../state/store';
 import { APPROVE_TEMPLATE } from './EnrollmentPage';
@@ -126,7 +125,7 @@ export function DetailsContext() {
         <EnvelopeDetail
           key={env.id}
           envelopes={snap.envelopes}
-          onSelectMessage={(id) => selectItem({ kind: 'env', id })}
+          onSelectMessage={openMessageThread}
           envelope={env}
           self={self}
           identities={snap.identities}
@@ -143,10 +142,7 @@ export function DetailsContext() {
             document.getElementById('c-body')?.focus();
           }}
           onAck={(id) => void runOperatorAction('ack', { id }, { success: 'Acknowledged.', failure: 'Could not acknowledge' })}
-          onShowThread={(thread) => {
-            navigate({ selection: null, params: { thread } });
-            if (window.matchMedia?.('(max-width: 1179px)').matches) detailsOpenSignal.value = false;
-          }}
+          onShowThread={() => openMessageThread(env.id)}
         />
       </section>
     );

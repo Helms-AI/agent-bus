@@ -508,9 +508,10 @@ export function filterEnvelopesByScope(
   }
   if (scope.kind === 'requests') {
     const set = new Set(openRequestIds);
+    const expired = new Set(timeoutIds);
     const answers = indexAnswers(envelopes);
-    return envelopes.filter((e) => waitsForAnswer(e, set, answers) &&
-      (!self || !e.responders?.length || e.from === self || (answers.get(e.id)?.awaiting ?? e.responders).includes(self)));
+    return envelopes.filter((e) => !expired.has(e.id) && isOpenRequest(e, set, answers) &&
+      (!self || !e.responders?.length || e.from === self || remainingResponders(e, answers).includes(self)));
   }
   if (scope.kind === 'timeouts') {
     const set = new Set(timeoutIds);
@@ -796,8 +797,9 @@ export function busAttention(snapshot: UiSnapshot | null): readonly AttentionIte
   if (snapshot.enrollment.pending.length > 0) {
     out.push({ id: 'enrollment', tone: 'warn', text: plural(snapshot.enrollment.pending.length, 'enrollment request', 'enrollment requests'), href: '#/enrollment' });
   }
-  if (snapshot.openRequestIds.length > 0) {
-    out.push({ id: 'requests', tone: 'warn', text: `${plural(snapshot.openRequestIds.length, 'request waits', 'requests wait')} for an answer`, href: '#/requests' });
+  const requests = openRequestCount(snapshot);
+  if (requests > 0) {
+    out.push({ id: 'requests', tone: 'warn', text: plural(requests, 'open request', 'open requests'), href: '#/requests' });
   }
   const lagging = snapshot.protocol.adoption.filter((a) => a.lagging).length;
   if (lagging > 0) {
@@ -809,47 +811,111 @@ export function busAttention(snapshot: UiSnapshot | null): readonly AttentionIte
 export interface AnswerSummary {
   readonly count: number;
   readonly latestId: string;
+  readonly answerIds?: readonly string[];
   readonly awaiting?: readonly string[];
 }
 
 export type AnswerIndex = ReadonlyMap<string, AnswerSummary>;
 
-/** Count only answers to this exact question in the same conversation.
- * The sender's request ledger can still report outstanding recipients. */
+interface AnswerGroup {
+  readonly ids: string[];
+  readonly awaiting: Set<string> | null;
+  latest: EnvelopeRecord;
+}
+
+/** The bridge orders messages chronologically. Resolve parents before scanning
+ * replies so an answer delivered before its question still attaches on replay. */
 export function indexAnswers(envelopes: readonly EnvelopeRecord[]): AnswerIndex {
-  const questions = new Map(envelopes.filter((e) => e.needs === 'answer').map((e) => [e.id, e]));
-  const answers = new Map<string, AnswerSummary>();
+  const questions = new Map(envelopes
+    .filter((e) => e.needs === 'answer' || e.marker === 'QUESTION')
+    .map((e) => [e.id, e]));
+  const groups = new Map<string, AnswerGroup>();
+  const accepted = new Set<string>();
   for (const reply of envelopes) {
-    if (!reply.replyTo || reply.marker !== 'ANSWER') continue;
+    if (!reply.replyTo || reply.id === reply.replyTo || reply.marker !== 'ANSWER' || accepted.has(reply.id)) continue;
     const question = questions.get(reply.replyTo);
     if (!question || question.from === reply.from || question.thread !== reply.thread) continue;
     const room = roomAudience(question);
     if (room ? roomAudience(reply) !== room :
       roomAudience(reply) || reply.to !== question.from || reply.from !== question.to) continue;
-    const prior = answers.get(question.id);
-    const summary: AnswerSummary = { count: (prior?.count ?? 0) + 1, latestId: reply.id };
-    if (question.responders?.length) {
-      const awaiting = prior?.awaiting ?? question.responders;
+    const group: AnswerGroup = groups.get(question.id) ?? {
+      ids: [],
+      awaiting: question.responders?.length ? new Set(question.responders) : null,
+      latest: reply,
+    };
+    if (group.awaiting) {
       const authenticated = reply.signatureState === 'verified' || (reply.submitted && reply.signatureState === 'signed');
-      if (!room || !authenticated || !awaiting.includes(reply.from)) continue;
-      answers.set(question.id, { ...summary, awaiting: awaiting.filter((address) => address !== reply.from) });
-    } else {
-      answers.set(question.id, summary);
+      if (!room || !authenticated || !question.responders?.includes(reply.from)) continue;
+      // Corrections have their own message IDs but satisfy only one mailbox.
+      group.awaiting.delete(reply.from);
     }
+    group.ids.push(reply.id);
+    group.latest = reply;
+    groups.set(question.id, group);
+    accepted.add(reply.id);
+  }
+  const answers = new Map<string, AnswerSummary>();
+  for (const [id, group] of groups) {
+    answers.set(id, {
+      count: group.ids.length,
+      answerIds: group.ids,
+      latestId: group.latest.id,
+      ...(group.awaiting ? { awaiting: [...group.awaiting] } : {}),
+    });
   }
   return answers;
 }
 
+type ResponderRequest = Pick<EnvelopeRecord, 'id' | 'responders' | 'awaiting'>;
+type ReplyEvidence = AnswerIndex | AnswerSummary | null | undefined;
+
+/** Either the sender ledger or an admitted reply can arrive first. Neither
+ * source may reintroduce a mailbox already satisfied by the other one. */
+export function remainingResponders(env: ResponderRequest, answers: ReplyEvidence): readonly string[] {
+  const pending = answers && 'get' in answers ? answers.get(env.id)?.awaiting : answers?.awaiting;
+  const named = env.responders ?? [];
+  if (!env.awaiting) return pending ?? named;
+  return (pending ?? named).filter((address) => env.awaiting?.includes(address));
+}
+
+type AnswerRequest = ResponderRequest & Pick<EnvelopeRecord, 'needs' | 'handled' | 'timedOut'>
+  & Partial<Pick<EnvelopeRecord, 'room' | 'to' | 'submitted'>>;
+
 export function waitsForAnswer(
-  env: Pick<EnvelopeRecord, 'id' | 'needs' | 'handled' | 'timedOut' | 'responders' | 'awaiting'>,
+  env: AnswerRequest,
   openRequestIds: ReadonlySet<string>,
   answers: AnswerIndex,
 ): boolean {
-  if (env.timedOut) return false;
-  if (openRequestIds.has(env.id)) return true;
-  if (env.needs !== 'answer') return false;
-  if (env.responders?.length) return (env.awaiting ?? answers.get(env.id)?.awaiting ?? env.responders).length > 0;
-  return !env.handled && !answers.has(env.id);
+  if (env.timedOut || env.needs !== 'answer') return false;
+  if (env.responders?.length) return remainingResponders(env, answers).length > 0;
+  // A direct question has a single recipient. A room broadcast can have
+  // outstanding recipients whose names are known only to the sender.
+  if (openRequestIds.has(env.id)) {
+    const direct = env.to && env.room !== undefined && !roomAudience({ to: env.to, room: env.room });
+    return !direct || !answers.has(env.id);
+  }
+  // The bridge marks our own submissions handled before refreshing the ledger.
+  return (!env.handled || env.submitted === true) && !answers.has(env.id);
+}
+
+function isOpenRequest(env: EnvelopeRecord, open: ReadonlySet<string>, answers: AnswerIndex): boolean {
+  if (env.needs === 'ack') return !env.timedOut && open.has(env.id);
+  return waitsForAnswer(env, open, answers);
+}
+
+type RequestSnapshot = Pick<UiSnapshot, 'envelopes' | 'openRequestIds' | 'timeoutIds'>;
+
+/** Retain ledger entries outside the loaded history, but drop a completed
+ * request immediately when its final answer is already on screen. */
+export function openRequestCount(snapshot: RequestSnapshot | null | undefined): number {
+  if (!snapshot?.openRequestIds.length) return 0;
+  const open = new Set(snapshot.openRequestIds);
+  for (const id of snapshot.timeoutIds) open.delete(id);
+  const answers = indexAnswers(snapshot.envelopes);
+  for (const env of snapshot.envelopes) {
+    if (open.has(env.id) && !isOpenRequest(env, open, answers)) open.delete(env.id);
+  }
+  return open.size;
 }
 
 /** The light beside an extension's state word. The word is always shown with it. */

@@ -144,14 +144,7 @@ export function personalMentions(snapshot: UiSnapshot | null, read: ReadonlySet<
     && env.signatureState === 'verified' && !env.held && !env.handled && !read.has(env.id) && env.from !== self);
 }
 
-/** Keep a canonical address whenever a short label could name another mailbox. */
-export function mailboxLabel(address: string, identities: readonly IdentityRecord[]): string {
-  const mailbox = (id: IdentityRecord): string => id.mailbox ?? id.address;
-  const label = (id: IdentityRecord): string =>
-    (id.actorKind === 'operator' ? id.operator?.handle : id.alias) || mailbox(id);
-  const first = identities.find((id) => mailbox(id) === address);
-  if (!first) return '@' + address;
-  const name = label(first);
-  const ambiguous = identities.some((id) => mailbox(id) !== address && label(id) === name);
-  return '@' + (ambiguous ? address : name);
+/** A responder names a mailbox, which may have several unrelated session aliases. */
+export function mailboxLabel(address: string): string {
+  return '@' + address;
 }

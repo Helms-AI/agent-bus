@@ -20,6 +20,7 @@ import {
   indexAnswers,
   isOwnMailboxEnvelope,
   plural,
+  remainingResponders,
   scopeKeyOf,
   sameConversation,
   waitsForAnswer,
@@ -44,6 +45,7 @@ import {
   messageJumpSignal,
   modeSignal,
   refreshSnapshot,
+  openMessageThread,
   replyTargetIdSignal,
   routeSignal,
   runOperatorAction,
@@ -93,6 +95,10 @@ export function ConversationPage(): JSX.Element {
 
   const chronological = route.params['order'] !== 'threads';
   const answers = indexAnswers(envelopes);
+  const questionByAnswer = new Map<string, string>();
+  for (const [questionId, summary] of answers) {
+    for (const answerId of summary.answerIds ?? []) questionByAnswer.set(answerId, questionId);
+  }
   const scoped = filterEnvelopesByScope(envelopes, scope, openRequestIds, timeoutIds, selfIdentity);
   const senderFilter = scope.kind === 'room' ? route.params['from'] ?? '' : '';
   const bySender = senderFilter ? scoped.filter((e) => e.from === senderFilter) : scoped;
@@ -141,7 +147,13 @@ export function ConversationPage(): JSX.Element {
   );
   const jumpTo = (id: string): void => {
     if (visible.some((e) => e.id === id)) setJump((prev) => ({ key: id, nonce: prev.nonce + 1 }));
+    else if (envById.has(id)) openMessageThread(id);
     else selectItem({ kind: 'env', id });
+  };
+
+  const visitAnswer = (id: string): void => {
+    if (chronological && !threadFilter) openMessageThread(id);
+    else jumpTo(id);
   };
 
   const messageJump = messageJumpSignal.value;
@@ -317,10 +329,11 @@ export function ConversationPage(): JSX.Element {
     if (selectedId) mentionReads.read(snap, selectedId);
   }, [selectedId, snap]);
   const canWrite = mode === 'operator';
-  const expectedHere = (env: EnvelopeRecord): boolean => !env.responders?.length ||
-    (selfIdentity !== null && (env.awaiting ?? answers.get(env.id)?.awaiting ?? env.responders).includes(selfIdentity));
+  const expectedHere = (env: EnvelopeRecord): boolean => env.from !== selfIdentity &&
+    (!env.responders?.length || (selfIdentity !== null && remainingResponders(env, answers).includes(selfIdentity)));
   const envelopeRow = (env: EnvelopeRecord, index: number, reply: boolean, rootSubject: string | null, parentLabel: string | null) => {
     const sender = idByAddr.get(env.from);
+    const questionId = questionByAnswer.get(env.id);
     const canAck = canWrite && canOperatorAck(env, operator, selfIdentity);
     return (
       <Envelope
@@ -335,6 +348,11 @@ export function ConversationPage(): JSX.Element {
         highlighted={highlightedId === env.id}
         waiting={waitsForAnswer(env, openSet, answers)}
         answers={answers.get(env.id) ?? null}
+        messages={envById}
+        question={questionId ? envById.get(questionId) ?? null : null}
+        previewAnswer={Boolean(senderFilter) || (chronological && !threadFilter)}
+        onAnswer={visitAnswer}
+        onThread={threadFilter ? undefined : () => openMessageThread(env.id)}
         expectedHere={expectedHere(env)}
         identities={identities}
         showHeld={env.held && !env.handled && isOwnMailboxEnvelope(env, mode, selfIdentity, operator)}
@@ -374,7 +392,8 @@ export function ConversationPage(): JSX.Element {
     const result = payload.kind === 'reply'
       ? await runOperatorAction(
           'reply',
-          { id: payload.replyTo, body: payload.body, marker: payload.marker, responders: payload.responders, submissionId },
+          { id: payload.replyTo, body: payload.body, marker: payload.marker, needs: payload.needs,
+            responders: payload.responders, submissionId },
           { failure: 'The reply was not sent' },
         )
       : await runOperatorAction(
@@ -411,6 +430,11 @@ export function ConversationPage(): JSX.Element {
       members={mentionMembers(targetRoom, identities, selfIdentity)}
       self={selfIdentity}
       draft={drafts[scopeKey] ?? EMPTY_DRAFT}
+      answerTargets={scoped
+        .filter((env) => (!threadFilter || env.thread === threadFilter)
+          && expectedHere(env) && waitsForAnswer(env, openSet, answers))
+        .map((env) => ({ envelope: env, displayName: labelOf(env), waiting: true }))}
+      onAttachAnswer={(id) => { replyTargetIdSignal.value = id; }}
       replyingTo={
         replyEnv ? { envelope: replyEnv, displayName: labelOf(replyEnv), waiting: expectedHere(replyEnv) && waitsForAnswer(replyEnv, openSet, answers) } : null
       }

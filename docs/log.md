@@ -2,6 +2,8 @@
 
 ## 2026-12-12
 
+- Added [live question status and answer links](architecture/web-ui.md) in conversations and message details. Follow-up questions keep their own replies inside the same thread.
+
 - Documented [signed broker recovery](protocol/session-and-protocol.md) and [voice audit selection](architecture/go-runtime-rfc.md) in 2.11.3. Incomplete profiles keep the message body local. The Node runtime now shares one provenance validator and routes barrier requests through the NATS client.
 
 - Updated [site dependency sync](architecture/go-runtime-rfc.md) and its workflow generator to request a repository-scoped token from Helms AI Site Sync.
