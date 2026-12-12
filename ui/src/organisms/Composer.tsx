@@ -1,4 +1,9 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
+import type { JSX } from 'preact';
+import { roomAudience } from '../../server/attention';
+import { previewMentions, type MentionMember } from '../domain/mentions';
+import { MentionBody } from '../molecules/MentionBody';
+import { AudiencePreview } from '../molecules/AudiencePreview';
+import { useEffect, useRef, useState } from 'preact/hooks';
 import { Marker } from '../atoms/Marker';
 import { StatusLight } from '../atoms/StatusLight';
 import { longestSentenceWords, priorityOf } from '../domain/selectors';
@@ -15,6 +20,8 @@ export interface ComposerDraftValue {
   readonly subject: string;
   readonly needs: 'none' | 'answer';
   readonly ttl: string;
+  readonly responders?: readonly string[];
+  readonly responderParent?: string | null;
 }
 
 export const EMPTY_DRAFT: ComposerDraftValue = {
@@ -32,6 +39,7 @@ export type ComposerSubmitPayload =
       readonly replyTo: string;
       readonly marker: string;
       readonly body: string;
+      readonly responders?: readonly string[];
     }
   | {
       readonly kind: 'send';
@@ -40,6 +48,7 @@ export type ComposerSubmitPayload =
       readonly marker: string;
       readonly subject: string;
       readonly body: string;
+      readonly responders?: readonly string[];
       readonly needs: 'none' | 'answer';
       readonly ttl: string;
     };
@@ -62,6 +71,8 @@ export interface ComposerProps {
   readonly defaultTo: string;
   readonly room: string | null;
   readonly markers: readonly string[];
+  readonly members?: readonly MentionMember[];
+  readonly self?: string | null;
   readonly draft: ComposerDraftValue;
   readonly replyingTo: ComposerReplyTarget | null;
   readonly sentenceLimit: number;
@@ -101,6 +112,8 @@ export function Composer({
   defaultTo,
   room,
   markers,
+  members = [],
+  self = null,
   draft,
   replyingTo,
   sentenceLimit,
@@ -110,7 +123,7 @@ export function Composer({
   onDraftChange,
   onClearReply,
   onSubmit,
-}: ComposerProps) {
+}: ComposerProps): JSX.Element {
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const bodyRef = useRef<HTMLTextAreaElement>(null);
@@ -127,19 +140,24 @@ export function Composer({
     if (replyingTo) bodyRef.current?.focus();
   }, [replyingTo?.envelope.id]);
 
-  useLayoutEffect(() => {
-    const ta = bodyRef.current;
-    if (!ta) return;
-    ta.style.height = 'auto';
-    ta.style.height = `${ta.scrollHeight}px`;
-  }, [draft.body, scopeKey]);
-
   const update = (patch: Partial<ComposerDraftValue>): void => {
     onDraftChange({ ...draft, ...patch });
   };
 
   const text = draft.body;
   const trimmed = text.trim();
+  const parent = replyingTo?.envelope;
+  const audience = parent ? roomAudience(parent) : roomAudience({ room, to: to.trim() || defaultTo });
+  const recipient = parent ? (parent.from === self ? parent.to : parent.from) : to.trim() || defaultTo;
+  const canMention = audience && marker !== 'ACK' && marker !== 'TIMEOUT';
+  const preview = previewMentions(canMention ? text : '', members);
+  const responders = (draft.responderParent ?? null) === (parent?.id ?? null)
+    ? (draft.responders ?? []).filter((addr) => preview.members.some((m) => m.address === addr))
+    : [];
+  const needs = responders.length ? 'answer' : replying ? 'none' : draft.needs;
+  const problem = preview.problem ?? (needs === 'answer' && preview.members.length && !responders.length
+    ? 'Choose who should reply or change Needs to none.' : null);
+  const attention = responders.length ? { responders } : {};
   const longest = longestSentenceWords(text);
   const over = longest > sentenceLimit;
   const limitWord = sentenceLimitFromConfig ? `${sentenceLimit}` : `${sentenceLimit} (the bus default)`;
@@ -150,19 +168,20 @@ export function Composer({
       : `Longest sentence: ${longest} of ${sentenceLimit} words.`;
 
   const handleSend = async (): Promise<void> => {
-    if (!trimmed || sending) return;
+    if (!trimmed || sending || problem) return;
     setSending(true);
     setError(null);
     const payload: ComposerSubmitPayload = replyingTo
-      ? { kind: 'reply', replyTo: replyingTo.envelope.id, marker, body: trimmed }
+      ? { kind: 'reply', replyTo: replyingTo.envelope.id, marker, body: text, ...attention }
       : {
           kind: 'send',
           to: to.trim() || defaultTo,
           room,
           marker,
           subject: draft.subject.trim() || 'Update',
-          body: trimmed,
-          needs: draft.needs,
+          body: text,
+          needs,
+          ...attention,
           ttl: draft.ttl.trim(),
         };
     const outcome = await onSubmit(payload);
@@ -195,7 +214,7 @@ export function Composer({
             {replyingTo.waiting ? 'Answering' : 'Replying to'} <b>{replyingTo.displayName}</b>
           </span>
           <Marker marker={replyingTo.envelope.marker} priority={priorityOf(replyingTo.envelope)} />
-          {replyNeeds === 'answer' && !replyingTo.waiting ? <span className="ck-meta">already answered</span> : null}
+          {replyNeeds === 'answer' && !replyingTo.envelope.responders?.length && !replyingTo.waiting ? <span className="ck-meta">already answered</span> : null}
           <button type="button" className="ck-mini" onClick={onClearReply}>
             Cancel reply
           </button>
@@ -219,34 +238,47 @@ export function Composer({
             </option>
           ))}
         </select>
-        <textarea
-          ref={bodyRef}
-          id="c-body"
-          name="body"
-          rows={1}
-          aria-label="Envelope body"
-          aria-describedby="c-plain"
-          aria-invalid={error ? 'true' : undefined}
-          placeholder={placeholder}
+        <MentionBody
+          key={scopeKey + ':' + (parent?.id ?? '')}
+          input={bodyRef}
           value={text}
-          onInput={(e) => update({ body: (e.currentTarget as HTMLTextAreaElement).value })}
-          onKeyDown={(e) => {
-            if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
-              e.preventDefault();
-              void handleSend();
-            }
+          placeholder={canMention ? placeholder + ' · @ to mention' : placeholder}
+          invalid={Boolean(error || problem)}
+          members={canMention ? members : []}
+          onChange={(body) => {
+            const targets = previewMentions(body, members);
+            update({
+              body,
+              ...(targets.problem ? {} : { responders: draft.responders?.filter((addr) => targets.members.some((m) => m.address === addr)) ?? [] }),
+            });
           }}
+          onSend={() => void handleSend()}
         />
         <button
           className="btn primary sm ck-send"
           type="submit"
-          disabled={!trimmed || sending}
+          disabled={!trimmed || sending || Boolean(problem)}
           aria-busy={sending ? 'true' : undefined}
         >
           {sending ? 'Sending' : 'Send'}{' '}
           <span className="kw" aria-hidden="true">{isMac ? "⌘ ↵" : "Ctrl ↵"}</span>
         </button>
       </div>
+
+      {(audience || recipient) && (
+        <AudiencePreview
+          room={audience}
+          to={recipient}
+          alerts={preview.members}
+          responders={responders}
+          requiresAnswer={needs === 'answer'}
+          problem={problem}
+          onToggle={(address) => update({
+            responders: responders.includes(address) ? responders.filter((a) => a !== address) : [...responders, address],
+            responderParent: parent?.id ?? null,
+          })}
+        />
+      )}
 
       {error ? (
         <p className="help err ab-send-err" role="alert">
@@ -302,8 +334,8 @@ export function Composer({
                 className="input sm"
                 id="c-needs"
                 name="needs"
-                value={replying ? 'none' : draft.needs}
-                disabled={off}
+                value={needs}
+                disabled={off || responders.length > 0}
                 onChange={(e) =>
                   update({ needs: (e.currentTarget as HTMLSelectElement).value === 'answer' ? 'answer' : 'none' })
                 }

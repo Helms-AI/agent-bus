@@ -72,6 +72,8 @@ export interface OperatorAttribution {
 export interface IdentityRecord {
   readonly address: string;
   readonly agentName: string | null;
+  readonly mailbox?: string;
+  readonly needsName?: boolean;
   readonly alias: string;
   readonly host: string;
   readonly actorKind: ActorKind;
@@ -138,6 +140,13 @@ export interface EnvelopeRecord {
   readonly body: string;
   readonly needs: EnvelopeNeeds;
   readonly replyTo: string | null;
+  readonly mentions?: readonly string[];
+  readonly responders?: readonly string[];
+  /** Remaining addresses from the sender's request ledger. */
+  readonly awaiting?: readonly string[];
+  readonly submitted?: boolean;
+  /** Only set for an admitted personal inbox delivery. */
+  readonly mentioned?: boolean;
   readonly refs: readonly string[];
   readonly ttl: number | null;
   readonly expiresAt: string | null;

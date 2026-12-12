@@ -1,10 +1,14 @@
+import { mailboxLabel } from '../domain/mentions';
+import type { JSX } from 'preact';
+import { isTransportRef } from '../../server/attention';
+import { MentionText } from './MentionText';
 import { useState } from 'preact/hooks';
 import { Avatar } from '../atoms/Avatar';
 import { Marker } from '../atoms/Marker';
 import { StatusLight } from '../atoms/StatusLight';
 import { Time } from '../atoms/Time';
 import { avatarHostOf, avatarLetters, formatAbsoluteTime, plural, priorityOf, type AnswerSummary } from '../domain/selectors';
-import type { EnvelopeRecord } from '../domain/types';
+import type { EnvelopeRecord, IdentityRecord } from '../domain/types';
 
 export interface EnvelopeProps {
   readonly envelope: EnvelopeRecord;
@@ -19,6 +23,8 @@ export interface EnvelopeProps {
   readonly highlighted?: boolean;
   /** The envelope waits for an answer (needs=answer and still open). */
   readonly waiting?: boolean;
+  readonly expectedHere?: boolean;
+  readonly identities?: readonly IdentityRecord[];
   readonly answers?: AnswerSummary | null;
   readonly showHeld?: boolean;
   /** The thread root's subject; a reply with the same subject does not repeat it. */
@@ -50,6 +56,8 @@ export function Envelope({
   selected,
   highlighted = false,
   waiting = false,
+  expectedHere = true,
+  identities = [],
   answers = null,
   showHeld = false,
   rootSubject = null,
@@ -61,14 +69,16 @@ export function Envelope({
   onReply,
   onAck,
   onJumpParent,
-}: EnvelopeProps) {
+}: EnvelopeProps): JSX.Element {
   const [expanded, setExpanded] = useState(false);
   const pri = priorityOf(envelope);
-  const refCount = envelope.refs.filter((ref) => !ref.startsWith('urn:agent-bus:spi:v1?')).length;
+  const refCount = envelope.refs.filter((ref) => !isTransportRef(ref)).length;
   const longBody = envelope.body.length > 320 || envelope.body.split('\n').length > 4;
   const expiresLabel = envelope.expiresAt ? formatAbsoluteTime(envelope.expiresAt) : '';
 
   const subject = envelope.subject.trim();
+  const awaiting = envelope.awaiting ?? answers?.awaiting ?? envelope.responders;
+  const answering = expectedHere && waiting;
   const showSubject =
     Boolean(subject) && !(rootSubject && subject.toLowerCase() === rootSubject.trim().toLowerCase());
 
@@ -116,9 +126,10 @@ export function Envelope({
             </button>
           ) : null}
           {waiting ? (
-            <span className="ck-needs">
+            <span className="ck-needs" title={awaiting?.join(', ')}>
               <StatusLight state="live" />
-              {answers ? 'More replies due' : 'Needs answer'}
+              {awaiting?.length ? 'Waiting for ' + awaiting.map((name) => mailboxLabel(name, identities)).join(', ')
+                : answers ? 'More replies due' : 'Needs answer'}
             </span>
           ) : envelope.needs === 'ack' && !envelope.handled ? (
             <span className="ck-needs">
@@ -140,7 +151,9 @@ export function Envelope({
         </p>
         {showSubject ? <p className="ck-subject">{subject}</p> : null}
         {envelope.body ? (
-          <p className={longBody && !expanded ? 'ck-text is-clamped' : 'ck-text'}>{envelope.body}</p>
+          <p className={longBody && !expanded ? 'ck-text is-clamped' : 'ck-text'}>
+            <MentionText envelope={envelope} identities={identities} />
+          </p>
         ) : null}
         {longBody || refCount > 0 || showHeld || expiresLabel ? (
           <div className="ck-row-f">
@@ -157,8 +170,8 @@ export function Envelope({
       </div>
       <div className="ck-row-tools" role="group" aria-label={`Actions for ${envelope.marker} from ${label}`}>
         {canReply ? (
-          <button type="button" className={waiting ? 'is-main' : undefined} onClick={() => onReply?.(envelope.id)}>
-            {waiting ? 'Answer' : 'Reply'}
+          <button type="button" className={answering ? 'is-main' : undefined} onClick={() => onReply?.(envelope.id)}>
+            {answering ? 'Answer' : 'Reply'}
           </button>
         ) : null}
         {canAck ? (

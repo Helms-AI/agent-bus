@@ -1,3 +1,6 @@
+import { mentionReads } from '../state/mentionReads';
+import { roomAudience } from '../../server/attention';
+import { mentionMembers } from '../domain/mentions';
 import type { ComponentChildren, JSX } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { Avatar } from '../atoms/Avatar';
@@ -18,6 +21,7 @@ import {
   isOwnMailboxEnvelope,
   plural,
   scopeKeyOf,
+  sameConversation,
   waitsForAnswer,
   type EnvelopeThreadGroup,
 } from '../domain/selectors';
@@ -27,7 +31,7 @@ import type { EmptyStateProps } from '../molecules/EmptyState';
 import { SegmentedControl } from '../molecules/SegmentedControl';
 import { StateLine } from '../molecules/StateLine';
 import { ViewHeader } from '../molecules/ViewHeader';
-import { Composer, EMPTY_DRAFT, type ComposerSubmitPayload } from '../organisms/Composer';
+import { Composer, EMPTY_DRAFT, type ComposerOutcome, type ComposerSubmitPayload } from '../organisms/Composer';
 import { Feed } from '../organisms/Feed';
 import {
   actingOperatorSignal,
@@ -51,6 +55,11 @@ import {
 } from '../state/store';
 import { ConversationTemplate } from '../templates/ConversationTemplate';
 
+interface PendingSubmission {
+  readonly id: string;
+  readonly intent: string;
+}
+
 const IS_MAC = typeof navigator !== 'undefined' && /Mac|iP(hone|ad|od)/.test(navigator.platform || navigator.userAgent);
 
 /** The inbox, open requests, timeouts, a room or a direct line: envelopes on the bus rail and a composer. */
@@ -72,7 +81,7 @@ export function ConversationPage(): JSX.Element {
   const openRequestIds = snap?.openRequestIds ?? [];
   const timeoutIds = snap?.timeoutIds ?? [];
   const selfIdentity = snap?.status.identity ?? null;
-  const hasIdentity = Boolean(selfIdentity);
+  const hasIdentity = mode === 'operator' && Boolean(selfIdentity);
   const wiretapConfigured = snap?.wiretapConfigured ?? false;
   const openSet = new Set(openRequestIds);
 
@@ -84,7 +93,7 @@ export function ConversationPage(): JSX.Element {
 
   const chronological = route.params['order'] !== 'threads';
   const answers = indexAnswers(envelopes);
-  const scoped = filterEnvelopesByScope(envelopes, scope, openRequestIds, timeoutIds);
+  const scoped = filterEnvelopesByScope(envelopes, scope, openRequestIds, timeoutIds, selfIdentity);
   const senderFilter = scope.kind === 'room' ? route.params['from'] ?? '' : '';
   const bySender = senderFilter ? scoped.filter((e) => e.from === senderFilter) : scoped;
   const threaded = threadFilter ? bySender.filter((e) => e.thread === threadFilter) : bySender;
@@ -113,6 +122,7 @@ export function ConversationPage(): JSX.Element {
   const flash = (id: string | null): void => {
     if (highlightTimer.current !== null) window.clearTimeout(highlightTimer.current);
     setHighlightedId(id);
+    if (id) mentionReads.read(snap, id);
     highlightTimer.current = id
       ? window.setTimeout(() => {
           setHighlightedId(null);
@@ -154,7 +164,7 @@ export function ConversationPage(): JSX.Element {
   let introTitle = 'Inbox';
   if (scope.kind === 'requests') {
     title = introTitle = 'Open requests';
-    subtitle = plural(openRequestIds.length, 'request waits', 'requests wait');
+    subtitle = plural(scoped.length, 'request waits', 'requests wait');
   } else if (scope.kind === 'timeouts') {
     title = introTitle = 'Timeouts';
     subtitle = plural(timeoutIds.length, 'request', 'requests') + ' timed out';
@@ -223,7 +233,7 @@ export function ConversationPage(): JSX.Element {
       {showWaiting && (
         <button className="ck-mini ab-waiting" type="button" aria-pressed={needsOnly}
           onClick={() => setQueryParam('filter', needsOnly ? '' : 'needs')}>
-          <Icon name="requests" />{hasIdentity ? 'Needs answer' : 'Unanswered'} {waitingCount}
+          <Icon name="requests" />Waiting {waitingCount}
         </button>
       )}
     </div>
@@ -303,7 +313,12 @@ export function ConversationPage(): JSX.Element {
 
   /* ---------- rows ---------- */
   const selectedId = route.selection?.kind === 'env' ? route.selection.id : null;
+  useEffect(() => {
+    if (selectedId) mentionReads.read(snap, selectedId);
+  }, [selectedId, snap]);
   const canWrite = mode === 'operator';
+  const expectedHere = (env: EnvelopeRecord): boolean => !env.responders?.length ||
+    (selfIdentity !== null && (env.awaiting ?? answers.get(env.id)?.awaiting ?? env.responders).includes(selfIdentity));
   const envelopeRow = (env: EnvelopeRecord, index: number, reply: boolean, rootSubject: string | null, parentLabel: string | null) => {
     const sender = idByAddr.get(env.from);
     const canAck = canWrite && canOperatorAck(env, operator, selfIdentity);
@@ -320,6 +335,8 @@ export function ConversationPage(): JSX.Element {
         highlighted={highlightedId === env.id}
         waiting={waitsForAnswer(env, openSet, answers)}
         answers={answers.get(env.id) ?? null}
+        expectedHere={expectedHere(env)}
+        identities={identities}
         showHeld={env.held && !env.handled && isOwnMailboxEnvelope(env, mode, selfIdentity, operator)}
         rootSubject={rootSubject}
         parentLabel={parentLabel}
@@ -338,31 +355,46 @@ export function ConversationPage(): JSX.Element {
 
   /* ---------- composer ---------- */
   const replyEnv = replyTargetId ? envById.get(replyTargetId) ?? null : null;
-  const roomArchived = activeRoom?.state === 'archived';
+  const targetRoom = replyEnv ? rooms.find((r) => r.name === roomAudience(replyEnv)) ?? null : activeRoom;
+  const roomArchived = targetRoom?.state === 'archived';
   const placeholder =
     scope.kind === 'room' ? `Send to #${scope.name}` : scope.kind === 'direct' ? `Send to ${introTitle}` : 'Write an envelope';
   const defaultTo = scope.kind === 'room' ? scope.name : scope.kind === 'direct' ? scope.peer : '';
 
-  const handleSend = (payload: ComposerSubmitPayload) =>
-    payload.kind === 'reply'
-      ? runOperatorAction(
+  const submission = useRef<PendingSubmission | null>(null);
+  const handleSend = async (payload: ComposerSubmitPayload): Promise<ComposerOutcome> => {
+    // Keep the ID when a response was lost. A changed intent or a completed
+    // submission starts a new message, even if the text happens to match.
+    const intent = JSON.stringify([selfIdentity, payload]);
+    if (submission.current?.intent !== intent) {
+      const id = Array.from(crypto.getRandomValues(new Uint8Array(16)), (n) => n.toString(16).padStart(2, '0')).join('');
+      submission.current = { intent, id };
+    }
+    const submissionId = submission.current.id;
+    const result = payload.kind === 'reply'
+      ? await runOperatorAction(
           'reply',
-          { id: payload.replyTo, body: payload.body, marker: payload.marker },
+          { id: payload.replyTo, body: payload.body, marker: payload.marker, responders: payload.responders, submissionId },
           { failure: 'The reply was not sent' },
         )
-      : runOperatorAction(
+      : await runOperatorAction(
           'send',
           {
+            submissionId,
             to: payload.to,
             room: payload.room ?? undefined,
             marker: payload.marker,
             subject: payload.subject,
             body: payload.body,
             needs: payload.needs,
+            responders: payload.responders,
             ttl: payload.ttl || undefined,
           },
           { failure: 'The envelope was not sent' },
         );
+    if (result.ok && submission.current?.id === submissionId) submission.current = null;
+    return result;
+  };
 
   const composer = !canWrite ? null : roomArchived ? (
     <p className="ck-readonly" role="note">
@@ -376,9 +408,11 @@ export function ConversationPage(): JSX.Element {
       defaultTo={defaultTo}
       room={scope.kind === 'room' ? scope.name : null}
       markers={snap?.protocol.head?.markers ?? []}
+      members={mentionMembers(targetRoom, identities, selfIdentity)}
+      self={selfIdentity}
       draft={drafts[scopeKey] ?? EMPTY_DRAFT}
       replyingTo={
-        replyEnv ? { envelope: replyEnv, displayName: labelOf(replyEnv), waiting: waitsForAnswer(replyEnv, openSet, answers) } : null
+        replyEnv ? { envelope: replyEnv, displayName: labelOf(replyEnv), waiting: expectedHere(replyEnv) && waitsForAnswer(replyEnv, openSet, answers) } : null
       }
       sentenceLimit={limitFromConfig ?? DEFAULT_SENTENCE_WORD_LIMIT}
       sentenceLimitFromConfig={limitFromConfig !== null}
@@ -417,7 +451,8 @@ export function ConversationPage(): JSX.Element {
           empty={empty}
           renderRow={(g, index) => {
             const env = g.root;
-            const parent = env.replyTo ? envById.get(env.replyTo) : undefined;
+            const candidate = env.replyTo ? envById.get(env.replyTo) : undefined;
+            const parent = candidate && sameConversation(candidate, env) ? candidate : undefined;
             return envelopeRow(env, index, false, parent?.subject ?? null, parent ? labelOf(parent) : null);
           }}
           renderChild={(reply, g, index) => {

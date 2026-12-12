@@ -1,9 +1,11 @@
+import { isTransportRef, roomAudience } from '../../server/attention';
+import { MentionText } from '../molecules/MentionText';
 import type { JSX } from 'preact';
 import { Button } from '../atoms/Button';
 import { Marker } from '../atoms/Marker';
 import { Time } from '../atoms/Time';
-import { indexAnswers, plural, priorityOf } from '../domain/selectors';
-import type { EnvelopeRecord } from '../domain/types';
+import { indexAnswers, plural, priorityOf, sameConversation } from '../domain/selectors';
+import type { EnvelopeRecord, IdentityRecord } from '../domain/types';
 import { ActorName } from '../molecules/ActorName';
 import { CopyField } from '../molecules/CopyField';
 import { Disclosure } from '../molecules/Disclosure';
@@ -12,6 +14,8 @@ import { KeyValueList, type KeyValueItem } from '../molecules/KeyValueList';
 export interface EnvelopeDetailProps {
   readonly envelope: EnvelopeRecord;
   readonly envelopes?: readonly EnvelopeRecord[];
+  readonly identities?: readonly IdentityRecord[];
+  readonly self?: string | null;
   readonly displayName: string;
   readonly canReply?: boolean;
   readonly canAck?: boolean;
@@ -39,6 +43,8 @@ function references(refs: readonly string[]): JSX.Element | null {
 export function EnvelopeDetail({
   envelope,
   envelopes = [],
+  identities = [],
+  self = null,
   displayName,
   canReply = false,
   canAck = false,
@@ -51,20 +57,24 @@ export function EnvelopeDetail({
   onShowThread,
   onSelectMessage,
 }: EnvelopeDetailProps): JSX.Element {
-  const { room, to, thread, operator, protocol } = envelope;
+  const { to, thread, operator, protocol } = envelope;
+  const room = roomAudience(envelope);
   const parent = envelope.replyTo && envelopes.find((candidate) =>
-    candidate.id === envelope.replyTo && candidate.id !== envelope.id && candidate.room === room &&
-    (room || (candidate.from === to && candidate.to === envelope.from) ||
-      (candidate.from === envelope.from && candidate.to === to)),
+    candidate.id === envelope.replyTo && candidate.id !== envelope.id && sameConversation(candidate, envelope),
   );
   const answers = envelope.needs === 'answer' ? indexAnswers(envelopes).get(envelope.id) : undefined;
+  const awaiting = envelope.awaiting ?? answers?.awaiting ?? envelope.responders;
+  const expectedHere = !envelope.responders?.length || (self && awaiting?.includes(self));
   const showThread = thread && onShowThread && activeThreadFilter !== thread;
-  const userRefs = envelope.refs.filter((ref) => !ref.startsWith('urn:agent-bus:spi:v1?'));
-  const transportRefs = envelope.refs.filter((ref) => ref.startsWith('urn:agent-bus:spi:v1?'));
+  const userRefs = envelope.refs.filter((ref) => !isTransportRef(ref));
+  const transportRefs = envelope.refs.filter((ref) => isTransportRef(ref));
   const fields: KeyValueItem[] = Object.entries(envelope.fields).map(([term, value]) => ({ term, value, mono: true }));
   const context: KeyValueItem[] = [
     { term: 'Room', value: room ? `#${room}` : null },
-    { term: 'To', value: room && (to === room || to === `room:${room}`) ? null : to },
+    { term: 'To', value: room ? null : to },
+    { term: 'Mentions', value: envelope.mentions?.join(', ') || null },
+    { term: 'Replies requested from', value: envelope.responders?.join(', ') || null },
+    { term: 'Waiting for', value: waiting ? awaiting?.join(', ') || null : null },
     {
       term: 'In reply to',
       value: parent ? (
@@ -140,13 +150,13 @@ export function EnvelopeDetail({
           <Marker marker={envelope.marker} priority={priorityOf(envelope)} />
           <span>{envelope.subject || 'No subject'}</span>
         </h3>
-        {envelope.body ? <p className="ck-text">{envelope.body}</p> : null}
+        {envelope.body ? <p className="ck-text"><MentionText envelope={envelope} identities={identities} /></p> : null}
         <KeyValueList items={context} />
         {(canReply && onReply) || (canAck && onAck) || showThread ? (
           <div className="ab-inline-v">
             {canReply && onReply ? (
               <Button size="sm" variant="primary" onClick={() => onReply(envelope.id)}>
-                {waiting ? 'Answer' : 'Reply'}
+                {waiting && expectedHere ? 'Answer' : 'Reply'}
               </Button>
             ) : null}
             {canAck && onAck ? (

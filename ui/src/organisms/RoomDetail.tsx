@@ -1,3 +1,4 @@
+import { roomAudience } from '../../server/attention';
 import type { JSX } from 'preact';
 import { useState } from 'preact/hooks';
 import { Button } from '../atoms/Button';
@@ -70,7 +71,7 @@ export function RoomDetail({
 
   // Snapshots are chronological and bounded. Do not present their size as the
   // room's lifetime message count or an empty snapshot as an empty room.
-  const latest = envelopes.findLast((message) => message.room === room.name);
+  const latest = envelopes.findLast((message) => roomAudience(message) === room.name);
   const owner = actorMap.get(room.owner);
   const ownerListed = room.membersKnown && room.members.some((m) => m.address === room.owner);
   const items: KeyValueItem[] = [

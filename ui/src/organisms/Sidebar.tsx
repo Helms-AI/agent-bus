@@ -1,5 +1,6 @@
 import type { ComponentChildren } from 'preact';
 import { useState } from 'preact/hooks';
+import { Count } from '../atoms/Count';
 import { Avatar } from '../atoms/Avatar';
 import { Button } from '../atoms/Button';
 import { Icon, type IconName } from '../atoms/Icon';
@@ -34,6 +35,8 @@ export interface SidebarProps {
   readonly scope: TraceScope;
   readonly hasIdentity: boolean;
   readonly inboxUnread: number;
+  readonly mentionCount?: number;
+  readonly onJumpMention?: () => void;
   readonly openRequestsCount: number;
   readonly timeoutsCount: number;
   readonly rooms: readonly RoomRecord[];
@@ -85,6 +88,8 @@ export function Sidebar({
   scope,
   hasIdentity,
   inboxUnread,
+  mentionCount = 0,
+  onJumpMention,
   openRequestsCount,
   timeoutsCount,
   rooms,
@@ -175,7 +180,7 @@ export function Sidebar({
   return (
     <>
       <div className="ck-side-scroll">
-        {hasIdentity ? (
+        {hasIdentity && mode === 'operator' ? (
           <Section id="mailbox" title="Mailbox">
             <ul>
               <NavItem
@@ -186,6 +191,16 @@ export function Sidebar({
                 active={isScope('inbox')}
                 onSelect={() => onSelectScope({ kind: 'inbox' })}
               />
+              {mentionCount > 0 && onJumpMention && (
+                <li aria-live="polite">
+                  <button type="button" className="ck-nav-i is-unread ab-mention-jump"
+                    title="Jump to the oldest unread mention" onClick={onJumpMention}>
+                    <b aria-hidden="true">@</b>
+                    <span className="ck-nav-t">Mentions</span>
+                    <Count value={mentionCount} unit="unread. Jump to the oldest mention" />
+                  </button>
+                </li>
+              )}
               <NavItem
                 href="#/requests"
                 label="Open requests"

@@ -13,6 +13,7 @@ const refreshMs = 25;
 
 export interface WiretapPostEvent {
   readonly kind: 'post';
+  readonly signatureVerified: boolean;
   readonly seq: number;
   readonly ts: string;
   readonly envelope: Record<string, unknown>;
@@ -183,7 +184,7 @@ function parseWiretapLine(line: string, lastSeq: number): WiretapEvent | null {
   if (kind === 'post') {
     const env = asRecord(payload['envelope']);
     if (!env) return null;
-    return { kind: 'post', seq, ts, envelope: env };
+    return { kind: 'post', seq, ts, envelope: env, signatureVerified: row['signature_verified'] === true };
   }
 
   if (kind === 'create') {

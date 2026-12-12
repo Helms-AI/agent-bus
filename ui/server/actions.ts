@@ -1,3 +1,4 @@
+import { ADDRESS, MAX_MENTIONS, roomAudience } from './attention.js';
 import type { OperatorAttribution, UiMode } from './types.js';
 
 /**
@@ -58,7 +59,7 @@ function reqStr(payload: Readonly<Record<string, unknown>>, key: string, maxLen 
   if (typeof val !== 'string' || val.trim().length === 0) {
     throw createActionError(400, 'invalid_payload', `Field "${key}" is required`);
   }
-  const trimmed = val.trim();
+  const trimmed = key === 'body' ? val : val.trim();
   if (trimmed.length > maxLen) {
     throw createActionError(400, 'invalid_payload', `Field "${key}" exceeds max length ${maxLen}`);
   }
@@ -83,6 +84,23 @@ function operatorFlags(operator: OperatorAttribution | null): string[] {
     throw createActionError(403, 'operator_required', 'Configured operator identity is required');
   }
   return ['--as-operator', '--operator-handle', operator.handle, '--operator-name', operator.name];
+}
+
+function submissionFlags(values: unknown, id: unknown): string[] {
+  const args: string[] = [];
+  if (id !== undefined) {
+    if (typeof id !== 'string' || !/^[a-f0-9]{32}$/.test(id)) {
+      throw createActionError(400, 'invalid_payload', 'Invalid submission ID');
+    }
+    args.push('--submission-id', id);
+  }
+  if (values === undefined) return args;
+  if (!Array.isArray(values) || values.length > MAX_MENTIONS ||
+      !values.every((v): v is string => typeof v === 'string' && ADDRESS.test(v))) {
+    throw createActionError(400, 'invalid_payload', 'Invalid responder mailboxes');
+  }
+  for (const address of new Set(values)) args.push('--responder', address);
+  return args;
 }
 
 export const ACTIONS: Readonly<Record<ActionName, ActionDefinition>> = {
@@ -138,7 +156,12 @@ export const ACTIONS: Readonly<Record<ActionName, ActionDefinition>> = {
       const subject = optStr(payload, 'subject', 200) ?? 'Update';
       const body = reqStr(payload, 'body', 32768);
       const target = to ?? room ?? '';
-      const args = ['send', ...operatorFlags(operator), target, marker, subject, body];
+      const flags = submissionFlags(payload['responders'], payload['submissionId']);
+      if (flags.includes('--responder') && !roomAudience({ room, to: target })) {
+        throw createActionError(400, 'invalid_payload', 'Request named replies in a room');
+      }
+      const args = ['send', ...operatorFlags(operator), `--to=${target}`, `--marker=${marker}`,
+        `--subject=${subject}`, `--body=${body}`, ...flags];
       if (room) args.push('--room', room);
       const thread = optStr(payload, 'thread', 128);
       if (thread) args.push('--thread', thread);
@@ -168,7 +191,7 @@ export const ACTIONS: Readonly<Record<ActionName, ActionDefinition>> = {
     toArgs(payload, operator) {
       const id = reqStr(payload, 'id', 128);
       const body = reqStr(payload, 'body', 32768);
-      const args = ['reply', ...operatorFlags(operator), id, body];
+      const args = ['reply', ...operatorFlags(operator), `--id=${id}`, `--body=${body}`, ...submissionFlags(payload['responders'], payload['submissionId'])];
       const marker = optStr(payload, 'marker', 48);
       if (marker) {
         const upper = marker.toUpperCase();

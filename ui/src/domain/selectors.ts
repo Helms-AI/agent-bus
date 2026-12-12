@@ -1,3 +1,4 @@
+import { roomAudience } from '../../server/attention';
 import type {
   BusRecordItem,
   AdapterState,
@@ -59,7 +60,7 @@ export function unreadPriorityCount(envelopes: readonly EnvelopeRecord[]): numbe
 export function unreadRoomCount(envelopes: readonly EnvelopeRecord[], roomName: string): number {
   let count = 0;
   for (const env of envelopes) {
-    if (env.room === roomName && !env.handled) count += 1;
+    if (roomAudience(env) === roomName && !env.handled) count += 1;
   }
   return count;
 }
@@ -168,17 +169,8 @@ export function isOwnMailboxEnvelope(
   selfIdentity: string | null,
   operator: { readonly handle: string } | null,
 ): boolean {
-  if (mode === 'readonly' || !selfIdentity || env.room) return false;
-  const target = env.to.trim().toLowerCase();
-  if (!target) return false;
-  if (target === selfIdentity.toLowerCase()) return true;
-  if (operator) {
-    const handle = operator.handle.trim().toLowerCase();
-    if (target === handle || target === `@${handle}` || target.startsWith(`${handle}-`)) {
-      return true;
-    }
-  }
-  return false;
+  return mode === 'operator' && operator !== null && Boolean(selfIdentity) &&
+    !roomAudience(env) && env.to === selfIdentity;
 }
 
 export interface ActorDisplayInput {
@@ -303,10 +295,11 @@ export function sortRoomsByActivity(
 ): readonly RoomRecord[] {
   const lastByRoom = new Map<string, string>();
   for (const env of envelopes) {
-    if (!env.room) continue;
-    const prev = lastByRoom.get(env.room);
+    const room = roomAudience(env);
+    if (!room) continue;
+    const prev = lastByRoom.get(room);
     if (!prev || env.ts > prev) {
-      lastByRoom.set(env.room, env.ts);
+      lastByRoom.set(room, env.ts);
     }
   }
   return [...rooms].sort((a, b) => {
@@ -317,16 +310,24 @@ export function sortRoomsByActivity(
   });
 }
 
+export interface DirectPeer {
+  readonly peer: string;
+  readonly label: string;
+  readonly unread: number;
+  readonly lastTs: string;
+}
+
 export function directPeers(
   envelopes: readonly EnvelopeRecord[],
   identities: readonly IdentityRecord[] = [],
-): readonly { readonly peer: string; readonly label: string; readonly unread: number; readonly lastTs: string }[] {
+  self: string | null = null,
+): readonly DirectPeer[] {
   const idByAddr = new Map(identities.map((i) => [i.address, i]));
   const counts = new Map<string, { input: ActorDisplayInput; unread: number; lastTs: string }>();
 
   for (const env of envelopes) {
-    if (env.room) continue;
-    const addr = env.from;
+    if (roomAudience(env)) continue;
+    const addr = env.from === self ? env.to : env.from;
     const matched = idByAddr.get(addr);
     const existing = counts.get(addr);
     if (existing) {
@@ -336,9 +337,9 @@ export function directPeers(
       counts.set(addr, {
         input: {
           address: addr,
-          actorKind: matched?.actorKind ?? env.actorKind,
-          operator: matched?.operator ?? env.operator,
-          alias: matched?.alias ?? env.fromAlias,
+          actorKind: matched?.actorKind ?? (addr === env.from ? env.actorKind : 'agent'),
+          operator: matched?.operator ?? (addr === env.from ? env.operator : null),
+          alias: matched?.alias ?? (addr === env.from ? env.fromAlias : addr),
           agentName: matched?.agentName ?? null,
         },
         unread: env.handled ? 0 : 1,
@@ -361,6 +362,16 @@ export function directPeers(
       if (a.lastTs !== b.lastTs) return b.lastTs.localeCompare(a.lastTs);
       return a.label.localeCompare(b.label);
     });
+}
+
+function conversationKey(env: EnvelopeRecord): string {
+  const room = roomAudience(env);
+  const audience = room ? [room] : [env.from, env.to].sort();
+  return JSON.stringify([...audience, env.thread]);
+}
+
+export function sameConversation(left: EnvelopeRecord, right: EnvelopeRecord): boolean {
+  return conversationKey(left) === conversationKey(right);
 }
 
 export interface EnvelopeThreadGroup {
@@ -402,7 +413,7 @@ export function groupThreads(
   const earliestByThread = new Map<string, string>();
   for (const env of envelopes) {
     byId.set(env.id, env);
-    const thread = env.thread?.trim() ?? '';
+    const thread = env.thread ? conversationKey(env) : '';
     if (thread && !earliestByThread.has(thread)) {
       earliestByThread.set(thread, env.id);
     }
@@ -412,12 +423,13 @@ export function groupThreads(
   for (const env of envelopes) {
     const replyTo = env.replyTo?.trim() ?? '';
     if (replyTo) {
-      if (replyTo !== env.id && byId.has(replyTo)) {
+      const parent = byId.get(replyTo);
+      if (parent && replyTo !== env.id && sameConversation(env, parent)) {
         directParent.set(env.id, replyTo);
       }
       continue;
     }
-    const thread = env.thread?.trim() ?? '';
+    const thread = env.thread ? conversationKey(env) : '';
     if (thread) {
       const earliest = earliestByThread.get(thread);
       if (earliest && earliest !== env.id) {
@@ -488,6 +500,7 @@ export function filterEnvelopesByScope(
   scope: TraceScope,
   openRequestIds: readonly string[],
   timeoutIds: readonly string[],
+  self?: string | null,
 ): readonly EnvelopeRecord[] {
   if (scope.kind === 'inbox') {
     return envelopes;
@@ -495,16 +508,17 @@ export function filterEnvelopesByScope(
   if (scope.kind === 'requests') {
     const set = new Set(openRequestIds);
     const answers = indexAnswers(envelopes);
-    return envelopes.filter((e) => waitsForAnswer(e, set, answers));
+    return envelopes.filter((e) => waitsForAnswer(e, set, answers) &&
+      (!self || !e.responders?.length || e.from === self || (answers.get(e.id)?.awaiting ?? e.responders).includes(self)));
   }
   if (scope.kind === 'timeouts') {
     const set = new Set(timeoutIds);
     return envelopes.filter((e) => e.timedOut || set.has(e.id));
   }
   if (scope.kind === 'room') {
-    return envelopes.filter((e) => e.room === scope.name);
+    return envelopes.filter((e) => roomAudience(e) === scope.name);
   }
-  return envelopes.filter((e) => !e.room && (e.from === scope.peer || e.fromAlias === scope.peer || e.to === scope.peer));
+  return envelopes.filter((e) => !roomAudience(e) && (e.from === scope.peer || e.to === scope.peer));
 }
 
 const SHORT_MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'] as const;
@@ -529,14 +543,7 @@ export function canOperatorAck(
   actingOperator: { readonly handle: string } | null,
   selfIdentityAddress: string | null,
 ): boolean {
-  if (env.handled || !actingOperator) return false;
-  if (env.room) return false;
-  const target = env.to.trim().toLowerCase();
-  const handle = actingOperator.handle.trim().toLowerCase();
-  if (!target) return false;
-  if (target === handle || target === `@${handle}` || target.startsWith(`${handle}-`)) return true;
-  if (selfIdentityAddress && target === selfIdentityAddress.toLowerCase()) return true;
-  return false;
+  return !env.handled && isOwnMailboxEnvelope(env, 'operator', selfIdentityAddress, actingOperator);
 }
 
 export function middleTruncate(value: string, max = 18): string {
@@ -781,6 +788,7 @@ export function busAttention(snapshot: UiSnapshot | null): readonly AttentionIte
 export interface AnswerSummary {
   readonly count: number;
   readonly latestId: string;
+  readonly awaiting?: readonly string[];
 }
 
 export type AnswerIndex = ReadonlyMap<string, AnswerSummary>;
@@ -793,19 +801,34 @@ export function indexAnswers(envelopes: readonly EnvelopeRecord[]): AnswerIndex 
   for (const reply of envelopes) {
     if (!reply.replyTo || reply.marker !== 'ANSWER') continue;
     const question = questions.get(reply.replyTo);
-    if (!question || question.from === reply.from || question.room !== reply.room) continue;
-    if (!question.room && (reply.to !== question.from || reply.from !== question.to)) continue;
-    answers.set(question.id, { count: (answers.get(question.id)?.count ?? 0) + 1, latestId: reply.id });
+    if (!question || question.from === reply.from || question.thread !== reply.thread) continue;
+    const room = roomAudience(question);
+    if (room ? roomAudience(reply) !== room :
+      roomAudience(reply) || reply.to !== question.from || reply.from !== question.to) continue;
+    const prior = answers.get(question.id);
+    const summary: AnswerSummary = { count: (prior?.count ?? 0) + 1, latestId: reply.id };
+    if (question.responders?.length) {
+      const awaiting = prior?.awaiting ?? question.responders;
+      const authenticated = reply.signatureState === 'verified' || (reply.submitted && reply.signatureState === 'signed');
+      if (!room || !authenticated || !awaiting.includes(reply.from)) continue;
+      answers.set(question.id, { ...summary, awaiting: awaiting.filter((address) => address !== reply.from) });
+    } else {
+      answers.set(question.id, summary);
+    }
   }
   return answers;
 }
 
 export function waitsForAnswer(
-  env: Pick<EnvelopeRecord, 'id' | 'needs' | 'handled' | 'timedOut'>,
+  env: Pick<EnvelopeRecord, 'id' | 'needs' | 'handled' | 'timedOut' | 'responders' | 'awaiting'>,
   openRequestIds: ReadonlySet<string>,
   answers: AnswerIndex,
 ): boolean {
-  return !env.timedOut && (openRequestIds.has(env.id) || (env.needs === 'answer' && !env.handled && !answers.has(env.id)));
+  if (env.timedOut) return false;
+  if (openRequestIds.has(env.id)) return true;
+  if (env.needs !== 'answer') return false;
+  if (env.responders?.length) return (env.awaiting ?? answers.get(env.id)?.awaiting ?? env.responders).length > 0;
+  return !env.handled && !answers.has(env.id);
 }
 
 /** The light beside an extension's state word. The word is always shown with it. */
@@ -870,7 +893,7 @@ export function roomSenders(
   const actors = new Map<string, ActorDisplayInput>();
   const counts = new Map<string, number>();
   for (const env of envelopes) {
-    if (env.room !== room) continue;
+    if (roomAudience(env) !== room) continue;
     counts.set(env.from, (counts.get(env.from) ?? 0) + 1);
     if (actors.has(env.from)) continue;
     const identity = identities.get(env.from);
