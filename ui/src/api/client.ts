@@ -1,5 +1,6 @@
 import type {
   ConfigExplainRow,
+  ConnectionState,
   DoctorReport,
   ExtensionDetailPayload,
   ExtensionLogsPayload,
@@ -16,7 +17,42 @@ import type {
 
 export interface StreamHandlers {
   readonly onSnapshot: (snapshot: UiSnapshot) => void;
-  readonly onStateChange: (state: 'connecting' | 'connected' | 'reconnecting' | 'disconnected', attempt: number, reason: string | null) => void;
+  readonly onStateChange: (state: ConnectionState['status'], attempt: number, reason: string | null) => void;
+}
+
+// The bridge sends a heartbeat every four seconds, even in an idle room.
+const STREAM_TIMEOUT_MS = 12_000;
+
+/** Check the bridge frame before changing the cursor or replacing a good view. */
+function isSnapshot(value: unknown): value is UiSnapshot {
+  if (!value || typeof value !== 'object') return false;
+  const frame: Partial<UiSnapshot> = value;
+  return typeof frame.ts === 'string' && typeof frame.ready === 'boolean' && typeof frame.connected === 'boolean'
+    && (frame.lastError === null || typeof frame.lastError === 'string')
+    && (frame.mode === 'readonly' || frame.mode === 'operator')
+    && Array.isArray(frame.status?.routes) && Array.isArray(frame.service?.failedExtensions)
+    && typeof frame.updates?.updateAvailable === 'boolean'
+    && Array.isArray(frame.identities) && Array.isArray(frame.rooms) && Array.isArray(frame.envelopes)
+    && Array.isArray(frame.openRequestIds) && Array.isArray(frame.timeoutIds) && Array.isArray(frame.records)
+    && Array.isArray(frame.adapters) && Array.isArray(frame.extensions) && Array.isArray(frame.supervisors)
+    && Array.isArray(frame.protocol?.versions) && Array.isArray(frame.protocol?.adoption)
+    && Array.isArray(frame.enrollment?.pending) && typeof frame.enrollment?.autoApprove?.state === 'string';
+}
+
+function decodeSnapshot(value: unknown): UiSnapshot {
+  if (!isSnapshot(value)) throw new Error('Invalid bridge snapshot');
+  return value;
+}
+
+function heartbeatSequence(data: string): number | null {
+  try {
+    const frame: unknown = JSON.parse(data);
+    if (frame && typeof frame === 'object' && 'seq' in frame && typeof frame.seq === 'number'
+      && Number.isSafeInteger(frame.seq) && frame.seq >= 0) return frame.seq;
+  } catch {
+    // A malformed heartbeat cannot extend the deadline.
+  }
+  return null;
 }
 
 export class BusApiClient {
@@ -30,12 +66,12 @@ export class BusApiClient {
     return `${this.baseUrl}${path}`;
   }
 
-  async getSnapshot(): Promise<UiSnapshot> {
-    const res = await fetch(this.url('/api/snapshot'), { cache: 'no-store' });
+  async getSnapshot(signal?: AbortSignal): Promise<UiSnapshot> {
+    const res = await fetch(this.url('/api/snapshot'), { cache: 'no-store', signal: signal ?? null });
     if (!res.ok) {
       throw new Error(await this.extractError(res));
     }
-    return (await res.json()) as UiSnapshot;
+    return decodeSnapshot(await res.json());
   }
 
   async getDoctor(offline = false): Promise<DoctorReport> {
@@ -97,100 +133,147 @@ export class BusApiClient {
 
   connectStream(handlers: StreamHandlers): () => void {
     let closed = false;
+    let suspended = false;
+    // Try the bridge at startup even on an isolated machine. A local server
+    // may be reachable without the browser reporting internet access.
+    let offline = false;
     let source: EventSource | null = null;
     let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
-    let watchdogTimer: ReturnType<typeof setInterval> | null = null;
     let attempt = 0;
     let lastEventId = 0;
     let lastSeenAt = Date.now();
+    const expired = (): boolean => Date.now() - lastSeenAt > STREAM_TIMEOUT_MS;
 
     const cleanup = (): void => {
-      if (source) {
-        source.close();
-        source = null;
-      }
-      if (reconnectTimer) {
+      const prior = source;
+      source = null;
+      prior?.close();
+      if (reconnectTimer !== null) {
         clearTimeout(reconnectTimer);
         reconnectTimer = null;
       }
     };
 
     const scheduleReconnect = (reason: string): void => {
-      if (closed) return;
+      if (closed || suspended || offline) return;
       cleanup();
       attempt += 1;
       handlers.onStateChange('reconnecting', attempt, reason);
+      if (document.hidden) return;
       const delay = Math.min(8000, 600 * Math.pow(1.6, Math.min(attempt - 1, 5)));
       reconnectTimer = setTimeout(() => {
         reconnectTimer = null;
-        open();
+        if (!document.hidden) open();
       }, delay);
     };
 
     const open = (): void => {
-      if (closed) return;
+      if (closed || suspended || offline) return;
       cleanup();
+      // Each attempt gets its own deadline, including a slow initial handshake.
+      lastSeenAt = Date.now();
       if (attempt === 0) {
         handlers.onStateChange('connecting', 0, null);
       }
       const query = lastEventId > 0 ? `?lastEventId=${lastEventId}` : '';
-      const es = new EventSource(this.url(`/api/events${query}`));
+      let es: EventSource;
+      try {
+        es = new EventSource(this.url(`/api/events${query}`));
+      } catch {
+        scheduleReconnect('stream unavailable');
+        return;
+      }
       source = es;
-
-      es.addEventListener('open', () => {
-        attempt = 0;
-        lastSeenAt = Date.now();
-        handlers.onStateChange('connected', 0, null);
-      });
+      let received = false;
 
       es.addEventListener('heartbeat', (evt) => {
-        lastSeenAt = Date.now();
-        const me = evt as MessageEvent<string>;
-        try {
-          const parsed = JSON.parse(me.data) as { seq?: number };
-          if (typeof parsed.seq === 'number' && parsed.seq > lastEventId) {
-            lastEventId = parsed.seq;
-          }
-        } catch {
-          // ignore malformed heartbeat
+        if (source !== es || !received || !(evt instanceof MessageEvent) || typeof evt.data !== 'string') return;
+        const seq = heartbeatSequence(evt.data);
+        if (seq === null) return;
+        // A heartbeat reports what the bridge sent, not what we applied.
+        if (seq !== lastEventId) {
+          scheduleReconnect('missed snapshot');
+          return;
         }
+        lastSeenAt = Date.now();
       });
 
       es.addEventListener('snapshot', (evt) => {
-        lastSeenAt = Date.now();
-        const me = evt as MessageEvent<string>;
-        if (me.lastEventId) {
-          const idNum = Number(me.lastEventId);
-          if (Number.isFinite(idNum) && idNum > lastEventId) lastEventId = idNum;
-        }
+        if (source !== es || !(evt instanceof MessageEvent) || typeof evt.data !== 'string') return;
+        const id = Number(evt.lastEventId);
+        if (!Number.isSafeInteger(id) || id < 0) return;
+        // A restarted bridge can start again at a lower ID on a new socket.
+        if (received && id <= lastEventId) return;
+        let snapshot: UiSnapshot;
         try {
-          const snap = JSON.parse(me.data) as UiSnapshot;
+          snapshot = decodeSnapshot(JSON.parse(evt.data));
+        } catch {
+          scheduleReconnect('invalid snapshot');
+          return;
+        }
+        lastSeenAt = Date.now();
+        lastEventId = id;
+        handlers.onSnapshot(snapshot);
+        if (!received && source === es) {
+          received = true;
           attempt = 0;
           handlers.onStateChange('connected', 0, null);
-          handlers.onSnapshot(snap);
-        } catch {
-          // ignore unparseable frame
         }
       });
 
       es.addEventListener('error', () => {
-        scheduleReconnect('stream interrupted');
+        if (source === es) scheduleReconnect('stream interrupted');
       });
     };
 
-    watchdogTimer = setInterval(() => {
-      if (closed) return;
-      if (Date.now() - lastSeenAt > 12000 && source) {
-        scheduleReconnect('heartbeat timeout');
-      }
+    // A frozen tab may wake with deferred timers and a dead socket. Don't
+    // churn connections while timers are throttled or the page is cached.
+    const wake = (): void => {
+      if (!document.hidden && (!source || expired())) open();
+    };
+    const goOffline = (): void => {
+      if (offline) return;
+      offline = true;
+      cleanup();
+      attempt = 0;
+      handlers.onStateChange('disconnected', 0, 'browser offline');
+    };
+    const goOnline = (): void => {
+      offline = false;
+      wake();
+    };
+    const suspend = (): void => {
+      suspended = true;
+      cleanup();
+      if (!offline) handlers.onStateChange('disconnected', 0, 'page suspended');
+    };
+    const resume = (): void => {
+      if (!suspended) return;
+      suspended = false;
+      attempt = 0;
+      wake();
+    };
+    document.addEventListener('visibilitychange', wake);
+    window.addEventListener('offline', goOffline);
+    window.addEventListener('online', goOnline);
+    window.addEventListener('pagehide', suspend);
+    window.addEventListener('pageshow', resume);
+    const watchdogTimer = setInterval(() => {
+      if (source && !document.hidden && expired()) scheduleReconnect('heartbeat timeout');
     }, 3000);
 
     open();
 
     return () => {
+      if (closed) return;
       closed = true;
       cleanup();
-      if (watchdogTimer) clearInterval(watchdogTimer);
+      clearInterval(watchdogTimer);
+      document.removeEventListener('visibilitychange', wake);
+      window.removeEventListener('offline', goOffline);
+      window.removeEventListener('online', goOnline);
+      window.removeEventListener('pagehide', suspend);
+      window.removeEventListener('pageshow', resume);
       handlers.onStateChange('disconnected', 0, 'closed');
     };
   }

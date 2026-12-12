@@ -32,7 +32,7 @@ import (
 	"github.com/ryanhelms/agent-bus/internal/wire"
 )
 
-func startExtTestNats(t *testing.T) (string, func()) {
+func startExtTestNats(t testing.TB) (string, func()) {
 	t.Helper()
 	ns, err := natsserver.NewServer(&natsserver.Options{
 		Host:      "127.0.0.1",

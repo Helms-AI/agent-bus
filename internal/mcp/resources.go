@@ -9,7 +9,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/ryanhelms/agent-bus/internal/adapters"
 	"github.com/ryanhelms/agent-bus/internal/bus"
 	"github.com/ryanhelms/agent-bus/internal/config"
 	buserr "github.com/ryanhelms/agent-bus/internal/errors"
@@ -393,130 +392,7 @@ func (m *subManager) Subscribe(ctx context.Context, uri string, env map[string]s
 		return nil
 
 	case URIInboxUnread, URIInboxMentions:
-		filter := router.ReceiveFilter{DryRun: true, MentionedOnly: uri == URIInboxMentions}
-		if filter.MentionedOnly && !personalMailbox(bc) {
-			cancel()
-			_ = bc.Close()
-			return buserr.New("forbidden", "personal mentions require a bound mailbox")
-		}
-		// Perform non-consuming initial read before reporting subscribe success.
-		seen := map[string]struct{}{}
-		if rcv, err := bc.Router.Receive(subCtx, filter); err == nil {
-			for _, it := range rcv.Messages {
-				if it.Envelope != nil && !it.Held {
-					seen[it.Envelope.ID] = struct{}{}
-				}
-			}
-		} else {
-			cancel()
-			_ = bc.Close()
-			return err
-		}
-
-		wakeCh := make(chan struct{}, 1)
-		var unsubs []func()
-		for _, route := range bc.Router.Routes {
-			ad := bc.Router.Adapters[route]
-			if ad == nil {
-				continue
-			}
-			if u, uErr := adapters.SubscribeInboxWake(subCtx, ad, adapters.HistoryFilter{
-				Address: bc.Router.Self,
-				Box:     "inbox",
-				OnError: func(e error) {
-					if subCtx.Err() == nil && m.onError != nil {
-						m.onError(uri, e)
-					}
-				},
-			}, func() {
-				select {
-				case wakeCh <- struct{}{}:
-				default:
-				}
-			}); uErr == nil && u != nil {
-				unsubs = append(unsubs, u)
-			}
-		}
-
-		pollDur := 250 * time.Millisecond
-		if cfgPoll := time.Duration(bc.Config.PollMS()) * time.Millisecond; cfgPoll > 0 && cfgPoll < pollDur {
-			pollDur = cfgPoll
-		}
-
-		done := make(chan struct{})
-		go func() {
-			defer close(done)
-			ticker := time.NewTicker(pollDur)
-			defer ticker.Stop()
-			var hbTicker *time.Ticker
-			var hbCh <-chan time.Time
-			if bc.Identity != nil {
-				hbDur := bc.Identity.LeaseTTL() / 3
-				if hbDur < 50*time.Millisecond {
-					hbDur = 50 * time.Millisecond
-				}
-				hbTicker = time.NewTicker(hbDur)
-				defer hbTicker.Stop()
-				hbCh = hbTicker.C
-			}
-			defer func() {
-				for _, u := range unsubs {
-					u()
-				}
-				_ = bc.Close()
-			}()
-			check := func() {
-				rcv, err := bc.Router.Receive(subCtx, filter)
-				if err != nil {
-					if subCtx.Err() == nil && m.onError != nil {
-						m.onError(uri, err)
-					}
-					return
-				}
-				if len(rcv.Errors) > 0 && subCtx.Err() == nil && m.onError != nil {
-					for _, rf := range rcv.Errors {
-						m.onError(uri, buserr.New(rf.Code, rf.Error))
-					}
-				}
-				curIDs := make(map[string]struct{}, len(rcv.Messages))
-				hasNew := false
-				for _, it := range rcv.Messages {
-					if it.Envelope == nil || it.Held {
-						continue
-					}
-					curIDs[it.Envelope.ID] = struct{}{}
-					if _, old := seen[it.Envelope.ID]; !old {
-						hasNew = true
-					}
-				}
-				seen = curIDs
-				if hasNew && subCtx.Err() == nil {
-					m.notify(uri)
-				}
-			}
-			for {
-				select {
-				case <-subCtx.Done():
-					return
-				case <-hbCh:
-					if rErr := bc.Identity.RenewLease(subCtx); rErr != nil && subCtx.Err() == nil && m.onError != nil {
-						m.onError(uri, rErr)
-					}
-				case <-wakeCh:
-					check()
-				case <-ticker.C:
-					check()
-				}
-			}
-		}()
-
-		m.mu.Lock()
-		m.cancels[uri] = func() {
-			cancel()
-			<-done
-		}
-		m.mu.Unlock()
-		return nil
+		return m.subscribeInbox(subCtx, cancel, uri, bc)
 
 	default:
 		cancel()

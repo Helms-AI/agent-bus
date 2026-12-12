@@ -219,11 +219,14 @@ func (n *NatsEventSource) connect(ctx context.Context) (*natsutil.JSClient, erro
 }
 
 func (n *NatsEventSource) ReadAfter(ctx context.Context, afterSeq uint64, limit int) ([]BackboneEvent, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	c, err := n.connect(ctx)
 	if err != nil {
 		return nil, err
 	}
-	info, err := c.JS.StreamInfo(n.paths.Stream)
+	info, err := c.JS.StreamInfo(n.paths.Stream, nats.Context(ctx))
 	if err != nil {
 		if stderrors.Is(err, nats.ErrStreamNotFound) {
 			return nil, nil
@@ -231,19 +234,18 @@ func (n *NatsEventSource) ReadAfter(ctx context.Context, afterSeq uint64, limit 
 		return nil, err
 	}
 	lastSeq := info.State.LastSeq
-	if lastSeq <= afterSeq {
+	if lastSeq <= afterSeq || info.State.Msgs == 0 {
 		return nil, nil
 	}
 	if limit <= 0 {
 		limit = defaultBatchSize
 	}
-	end := afterSeq + uint64(limit)
-	if end > lastSeq {
-		end = lastSeq
-	}
-	eventsOut := make([]BackboneEvent, 0, int(end-afterSeq))
-	for seq := afterSeq + 1; seq <= end; seq++ {
-		msg, err := c.JS.GetMsg(n.paths.Stream, seq)
+	// A checkpoint can predate retained history. Count readable events, not
+	// sequence slots, or an entire page of holes looks like the live end.
+	first := max(afterSeq+1, info.State.FirstSeq)
+	eventsOut := make([]BackboneEvent, 0, min(uint64(limit), info.State.Msgs))
+	for seq := first; seq != 0 && seq <= lastSeq && len(eventsOut) < limit; seq++ {
+		msg, err := c.JS.GetMsg(n.paths.Stream, seq, nats.Context(ctx))
 		if err != nil {
 			if stderrors.Is(err, nats.ErrMsgNotFound) {
 				continue
@@ -669,6 +671,9 @@ type hostEntry struct {
 	SkipBackoff int
 	SkipInLoop  int
 	RuntimeEvs  int
+
+	// Only the serialized outbound pump accesses this per-page flag.
+	checkpointPage bool
 }
 
 // ExtensionHost is the GoF Facade orchestrating backbone tailing, fault isolation,
@@ -696,7 +701,7 @@ type ExtensionHost struct {
 	entries          map[string]*hostEntry
 	entryOrder       []string
 	running          bool
-	stopCh           chan struct{}
+	cancelRun        context.CancelFunc
 	unsubSource      func()
 	unsubRuntime     func()
 	OutboundPipeline *interceptors.Pipeline
@@ -797,8 +802,8 @@ func (h *ExtensionHost) Start(ctx context.Context) error {
 		return nil
 	}
 	h.running = true
-	stopCh := make(chan struct{})
-	h.stopCh = stopCh
+	runCtx, cancel := context.WithCancel(ctx)
+	h.cancelRun = cancel
 	order := slices.Clone(h.entryOrder)
 	h.mu.Unlock()
 
@@ -828,12 +833,17 @@ func (h *ExtensionHost) Start(ctx context.Context) error {
 		return nil
 	}
 
+	// A notification is a hint to reread the durable stream. A single
+	// pending wake covers every arrival while the previous tick is busy.
+	wakes := make(chan struct{}, 1)
+	wake := func() {
+		select {
+		case wakes <- struct{}{}:
+		default:
+		}
+	}
 	if h.eventSource != nil {
-		if unsub, err := h.eventSource.Subscribe(ctx, func() {
-			go func() {
-				_ = h.SyncOnce(context.Background())
-			}()
-		}); err == nil {
+		if unsub, err := h.eventSource.Subscribe(runCtx, wake); err == nil {
 			h.mu.Lock()
 			h.unsubSource = unsub
 			h.mu.Unlock()
@@ -842,22 +852,24 @@ func (h *ExtensionHost) Start(ctx context.Context) error {
 	if h.attachRuntime && h.events != nil {
 		h.attachRuntimeEvents()
 	}
-	if err := h.SyncOnce(ctx); err != nil {
-		// faults recorded per-extension
+	tick := func() {
+		if h.syncTick(runCtx) {
+			wake()
+		}
 	}
+	tick()
 
 	go func() {
 		ticker := time.NewTicker(h.pollInterval)
 		defer ticker.Stop()
 		for {
 			select {
-			case <-stopCh:
-				return
-			case <-ctx.Done():
+			case <-runCtx.Done():
 				return
 			case <-ticker.C:
-				_ = h.SyncOnce(ctx)
+			case <-wakes:
 			}
+			tick()
 		}
 	}()
 	return nil
@@ -918,14 +930,23 @@ func (h *ExtensionHost) attachRuntimeEvents() {
 
 // SyncOnce executes a coalesced outbound + inbound replication synchronization tick.
 func (h *ExtensionHost) SyncOnce(ctx context.Context) error {
+	h.syncTick(ctx)
+	return ctx.Err()
+}
+
+// syncTick reports when another bounded pass can make progress immediately.
+func (h *ExtensionHost) syncTick(ctx context.Context) bool {
 	h.pumpMu.Lock()
 	defer h.pumpMu.Unlock()
-	h.retryPendingStarts(ctx)
-	h.pumpOutbound(ctx)
-	if h.pumpInbound(ctx) > 0 {
-		h.pumpOutbound(ctx)
+	if ctx.Err() != nil {
+		return false
 	}
-	return nil
+	h.retryPendingStarts(ctx)
+	more := h.pumpOutbound(ctx)
+	if ctx.Err() == nil && h.pumpInbound(ctx) > 0 {
+		more = h.pumpOutbound(ctx) || more
+	}
+	return more
 }
 
 func (h *ExtensionHost) retryPendingStarts(ctx context.Context) {
@@ -961,9 +982,9 @@ type readSpan struct {
 	events   []BackboneEvent
 }
 
-func (h *ExtensionHost) pumpOutbound(ctx context.Context) {
+func (h *ExtensionHost) pumpOutbound(ctx context.Context) bool {
 	if h.eventSource == nil {
-		return
+		return false
 	}
 	type todoItem struct {
 		entry *hostEntry
@@ -1017,7 +1038,7 @@ func (h *ExtensionHost) pumpOutbound(ctx context.Context) {
 		eligible = append(eligible, todoItem{entry: entry, seq: cp.Seq})
 	}
 	if len(eligible) == 0 {
-		return
+		return false
 	}
 	sort.Slice(eligible, func(i, j int) bool { return eligible[i].seq < eligible[j].seq })
 
@@ -1055,14 +1076,28 @@ func (h *ExtensionHost) pumpOutbound(ctx context.Context) {
 		return evs, eof, nil
 	}
 
+	more := false
 	for _, item := range eligible {
 		entry := item.entry
 		cursor := item.seq
 		processed := 0
 		batchExt, hasBatch := entry.Extension.(BatchExtension)
 		for processed < h.maxEventsPerTick {
+			if ctx.Err() != nil {
+				return false
+			}
 			limit := min(h.batchSize, h.maxEventsPerTick-processed)
+			// Only a file tap that can deduplicate a replay on restart may
+			// defer its checkpoint. Keep even custom page sizes bounded.
+			tap, isTap := entry.Extension.(*WiretapExtension)
+			entry.checkpointPage = isTap && tap.replayableFile()
+			if entry.checkpointPage {
+				limit = min(limit, defaultBatchSize)
+			}
 			page, eof, err := readRange(cursor, limit)
+			if ctx.Err() != nil {
+				return false
+			}
 			if err != nil {
 				if h.onError != nil {
 					h.onError(map[string]any{"phase": "backbone_read", "code": buserr.Classify(err).Code, "message": secrets.ScrubText(err.Error())})
@@ -1130,6 +1165,9 @@ func (h *ExtensionHost) pumpOutbound(ctx context.Context) {
 				}
 
 				for _, ev := range page {
+					if ctx.Err() != nil {
+						return false
+					}
 					if ev.Seq != nil && *ev.Seq <= cursor {
 						continue
 					}
@@ -1159,7 +1197,12 @@ func (h *ExtensionHost) pumpOutbound(ctx context.Context) {
 					_ = flushBatch()
 				}
 			} else {
+				pageStart := cursor
 				for _, ev := range page {
+					if ctx.Err() != nil {
+						halted = true
+						break
+					}
 					if ev.Seq != nil && *ev.Seq <= cursor {
 						continue
 					}
@@ -1173,7 +1216,7 @@ func (h *ExtensionHost) pumpOutbound(ctx context.Context) {
 					reason, _ := out["reason"].(string)
 					circOpen, _ := out["circuitOpen"].(bool)
 					if adv {
-						if !deliv && reason != "dead_lettered" && ev.Seq != nil {
+						if !entry.checkpointPage && !deliv && reason != "dead_lettered" && ev.Seq != nil {
 							seq := *ev.Seq
 							_, _ = h.store.SetCheckpoint(ctx, entry.Extension.Name(), &seq, nil)
 						}
@@ -1195,12 +1238,30 @@ func (h *ExtensionHost) pumpOutbound(ctx context.Context) {
 						break
 					}
 				}
+				// The cursor covers only the acknowledged prefix, including
+				// filtered events before a pause or delivery failure.
+				if entry.checkpointPage && cursor > pageStart {
+					if _, err := h.store.SetCheckpoint(ctx, entry.Extension.Name(), &cursor, nil); err != nil {
+						h.recordFault(entry, "checkpoint", err)
+						break
+					}
+				}
 			}
 			if halted || eof || len(page) < limit {
 				break
 			}
+			// Don't wait for a fresh publish or poll after exhausting the
+			// budget. Require durable progress to avoid spinning on a failed
+			// checkpoint or a worker that has lost its lease.
+			if processed >= h.maxEventsPerTick && cursor > item.seq {
+				cp, err := h.store.GetCheckpoint(ctx, entry.Extension.Name())
+				if err == nil && cp.Seq >= cursor {
+					more = true
+				}
+			}
 		}
 	}
+	return more
 }
 
 func (h *ExtensionHost) deliverSingle(ctx context.Context, entry *hostEntry, rawEv, prepared BackboneEvent) (advance bool, circOpen bool) {
@@ -1212,7 +1273,7 @@ func (h *ExtensionHost) deliverSingle(ctx context.Context, entry *hostEntry, raw
 	h.mu.Lock()
 	entry.Delivered++
 	h.mu.Unlock()
-	if rawEv.Seq != nil {
+	if !entry.checkpointPage && rawEv.Seq != nil {
 		seq := *rawEv.Seq
 		_, _ = h.store.SetCheckpoint(ctx, entry.Extension.Name(), &seq, nil)
 	}
@@ -1285,7 +1346,7 @@ func (h *ExtensionHost) deadLetterEvent(ctx context.Context, entry *hostEntry, e
 		"reason":    reason,
 		"attempts":  attempts,
 	})
-	if ev.Seq != nil {
+	if !entry.checkpointPage && ev.Seq != nil {
 		seq := *ev.Seq
 		_, _ = h.store.SetCheckpoint(ctx, entry.Extension.Name(), &seq, nil)
 	}
@@ -1904,11 +1965,10 @@ func (h *ExtensionHost) Health(ctx context.Context) (map[string]any, error) {
 // Stop stops tailing and shuts down all registered extensions cleanly.
 func (h *ExtensionHost) Stop(ctx context.Context) error {
 	h.mu.Lock()
-	wasRunning := h.running
 	h.running = false
-	if h.stopCh != nil {
-		close(h.stopCh)
-		h.stopCh = nil
+	if h.cancelRun != nil {
+		h.cancelRun()
+		h.cancelRun = nil
 	}
 	if h.unsubSource != nil {
 		h.unsubSource()
@@ -1920,7 +1980,6 @@ func (h *ExtensionHost) Stop(ctx context.Context) error {
 	}
 	order := slices.Clone(h.entryOrder)
 	h.mu.Unlock()
-	_ = wasRunning
 	h.pumpMu.Lock()
 	h.pumpMu.Unlock()
 

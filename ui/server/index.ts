@@ -18,11 +18,11 @@ async function main(): Promise<void> {
     });
   });
 
-  await facade.start();
-
   const shutdown = async (): Promise<void> => {
+    const closed = new Promise<void>(resolve => server.close(() => resolve()));
     await facade.stop();
-    server.close(() => process.exit(0));
+    await closed;
+    process.exit(0);
   };
 
   process.once('SIGTERM', () => {
@@ -31,6 +31,8 @@ async function main(): Promise<void> {
   process.once('SIGINT', () => {
     void shutdown();
   });
+
+  await facade.start();
 }
 
 main().catch((err: unknown) => {

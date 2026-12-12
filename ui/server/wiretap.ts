@@ -1,8 +1,9 @@
 import fs from 'node:fs';
 import { basename, dirname } from 'node:path';
-import { StringDecoder } from 'node:string_decoder';
+import { BoundedLines } from './lines.js';
 
 const readBytes = 1024 * 1024;
+const maxRecordBytes = 16 * readBytes;
 const refreshMs = 25;
 
 /**
@@ -63,9 +64,9 @@ export class WiretapTailer {
   private lastSeq = 0;
   private lastByteOffset = 0;
   private lastInode = -1;
-  private remainder = '';
-  private decoder = new StringDecoder('utf8');
+  private lines = new BoundedLines(maxRecordBytes);
   private more = false;
+  private readable = false;
 
   constructor(filePath: string) {
     this.filePath = filePath;
@@ -73,6 +74,10 @@ export class WiretapTailer {
 
   get watermark(): number {
     return this.lastSeq;
+  }
+
+  get available(): boolean {
+    return this.readable;
   }
 
   /** The directory survives a rename during log rotation. Notifications can
@@ -110,7 +115,8 @@ export class WiretapTailer {
 
   poll(): WiretapEvent[] {
     this.more = false;
-    let chunk: string;
+    this.readable = false;
+    let chunk: Buffer;
     let fd: number | undefined;
     try {
       fd = fs.openSync(this.filePath, fs.constants.O_RDONLY | fs.constants.O_NONBLOCK);
@@ -119,38 +125,37 @@ export class WiretapTailer {
       if (stat.ino !== this.lastInode || stat.size < this.lastByteOffset) {
         this.lastInode = stat.ino;
         this.lastByteOffset = 0;
-        this.remainder = '';
-        this.decoder = new StringDecoder('utf8');
+        this.lines = new BoundedLines(maxRecordBytes);
       }
-      if (stat.size === this.lastByteOffset) return [];
+      if (stat.size === this.lastByteOffset) {
+        this.readable = true;
+        return [];
+      }
       // Yield between chunks so a large backlog cannot monopolize the server.
       const length = Math.min(readBytes, stat.size - this.lastByteOffset);
       const buf = Buffer.allocUnsafe(length);
       const read = fs.readSync(fd, buf, 0, length, this.lastByteOffset);
+      this.readable = true;
       this.lastByteOffset += read;
       this.more = read > 0 && this.lastByteOffset < stat.size;
-      chunk = this.decoder.write(buf.subarray(0, read));
+      chunk = buf.subarray(0, read);
     } catch {
       return [];
     } finally {
       if (fd !== undefined) fs.closeSync(fd);
     }
 
-    const combined = this.remainder + chunk;
-    const lines = combined.split('\n');
-    this.remainder = lines.pop() ?? '';
-
     const events: WiretapEvent[] = [];
-    for (const line of lines) {
+    this.lines.push(chunk, line => {
       const trimmed = line.trim();
-      if (!trimmed) continue;
+      if (!trimmed) return;
       const parsed = parseWiretapLine(trimmed, this.lastSeq);
-      if (!parsed) continue;
+      if (!parsed) return;
       if (parsed.seq > this.lastSeq) {
         this.lastSeq = parsed.seq;
       }
       events.push(parsed);
-    }
+    });
     return events;
   }
 }

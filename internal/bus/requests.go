@@ -206,6 +206,11 @@ func WatchInbox(ctx context.Context, r *router.Router, opts WatchOptions) (int, 
 	// Only the polling loop owns these positions. Automatic receipts must
 	// revisit prior messages until their writes have succeeded.
 	filter := opts.Filter
+	if !opts.Claim {
+		// Watchers read without consuming. A safe JetStream checkpoint belongs
+		// only to this loop, even when notification claims are durable.
+		filter.DryRun = true
+	}
 	filter.After = maps.Clone(filter.After)
 	seen := map[string]struct{}{}
 	receiptDone := map[string]struct{}{}
@@ -318,8 +323,8 @@ func WatchInbox(ctx context.Context, r *router.Router, opts WatchOptions) (int, 
 		return count, context.Cause(ctx)
 	}
 
-	ticker := time.NewTicker(interval)
-	defer ticker.Stop()
+	idle := time.NewTimer(interval)
+	defer idle.Stop()
 
 	var hbTicker *time.Ticker
 	var hbCh <-chan time.Time
@@ -353,14 +358,15 @@ func WatchInbox(ctx context.Context, r *router.Router, opts WatchOptions) (int, 
 			return count, nil
 		case <-hbCh:
 			reportError(r.Identity.RenewLease(ctx))
+			continue
 		case <-wakeCh:
-			if pollOnce() {
-				return count, context.Cause(ctx)
-			}
-		case <-ticker.C:
-			if pollOnce() {
-				return count, context.Cause(ctx)
-			}
+		case <-idle.C:
 		}
+		if pollOnce() {
+			return count, context.Cause(ctx)
+		}
+		// Give a slow read a full idle interval before fallback. A wake
+		// queued during that read still gets an immediate follow-up.
+		idle.Reset(interval)
 	}
 }

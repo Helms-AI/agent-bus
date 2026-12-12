@@ -63,7 +63,7 @@ function setViewport(log: HTMLElement, initialTop: number): Viewport {
   if (!list) throw new Error('Missing message list');
   let top = initialTop;
   Object.defineProperties(log, {
-    clientHeight: { get: () => viewport.height },
+    clientHeight: { get: () => viewport.height, configurable: true },
     scrollHeight: { get: () => list.childElementCount * viewport.rowHeight + viewport.extra },
     scrollTop: {
       get: () => top,
@@ -171,6 +171,24 @@ describe('live room messages', () => {
     expect(log.scrollTop).toBe(900);
     fireEvent.click(view.getByRole('button', { name: 'Latest (1 new)' }));
     expect(highlight).toHaveBeenCalledWith('late');
+  });
+
+  it('stays pinned when an earlier reply shortens the viewport before a queued scroll event', () => {
+    const view = render(feed(roots));
+    const log = view.getByRole('log');
+    setViewport(log, 600);
+    Object.defineProperty(log, 'clientHeight', {
+      get: () => view.container.querySelector('.ab-latest') ? 260 : 300,
+    });
+    const mixed = [{ id: 'root-0', replies: ['late'] }, ...roots.slice(1), { id: 'fresh' }];
+    view.rerender(feed(mixed));
+    fireEvent.scroll(log);
+    view.rerender(feed([...mixed, { id: 'next' }]));
+    expect(log.scrollTop).toBe(940);
+    log.scrollTop -= 2;
+    fireEvent.scroll(log);
+    view.rerender(feed([...mixed, { id: 'next' }, { id: 'more' }]));
+    expect(log.scrollTop).toBe(938);
   });
 
   it('avoids querying the whole log while scrolling a full 500-message window', () => {

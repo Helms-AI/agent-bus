@@ -993,13 +993,11 @@ func (r *Router) Receive(ctx context.Context, filter ReceiveFilter) (*ReceiveRes
 		if paused, _ := r.State.IsPaused(ctx, adName); paused {
 			continue
 		}
-		floor, _ := r.State.Floor(ctx, r.Self, adName)
-		since := floor
-		if filter.IncludeHandled {
-			since = ""
-		}
+		var since string
 		if after := filter.After[adName]; filter.DryRun && after != "" {
 			since = after
+		} else if !filter.IncludeHandled {
+			since, _ = r.State.Floor(ctx, r.Self, adName)
 		}
 
 		hist, err := ad.History(ctx, adapters.HistoryFilter{
@@ -1023,41 +1021,59 @@ func (r *Router) Receive(ctx context.Context, filter ReceiveFilter) (*ReceiveRes
 		// Retry the page if a held item or admission failure could later clear.
 		canResume := filter.DryRun && filter.ExactID == "" && filter.Limit <= 0 && ad.Type() == "nats"
 		deferFloor := false
-		maxSafeCursor := floor
-		for _, rawMsg := range hist {
+		maxSafeCursor := since
+		checkedRooms := make(map[string]bool)
+		handledAt := func(i int) (string, error) {
+			if hist[i].Envelope == nil {
+				return "", nil
+			}
+			return r.State.HandledHow(ctx, r.Self, hist[i].Envelope.ID)
+		}
+		if filter.DryRun && filter.ExactID == "" {
+			handledAt = state.PrefetchDispositions(ctx, r.State, len(hist), handledAt)
+		}
+		for index, rawMsg := range hist {
 			// Exact replies and dispositions need one admitted parent. Do not
 			// perform per-row directory, room and handled-state reads for peers.
 			if filter.ExactID != "" && (rawMsg.Envelope == nil || rawMsg.Envelope.ID != filter.ExactID) {
 				continue
 			}
-			// Check cached permanent rejection first
-			if rawMsg.Envelope != nil {
-				if how, _ := r.State.HandledHow(ctx, r.Self, rawMsg.Envelope.ID); strings.HasPrefix(how, "rejected:") {
-					if filter.IncludeHandled {
-						out.Rejected = append(out.Rejected, RejectedItem{
-							ID:      rawMsg.Envelope.ID,
-							Cursor:  rawMsg.Cursor,
-							Adapter: adName,
-							Reason:  strings.TrimPrefix(how, "rejected:"),
-						})
-					}
-					if !deferFloor {
-						maxSafeCursor = rawMsg.Cursor
-					}
-					continue
+			// A single disposition read distinguishes a cached rejection,
+			// a handled message and a pending message.
+			how, err := handledAt(index)
+			if err != nil {
+				canResume = false
+				deferFloor = true
+				out.Errors = append(out.Errors, RouteFailure{Adapter: adName, Code: errors.Classify(err).Code, Error: err.Error()})
+				continue
+			}
+			if strings.HasPrefix(how, "rejected:") {
+				if filter.IncludeHandled {
+					out.Rejected = append(out.Rejected, RejectedItem{
+						ID:      rawMsg.Envelope.ID,
+						Cursor:  rawMsg.Cursor,
+						Adapter: adName,
+						Reason:  strings.TrimPrefix(how, "rejected:"),
+					})
 				}
+				if !deferFloor {
+					maxSafeCursor = rawMsg.Cursor
+				}
+				continue
 			}
 
-			// Verify transient room membership lookup if envelope references a room
-			if rawMsg.Envelope != nil && rawMsg.Envelope.Room != nil {
+			// Share only successful membership reads within this adapter's
+			// batch. A later wake or a failed read must check again.
+			if rawMsg.Envelope != nil && rawMsg.Envelope.Room != nil && !checkedRooms[*rawMsg.Envelope.Room] {
 				if rc, ok := ad.(adapters.RoomCapable); ok && ad.Capabilities().Rooms {
-					if _, mErr := rc.Members(ctx, *rawMsg.Envelope.Room); mErr != nil {
-						if errors.HasCode(mErr, "network") {
-							canResume = false
-							out.Errors = append(out.Errors, RouteFailure{Adapter: adName, Code: "network", Error: mErr.Error()})
-							deferFloor = true
-							continue
-						}
+					room := *rawMsg.Envelope.Room
+					if _, mErr := rc.Members(ctx, room); mErr == nil {
+						checkedRooms[room] = true
+					} else if meta := errors.Classify(mErr); meta.Retryable {
+						canResume = false
+						out.Errors = append(out.Errors, RouteFailure{Adapter: adName, Code: meta.Code, Error: mErr.Error()})
+						deferFloor = true
+						continue
 					}
 				}
 			}
@@ -1115,7 +1131,7 @@ func (r *Router) Receive(ctx context.Context, filter ReceiveFilter) (*ReceiveRes
 				continue
 			}
 
-			item.Handled, _ = r.State.IsHandled(ctx, r.Self, rawMsg.Envelope.ID)
+			item.Handled = how != ""
 			if item.Handled && !filter.IncludeHandled {
 				if !deferFloor {
 					maxSafeCursor = rawMsg.Cursor
@@ -1151,8 +1167,8 @@ func (r *Router) Receive(ctx context.Context, filter ReceiveFilter) (*ReceiveRes
 				maxSafeCursor = rawMsg.Cursor
 			}
 		}
-		if canAdvanceFloor && maxSafeCursor != "" && maxSafeCursor != floor {
-			_ = r.State.AdvanceFloor(ctx, r.Self, adName, floor, maxSafeCursor)
+		if canAdvanceFloor && maxSafeCursor != "" && maxSafeCursor != since {
+			_ = r.State.AdvanceFloor(ctx, r.Self, adName, since, maxSafeCursor)
 		}
 		if canResume && len(hist) != 0 {
 			if out.WatchAfter == nil {

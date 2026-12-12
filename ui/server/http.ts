@@ -153,7 +153,7 @@ export function createUiHttpServer(config: UiConfig, facade: BusBridgeFacade): h
         });
         res.write('retry: 1500\n\n');
         const unsub = facade.subscribeEvents(res, lastId, operator);
-        req.on('close', unsub);
+        res.once('close', unsub);
         return;
       }
 

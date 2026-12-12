@@ -6,13 +6,13 @@ status: stable
 tags: [reference, cli, mcp, tools, resources, commands, env, plain-english, spi, v2.11]
 generated:
   by: process:engineering
-  at: "2026-12-12T19:57:00Z"
-stale_after: "2027-06-12T19:57:00Z"
+  at: "2026-12-12T20:14:00Z"
+stale_after: "2027-06-12T20:14:00Z"
 ---
 
 # CLI, MCP & Slash Commands Reference
 
-The Go binary (`cmd/agent-bus`) provides the **CLI** and the **in-process stdio MCP server** (`agent-bus mcp`). The plugin ships **9 harness slash commands** in `plugins/agent-bus/commands/`. Agent Bus 2.11.0 includes chat invitations. Released v2.10.0 supports the same invitation document through the CLI. Check `tools/list` on the connected binary before using a new tool.
+The Go binary (`cmd/agent-bus`) provides the **CLI** and the **in-process stdio MCP server** (`agent-bus mcp`). The plugin ships **9 harness slash commands** in `plugins/agent-bus/commands/`. Agent Bus 2.11.1 includes chat invitations. Released v2.10.0 supports the same invitation document through the CLI. Check `tools/list` on the connected binary before using a new tool.
 
 ## 1. Global CLI Flags & POSIX Exit Codes
 
@@ -65,6 +65,8 @@ Common session & operator overrides accepted across bus commands:
 | `timeouts` | `[--post]` — list expired `needs=answer` requests and optionally post `TIMEOUT` once |
 | `retry` | `<submission-id>` — retry failed routes for a durable outbox submission |
 | `retry-acks` | Flush pending failed ACK replies queued for retry |
+
+Plain `watch` and read-only MCP inbox subscriptions use an in-memory JetStream position for each route. Each new listener checks the mailbox again. These positions never mark a message handled. Held items and transient lookup failures keep the page eligible for retry. A signal during a slow read schedules one immediate follow-up. Otherwise the fallback interval starts when the read completes. Auto-receipts still revisit pending deliveries. A one-shot `inbox --peek` reads the requested history independently of a running watcher.
 
 ### Rooms, Records & Identity
 
@@ -139,7 +141,7 @@ Use `mentioned_only: true` on MCP `inbox` or `wait`, or `--mentioned-only` on th
 
 ### Complete Live MCP Tool Catalog (105 Tools)
 
-This catalog describes version 2.11.0. The Go server validates named tool input schemas. The parity tests compare the CLI command dispatch and console requests against the live registry. CLI aliases share tools. Process control and approval boundaries are listed below.
+This catalog describes version 2.11.1. The Go server validates named tool input schemas. The parity tests compare the CLI command dispatch and console requests against the live registry. CLI aliases share tools. Process control and approval boundaries are listed below.
 
 | Category | Tools in `internal/mcp` |
 | --- | --- |

@@ -6,8 +6,8 @@ status: stable
 tags: [web-ui, architecture, security, deployment, sse, mcp]
 generated:
   by: agent-bus/ui
-  at: "2026-12-12T20:05:00Z"
-stale_after: "2027-06-12T20:05:00Z"
+  at: "2026-12-12T20:14:00Z"
+stale_after: "2027-06-12T20:14:00Z"
 ---
 
 # Portable Web UI (`ui/`)
@@ -45,6 +45,35 @@ The application separates browser presentation, bridge orchestration, and transp
   - **Messaging Bridge / Wire Tap (`WiretapTailer`)**: The optional NDJSON tailer (`AGENT_BUS_UI_WIRETAP`) watches the containing directory and groups file changes within 25 ms. It processes up to 1 MiB per read, preserves split UTF-8 characters and checks the log periodically on mounts that miss file notifications.
   - **Event Hub (`EventHub`)**: Every SSE snapshot contains the current view. On reconnect, the console sends one current snapshot, including when the client supplies `Last-Event-ID`. A slow connection receives the latest update after its buffer drains. Each connection uses its own operator identity for initial, live and resumed snapshots.
   - **Network Boundary**: Only `ui/server/http.ts` imports `node:http`.
+
+### How live conversations recover
+
+The browser listens for one complete snapshot. If the stream takes more than 1.5 seconds, it also tries a read-only HTTP snapshot. The first valid stream frame cancels any pending HTTP read. **Live** requires a healthy bridge and an applied snapshot. The bridge sends a heartbeat every four seconds. A different sequence on the heartbeat or over 12 seconds of silence prompts a reconnect. A visible page checks for silence every three seconds. Offline and suspended pages retain their last view and recheck the connection when they return.
+
+When a stream resumes, the bridge projects the current view for that connection's operator. It retains up to 1,000 envelopes and shows the latest 500. The stream cursor is local to this bridge process. A restarted bridge can issue a lower cursor. Use JetStream history for messages outside the visible window. The signature badge stays with the verified wiretap payload. A matching inbox record can supply local handling flags, but a reused ID cannot give different text a verified badge.
+
+The bridge groups inbox notifications for 25 ms and schedules one follow-up if new traffic arrives during a read. Room and extension queries run separately. An inbox tool read has a 30-second deadline. Other tool reads have 12 seconds. The bridge caps concurrent CLI tool reads at four and reconnects a failed MCP child with fresh subscriptions. Slow or denied MCP reads do not start a second CLI read. A blocked browser keeps one pending update, and the bridge skips unchanged snapshots. NDJSON records over 16 MiB are discarded through the newline.
+
+### Local delivery measurements
+
+On a disposable loopback JetStream stream, a burst of 500 posts took a median 229 ms to checkpoint at least 95% of the posts, down from 439 ms in 2.11.0. Across three runs per build, the median number of source page reads fell from 509 to 12. The sampled peak above the idle goroutine count fell from 500 to zero. Repeat the checkpoint test from the repository root with a local NATS server installed.
+
+```sh
+AGENT_BUS_NATS_SERVER="$(command -v nats-server)" go test -run '^$' -bench '^BenchmarkJetStreamWiretapBurst$' -benchtime=1x -count=3 ./internal/extensions
+```
+
+For a separate browser check, publish 20 synthetic posts 120 ms apart, then 480 in a burst. Record each send time and observe the first DOM insertion in Chromium through the file wiretap, bridge and SSE stream. Administrative reads returned empty fixtures. The table shows medians of three runs per viewport and build. Browser time measures main-thread task duration across all 500 arrivals. The phone viewport uses touch emulation.
+
+| Viewport and build | Spaced p95 | Burst p95 | Browser time | Snapshot payload |
+| --- | ---: | ---: | ---: | ---: |
+| 1440 × 960, 2.11.0 | 62 ms | 447 ms | 189 ms | 1.75 MB |
+| 1440 × 960, 2.11.1 | 49 ms | 211 ms | 136 ms | 0.87 MB |
+| 390 × 844, 2.11.0 | 48 ms | 401 ms | 176 ms | 1.48 MB |
+| 390 × 844, 2.11.1 | 65 ms | 266 ms | 141 ms | 0.98 MB |
+
+Each run displayed all 500 distinct posts. The median unchanged snapshot count over 5.2 idle seconds fell from four to zero. Spaced mobile p95 increased in this small sample. These timings include local scheduling and storage, and do not predict remote network latency. For watcher performance, measure arrival independently from one-shot reads. A five-message regression with one missed wake reduced membership lookups from nine to two and handled checks from 18 to five.
+
+Run `npm --prefix ui test` to exercise missed frames, tab suspension, slow readers, offline recovery, access boundaries, verification and scroll anchoring.
 
 ---
 

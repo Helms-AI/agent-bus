@@ -25,6 +25,7 @@ import (
 	"github.com/ryanhelms/agent-bus/internal/reactions"
 	"github.com/ryanhelms/agent-bus/internal/router"
 	"github.com/ryanhelms/agent-bus/internal/secrets"
+	"github.com/ryanhelms/agent-bus/internal/state"
 )
 
 // SendOptions parameterizes Send.
@@ -146,6 +147,12 @@ type InboxOptions struct {
 	Limit          int
 }
 
+func replyCandidate(item router.InboxItem) bool {
+	e := item.Envelope
+	return e != nil && item.Kind != "person" && e.Needs == "none" &&
+		e.ReplyTo != nil && *e.ReplyTo != "" && (e.Marker == "ANSWER" || e.Marker == "ACK")
+}
+
 // Inbox reads and classifies messages without code duplication between CLI and MCP.
 // Plain ANSWER/ACK replies to messages sent by this identity are auto-closed once read
 // unless Peek, IncludeHandled, or MetadataOnly is set.
@@ -179,22 +186,14 @@ func (c *Context) Inbox(ctx context.Context, opts InboxOptions) (*router.Receive
 
 	replyIDs := map[string]bool{}
 	closedIDs := map[string]bool{}
-	if len(rcv.Messages) > 0 {
+	if slices.ContainsFunc(rcv.Messages, replyCandidate) {
 		sent, _, _ := c.Router.SentMessages(ctx)
 		var closingItems []router.InboxItem
 		var closingEnvs []*envelope.Envelope
 		byID := map[string]router.InboxItem{}
 		for _, m := range rcv.Messages {
 			e := m.Envelope
-			if e == nil {
-				continue
-			}
-			isOwnReply := m.Kind != "person" &&
-				e.Needs == "none" &&
-				e.ReplyTo != nil &&
-				*e.ReplyTo != "" &&
-				(e.Marker == "ANSWER" || e.Marker == "ACK")
-			if isOwnReply {
+			if replyCandidate(m) {
 				if parent, own := sent[*e.ReplyTo]; own && parent.MatchesReply(m) {
 					replyIDs[e.ID] = true
 					if !opts.Peek && !opts.IncludeHandled && !m.Handled {
@@ -237,8 +236,15 @@ func (c *Context) Inbox(ctx context.Context, opts InboxOptions) (*router.Receive
 		}
 	}
 
+	deferredAt := state.PrefetchDispositions(ctx, c.State, len(rcv.Messages), func(i int) (bool, error) {
+		m := rcv.Messages[i]
+		if m.Envelope == nil || m.Handled || c.State == nil {
+			return false, nil
+		}
+		return c.State.IsDeferred(ctx, c.Router.Self, m.Envelope.ID)
+	})
 	rows := make([]map[string]any, 0, len(rcv.Messages))
-	for _, m := range rcv.Messages {
+	for index, m := range rcv.Messages {
 		if m.Envelope == nil {
 			continue
 		}
@@ -253,12 +259,10 @@ func (c *Context) Inbox(ctx context.Context, opts InboxOptions) (*router.Receive
 		row["cursor"] = m.Cursor
 		row["held"] = m.Held
 		row["handled"] = m.Handled
-		if !m.Handled && c.State != nil {
-			if deferred, err := c.State.IsDeferred(ctx, c.Router.Self, m.Envelope.ID); err != nil {
-				return nil, nil, err
-			} else if deferred {
-				row["disposition"] = "deferred"
-			}
+		if deferred, err := deferredAt(index); err != nil {
+			return nil, nil, err
+		} else if deferred {
+			row["disposition"] = "deferred"
 		}
 		row["kind"] = kind
 		if m.SignatureVerified {

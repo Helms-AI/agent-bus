@@ -29,6 +29,41 @@ type KVRows interface {
 
 const kvFetchConcurrency = 16
 
+// DispositionLookup reads the handled marker or deferred flag for a row in
+// an immutable inbox batch. The caller still owns filtering and admission.
+type DispositionLookup[T string | bool] func(index int) (T, error)
+
+// PrefetchDispositions overlaps independent KV reads on the same connection.
+// Return errors at their original row so a failed read cannot be mistaken for
+// an unhandled message. Other stores retain sequential, on-demand reads.
+func PrefetchDispositions[T string | bool](ctx context.Context, store Store, count int, read DispositionLookup[T]) DispositionLookup[T] {
+	if _, ok := store.(*KVState); !ok || count < 2 {
+		return read
+	}
+	type result struct {
+		value T
+		err   error
+	}
+	results := make([]result, count)
+	workers := min(count, kvFetchConcurrency)
+	var wg sync.WaitGroup
+	for start := range workers {
+		wg.Go(func() {
+			for i := start; i < count && ctx.Err() == nil; i += workers {
+				results[i].value, results[i].err = read(i)
+			}
+		})
+	}
+	wg.Wait()
+	return func(i int) (T, error) {
+		if err := ctx.Err(); err != nil {
+			var zero T
+			return zero, err
+		}
+		return results[i].value, results[i].err
+	}
+}
+
 // FetchKVValues reads multiple keys from KVRows using bounded concurrency over
 // the shared connection so remote NATS JetStream scans avoid N sequential WAN RTTs
 // without requiring consumer creation grants.

@@ -277,6 +277,13 @@ export function Feed<TItem, TChild = TItem>({
     reconcilePosition();
   }, [entriesSignature, scopeKey, status]);
 
+  // Inserting the earlier-reply button can shrink the viewport before the
+  // previous scroll event fires. Realign before that event can unpin it.
+  const showLatest = unseen.length > 0 || !following;
+  useLayoutEffect(() => {
+    if (pinnedRef.current) reconcilePosition();
+  }, [showLatest]);
+
   useLayoutEffect(() => {
     if (jumpNonce === lastJumpNonceRef.current) return;
     lastJumpNonceRef.current = jumpNonce;
@@ -363,7 +370,7 @@ export function Feed<TItem, TChild = TItem>({
         </div>
       </div>
 
-      {unseen.length > 0 || !following ? (
+      {showLatest ? (
         <div className="ab-latest" aria-live="polite" aria-atomic="true">
           <Button
             variant="primary"

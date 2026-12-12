@@ -1,9 +1,23 @@
 import { execFile, spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import { promisify } from 'node:util';
 import { parseOperatorHandle, type UiConfig } from './config.js';
+import { BoundedLines } from './lines.js';
 import { scrubText } from './scrub.js';
 
 const execFileAsync = promisify(execFile);
+const maxCliReads = 4;
+
+function readTimeout(name: string): number {
+  // An inbox peek can include history and verification across remote adapters.
+  return name === 'inbox' ? 30000 : 12000;
+}
+
+interface QueuedRead {
+  readonly start: () => void;
+  readonly reject: (error: Error) => void;
+}
+
+class UnsupportedTool extends Error {}
 
 /**
  * GoF Strategy + EIP Channel Adapter:
@@ -114,13 +128,22 @@ export function buildBusChildEnv(
 export class CliBusSource implements BusSource {
   readonly kind = 'cli' as const;
   private readonly config: UiConfig;
+  private activeReads = 0;
+  private readonly waiting: QueuedRead[] = [];
+  private controller = new AbortController();
 
   constructor(config: UiConfig) {
     this.config = config;
   }
 
-  async start(): Promise<void> {}
-  async stop(): Promise<void> {}
+  async start(): Promise<void> {
+    if (this.controller.signal.aborted) this.controller = new AbortController();
+  }
+
+  async stop(): Promise<void> {
+    this.controller.abort();
+    for (const read of this.waiting.splice(0)) read.reject(new Error('CLI source stopped'));
+  }
 
   onResourceUpdated(_handler: (uri: string) => void): () => void {
     return () => {};
@@ -131,11 +154,26 @@ export class CliBusSource implements BusSource {
     if (!mapper) {
       throw new Error(`CLI fallback does not support tool "${name}"`);
     }
-    const cliArgs = mapper(args);
-    return this.runCli<T>(cliArgs, { allowExit4: name === 'doctor' || name === 'extension_health' });
+    if (this.controller.signal.aborted) throw new Error('CLI source stopped');
+    if (this.activeReads >= maxCliReads) {
+      await new Promise<void>((start, reject) => { this.waiting.push({ start, reject }); });
+    } else {
+      this.activeReads++;
+    }
+    try {
+      return await this.runCli<T>(mapper(args), {
+        allowExit4: name === 'doctor' || name === 'extension_health',
+        timeoutMs: readTimeout(name),
+      });
+    } finally {
+      const next = this.waiting.shift();
+      if (next) next.start();
+      else this.activeReads--;
+    }
   }
 
   async runCli<T>(args: readonly string[], options: CliRunOptions = {}): Promise<T> {
+    if (this.controller.signal.aborted) throw new Error('CLI source stopped');
     const fullArgs: string[] = [];
     if (this.config.profile) {
       fullArgs.push('--profile', this.config.profile);
@@ -147,6 +185,7 @@ export class CliBusSource implements BusSource {
     try {
       const { stdout } = await execFileAsync(this.config.busBin, fullArgs, {
         env,
+        signal: this.controller.signal,
         timeout: options.timeoutMs ?? 12000,
         maxBuffer: 8 * 1024 * 1024,
       });
@@ -208,9 +247,10 @@ export class McpBusSource implements BusSource {
   private readonly cliFallback: CliBusSource;
   private child: ChildProcessWithoutNullStreams | null = null;
   private nextId = 1;
+  private responses = 0;
   private readonly pending = new Map<number, PendingRpc>();
   private readonly listeners = new Set<(uri: string) => void>();
-  private lineBuffer = '';
+  private ready = false;
   private stopped = false;
   private readyPromise: Promise<void> | null = null;
   private restartTimer: ReturnType<typeof setTimeout> | null = null;
@@ -218,6 +258,10 @@ export class McpBusSource implements BusSource {
   constructor(config: UiConfig, cliFallback: CliBusSource) {
     this.config = config;
     this.cliFallback = cliFallback;
+  }
+
+  get connected(): boolean {
+    return this.ready;
   }
 
   async start(): Promise<void> {
@@ -231,12 +275,7 @@ export class McpBusSource implements BusSource {
       clearTimeout(this.restartTimer);
       this.restartTimer = null;
     }
-    this.rejectAllPending(new Error('MCP source stopped'));
-    if (this.child) {
-      this.child.kill('SIGTERM');
-      this.child = null;
-    }
-    this.readyPromise = null;
+    this.disconnect(new Error('MCP source stopped'));
   }
 
   onResourceUpdated(handler: (uri: string) => void): () => void {
@@ -252,7 +291,7 @@ export class McpBusSource implements BusSource {
 
   async callTool<T>(name: string, args: Record<string, unknown> = {}): Promise<T> {
     await this.ensureConnected();
-    const res = (await this.rpc('tools/call', { name, arguments: args }, 12000)) as {
+    const res = (await this.rpc('tools/call', { name, arguments: args }, readTimeout(name))) as {
       isError?: boolean;
       content?: Array<{ type?: string; text?: string }>;
     };
@@ -260,16 +299,32 @@ export class McpBusSource implements BusSource {
   }
 
   private async ensureConnected(): Promise<void> {
-    if (this.child && this.readyPromise) {
-      return this.readyPromise;
-    }
-    this.readyPromise = this.spawnAndHandshake();
+    if (this.stopped) throw new Error('MCP source stopped');
+    if (this.readyPromise) return this.readyPromise;
+    const handshake = this.spawnAndHandshake();
+    this.readyPromise = handshake;
     try {
-      await this.readyPromise;
+      await handshake;
+      if (this.readyPromise !== handshake) throw new Error('MCP session closed');
+      this.ready = true;
     } catch (err) {
-      this.readyPromise = null;
+      if (this.readyPromise === handshake) this.disconnect(new Error('MCP handshake failed'));
       throw err;
     }
+  }
+
+  private disconnect(error: Error): void {
+    const child = this.child;
+    this.ready = false;
+    this.child = null;
+    this.readyPromise = null;
+    this.rejectAllPending(error);
+    if (child && child.exitCode === null && !child.killed) child.kill('SIGTERM');
+    if (this.stopped || this.restartTimer) return;
+    this.restartTimer = setTimeout(() => {
+      this.restartTimer = null;
+      void this.ensureConnected().catch(() => {});
+    }, 2000);
   }
 
   private async spawnAndHandshake(): Promise<void> {
@@ -284,40 +339,26 @@ export class McpBusSource implements BusSource {
       stdio: ['pipe', 'pipe', 'pipe'],
     });
     this.child = child;
-    this.lineBuffer = '';
-
-    child.stdout.setEncoding('utf8');
-    child.stdout.on('data', (chunk: string) => {
-      this.lineBuffer += chunk;
-      const lines = this.lineBuffer.split('\n');
-      this.lineBuffer = lines.pop() ?? '';
-      for (const line of lines) {
-        const trimmed = line.trim();
-        if (trimmed) this.handleLine(trimmed);
-      }
+    // A single inbox response can span many pipe reads. Scope the decoder
+    // to this process so late bytes from a replaced child are ignored.
+    const lines = new BoundedLines(64 * 1024 * 1024);
+    child.stdout.on('data', (chunk: Buffer) => {
+      if (this.child === child) lines.push(chunk, line => this.handleLine(line));
     });
 
     child.stderr.on('data', () => {
       // ignore diagnostic stderr to keep stdio clean
     });
 
-    child.on('exit', () => {
-      if (this.child === child) {
-        this.child = null;
-        this.readyPromise = null;
-      }
-      this.rejectAllPending(new Error('MCP subprocess exited'));
-      if (!this.stopped && !this.restartTimer) {
-        this.restartTimer = setTimeout(() => {
-          this.restartTimer = null;
-          void this.ensureConnected().catch(() => {});
-        }, 2000);
-      }
-    });
-
-    child.on('error', (err) => {
-      this.rejectAllPending(new Error(scrubText(err.message)));
-    });
+    const failed = (err: Error): void => {
+      if (this.child === child) this.disconnect(new Error(scrubText(err.message)));
+    };
+    child.once('exit', () => failed(new Error('MCP subprocess exited')));
+    child.stdout.once('end', () => failed(new Error('MCP output closed')));
+    child.on('error', failed);
+    child.stdin.on('error', failed);
+    child.stdout.on('error', failed);
+    child.stderr.on('error', failed);
 
     await this.rpc(
       'initialize',
@@ -329,10 +370,12 @@ export class McpBusSource implements BusSource {
       10000,
     );
 
+    if (this.child !== child) throw new Error('MCP session closed');
     this.notify('notifications/initialized', {});
 
     // Subscribe to push resources (best effort; non-fatal if mode is local or unconfigured)
     for (const uri of ['agent-bus://inbox/unread', 'agent-bus://protocol/active']) {
+      if (this.child !== child) throw new Error('MCP session closed');
       try {
         await this.rpc('resources/subscribe', { uri }, 5000);
       } catch {
@@ -353,9 +396,17 @@ export class McpBusSource implements BusSource {
         return;
       }
       const id = this.nextId++;
+      const responses = this.responses;
       const timer = setTimeout(() => {
         this.pending.delete(id);
-        reject(new Error(`MCP request "${method}" timed out`));
+        const error = new Error(`MCP request "${method}" timed out`);
+        reject(error);
+        if (method === 'tools/call') {
+          this.notify('notifications/cancelled', { requestId: id });
+          // A slow inbox should not restart a responsive bridge. If nothing
+          // answered during the entire inbox deadline, replace this session.
+          if (params['name'] === 'inbox' && responses === this.responses) this.disconnect(error);
+        }
       }, timeoutMs);
 
       this.pending.set(id, { resolve, reject, timer });
@@ -382,14 +433,17 @@ export class McpBusSource implements BusSource {
     } catch {
       return;
     }
+    if (!msg || typeof msg !== 'object') return;
 
     if (typeof msg.id === 'number') {
       const slot = this.pending.get(msg.id);
       if (!slot) return;
+      this.responses++;
       clearTimeout(slot.timer);
       this.pending.delete(msg.id);
       if (msg.error) {
-        slot.reject(new Error(scrubText(msg.error.message ?? 'MCP error')));
+        const message = scrubText(msg.error.message ?? 'MCP error');
+        slot.reject(message === 'Unknown tool' ? new UnsupportedTool(message) : new Error(message));
       } else {
         slot.resolve(msg.result);
       }
@@ -420,7 +474,6 @@ export class McpBusSource implements BusSource {
 export class HybridBusSource implements BusSource {
   private readonly mcp: McpBusSource;
   private readonly cli: CliBusSource;
-  private mcpHealthy = false;
 
   constructor(config: UiConfig) {
     this.cli = new CliBusSource(config);
@@ -428,21 +481,19 @@ export class HybridBusSource implements BusSource {
   }
 
   get kind(): 'mcp' | 'cli' {
-    return this.mcpHealthy ? 'mcp' : 'cli';
+    return this.mcp.connected ? 'mcp' : 'cli';
   }
 
   async start(): Promise<void> {
     try {
-      await this.mcp.start();
-      this.mcpHealthy = true;
+      await Promise.all([this.cli.start(), this.mcp.start()]);
     } catch {
-      this.mcpHealthy = false;
+      // CLI serves new reads until MCP reconnects and re-subscribes.
     }
   }
 
   async stop(): Promise<void> {
-    await this.mcp.stop();
-    await this.cli.stop();
+    await Promise.all([this.mcp.stop(), this.cli.stop()]);
   }
 
   onResourceUpdated(handler: (uri: string) => void): () => void {
@@ -450,19 +501,12 @@ export class HybridBusSource implements BusSource {
   }
 
   async callTool<T>(name: string, args: Record<string, unknown> = {}): Promise<T> {
-    if (this.mcpHealthy) {
+    if (this.mcp.connected) {
       try {
         return await this.mcp.callTool<T>(name, args);
       } catch (err) {
-        if (name === 'nats_grants' || name === 'extension_supervisor_status') {
-          throw err;
-        }
-        // Fallback to CLI when MCP cannot answer
-        try {
-          return await this.cli.callTool<T>(name, args);
-        } catch {
-          throw err;
-        }
+        // Never duplicate a slow read or retry a denied operation via CLI.
+        if (!(err instanceof UnsupportedTool) || !TOOL_TO_CLI[name] || name === 'extension_supervisor_status') throw err;
       }
     }
     return this.cli.callTool<T>(name, args);

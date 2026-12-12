@@ -1,3 +1,5 @@
+import { isDeepStrictEqual } from 'node:util';
+import { Reconciliation } from './reconciliation.js';
 import { readAttention, roomAudience } from './attention.js';
 import type { UiConfig } from './config.js';
 import type { BusSource } from './bus-source.js';
@@ -102,6 +104,16 @@ function parseFsmState(raw: unknown): ExtensionState | null {
   return VALID_FSM_STATES.has(s as ExtensionState) ? (s as ExtensionState) : null;
 }
 
+function sameContent(previous: UiSnapshot, current: UiSnapshot): boolean {
+  return isDeepStrictEqual({ ...previous, ts: current.ts, lastSyncAt: current.lastSyncAt }, current);
+}
+
+function chronological(a: EnvelopeRecord, b: EnvelopeRecord): number {
+  // RFC 3339 fractions can omit trailing zeroes. String order can put a
+  // later arrival before its parent. Keep wire order within a millisecond.
+  return Date.parse(a.ts) - Date.parse(b.ts) || a.seq - b.seq;
+}
+
 export class BusBridgeFacade {
   private readonly config: UiConfig;
   private readonly source: BusSource;
@@ -110,9 +122,8 @@ export class BusBridgeFacade {
   private readonly bootedAt = new Date().toISOString();
 
   private ready = false;
-  private connected = false;
   private lastSyncAt: string | null = null;
-  private lastError: string | null = null;
+  private sourceError: string | null = null;
 
   private statusSummary: StatusSummary = {
     version: null,
@@ -136,8 +147,11 @@ export class BusBridgeFacade {
   };
   private updates: UpdateStatus = { currentVersion: null, latestVersion: null, updateAvailable: false };
   private identities: IdentityRecord[] = [];
+  private readonly identityByAddress = new Map<string, IdentityRecord>();
+  private readonly identityByAlias = new Map<string, IdentityRecord | null>();
   private readonly roomsMap = new Map<string, RoomRecord>();
   private readonly envelopesMap = new Map<string, EnvelopeRecord>();
+  private readonly verifiedTapIds = new Set<string>();
   private openRequestIds: string[] = [];
   private readonly awaiting = new Map<string, string[]>();
   private timeoutIds: string[] = [];
@@ -158,7 +172,15 @@ export class BusBridgeFacade {
   private stopWiretap: (() => void) | null = null;
   private heartbeatTimer: ReturnType<typeof setInterval> | null = null;
   private unsubResource: (() => void) | null = null;
-  private refreshInFlight: Promise<void> | null = null;
+  private stopped = false;
+  private publishTimer: ReturnType<typeof setTimeout> | null = null;
+  private readonly conversations = new Reconciliation(() => this.refreshConversations(), error => {
+    this.sourceError = scrubLogLine(error);
+    this.schedulePublish();
+  });
+  private readonly details = new Reconciliation(() => this.refreshDetails(), () => {
+    // Keep the previous auxiliary data and retry on the next poll.
+  });
 
   constructor(config: UiConfig, source: BusSource) {
     this.config = config;
@@ -167,38 +189,72 @@ export class BusBridgeFacade {
   }
 
   async start(): Promise<void> {
-    await this.source.start();
-    this.unsubResource = this.source.onResourceUpdated(() => {
-      void this.refreshAll().then(() => {
-        this.hub.emitSnapshot(this.getSnapshot());
-      });
-    });
-
-    await this.refreshAll();
-    this.pollWiretap();
-    this.hub.emitSnapshot(this.getSnapshot());
-
+    this.stopped = false;
     this.heartbeatTimer = setInterval(() => this.hub.heartbeat(), 4000);
+    if (this.pollWiretap()) this.publish();
     if (this.wiretap) {
       this.stopWiretap = this.wiretap.follow(() => {
-        if (this.pollWiretap()) {
-          this.hub.emitSnapshot(this.getSnapshot());
-        }
+        if (this.pollWiretap()) this.publish();
       }, this.config.wiretapPollMs);
     }
+    await this.source.start();
+    if (this.stopped) return;
+    this.unsubResource = this.source.onResourceUpdated(uri => {
+      if (uri === 'agent-bus://inbox/unread') this.conversations.request();
+      else this.details.request();
+    });
     this.pollTimer = setInterval(() => {
-      void this.refreshAll().then(() => {
-        this.hub.emitSnapshot(this.getSnapshot());
-      });
+      this.conversations.poll();
+      this.details.poll();
     }, this.config.pollIntervalMs);
+    await this.refreshAll();
+    this.publish();
   }
 
   async stop(): Promise<void> {
+    this.stopped = true;
     if (this.heartbeatTimer) clearInterval(this.heartbeatTimer);
+    this.heartbeatTimer = null;
     this.stopWiretap?.();
+    this.stopWiretap = null;
     if (this.pollTimer) clearInterval(this.pollTimer);
-    if (this.unsubResource) this.unsubResource();
+    if (this.publishTimer) clearTimeout(this.publishTimer);
+    this.publishTimer = null;
+    this.unsubResource?.();
+    this.unsubResource = null;
+    this.conversations.cancelPending();
+    this.details.cancelPending();
+    this.hub.close();
     await this.source.stop();
+  }
+
+  // Batch overlapping reads, but let the inbox reach the client even if
+  // extension or room membership queries are still outstanding.
+  private schedulePublish(): void {
+    if (this.heartbeatTimer && !this.publishTimer) {
+      this.publishTimer = setTimeout(() => this.publish(), 25);
+    }
+  }
+
+  private publish(force = false): void {
+    if (this.publishTimer) clearTimeout(this.publishTimer);
+    this.publishTimer = null;
+    if (!this.stopped) this.hub.emitSnapshot(this.getSnapshot(), force ? undefined : sameContent);
+  }
+
+  private get needsInbox(): boolean {
+    return this.config.mode === 'operator' && this.config.configuredOperator !== null;
+  }
+
+  private get lastError(): string | null {
+    if (this.sourceError) return this.sourceError;
+    return !this.needsInbox && this.wiretap && !this.wiretap.available
+      ? 'Room wiretap unavailable'
+      : null;
+  }
+
+  private get connected(): boolean {
+    return this.ready && !this.stopped && !this.lastError;
   }
 
   subscribeEvents(
@@ -251,7 +307,6 @@ export class BusBridgeFacade {
   }
 
   getSnapshot(actingOperator: OperatorAttribution | null = this.config.configuredOperator): UiSnapshot {
-    this.pollWiretap();
     const viewersByRoom = new Map<string, RoomViewer[]>();
     for (const id of this.identities) {
       if (id.active && id.viewingRoom) {
@@ -279,6 +334,8 @@ export class BusBridgeFacade {
     // G1: Join sender attribution dynamically at snapshot/read time so envelopes
     // ingested before identity_list loads resolve operator attribution accurately.
     const envelopes = [...this.envelopesMap.values()]
+      .sort(chronological)
+      .slice(-500)
       .map((e) => {
         const matched = this.findIdentity(e.from);
         const actorKind = matched
@@ -296,9 +353,7 @@ export class BusBridgeFacade {
           timedOut: e.timedOut || timeoutSet.has(e.id),
           ...(e.responders?.length && this.awaiting.has(e.id) ? { awaiting: this.awaiting.get(e.id)! } : {}),
         };
-      })
-      .sort((a, b) => a.ts.localeCompare(b.ts) || a.seq - b.seq)
-      .slice(-500);
+      });
 
     const archivedInMap = rooms.filter((r) => r.state === 'archived').length;
 
@@ -339,67 +394,44 @@ export class BusBridgeFacade {
   }
 
   async refreshAll(): Promise<void> {
-    if (this.refreshInFlight) return this.refreshInFlight;
-    this.refreshInFlight = this.doRefreshAll();
-    try {
-      await this.refreshInFlight;
-    } finally {
-      this.refreshInFlight = null;
-    }
+    if (!this.stopWiretap) this.pollWiretap();
+    await Promise.all([this.conversations.run(), this.details.run()]);
   }
 
-  private async doRefreshAll(): Promise<void> {
+  private async refreshConversations(): Promise<void> {
     const passiveArgs = this.config.mode === 'readonly' ? { no_register: true } : {};
-    // Strictly read-only tools — never calls identity_ensure or mutating commands.
-    const results = await Promise.allSettled([
+    const core = Promise.allSettled([
       this.source.callTool<unknown>('status', passiveArgs),
       this.source.callTool<unknown>('identity_list'),
-      this.source.callTool<unknown>('room_list', passiveArgs),
+    ]);
+    const mailbox = Promise.allSettled([
       this.source.callTool<unknown>('inbox', { all: true, peek: true, limit: 250 }),
       this.source.callTool<unknown>('requests'),
       this.source.callTool<unknown>('timeouts'),
-      this.source.callTool<unknown>('records', { action: 'list' }),
-      this.source.callTool<unknown>('protocol_show'),
-      this.source.callTool<unknown>('protocol_versions'),
-      this.source.callTool<unknown>('protocol_status', { agents: true }),
-      this.source.callTool<unknown>('extension_list'),
-      this.source.callTool<unknown>('extension_supervisor_status'),
-      this.source.callTool<unknown>('enroll_pending'),
-      this.source.callTool<unknown>('enroll_auto_status'),
-      this.source.callTool<unknown>('service_status'),
-      this.source.callTool<unknown>('update_status'),
     ]);
-
-    const [
-      statusRes,
-      peersRes,
-      roomsRes,
-      inboxRes,
-      reqRes,
-      toRes,
-      recRes,
-      protoShowRes,
-      protoVerRes,
-      protoStatusRes,
-      extRes,
-      extSupRes,
-      enrollPendRes,
-      enrollAutoRes,
-      svcRes,
-      updRes,
-    ] = results;
-
+    const [statusRes, peersRes] = await core;
+    if (this.stopped) return;
     if (peersRes?.status === 'fulfilled') {
-      this.identities = this.normalizeIdentities(peersRes.value);
+      this.indexIdentities(this.normalizeIdentities(peersRes.value));
     }
     if (statusRes?.status === 'fulfilled') {
       const parsed = this.normalizeStatus(statusRes.value);
       this.statusSummary = parsed.summary;
       this.adapters = parsed.adapters;
     }
-    if (roomsRes?.status === 'fulfilled') {
-      this.mergeRooms(roomsRes.value);
+    // A passive room observer may have no permission to read an inbox.
+    // Report the core source and let wiretap traffic flow independently.
+    const failure = statusRes.status === 'rejected' && peersRes.status === 'rejected'
+      ? scrubLogLine(statusRes.reason ?? peersRes.reason ?? 'Bus source unavailable')
+      : null;
+    if (failure || !this.needsInbox) {
+      this.sourceError = failure;
+      this.ready = true;
+      if (!failure) this.lastSyncAt = new Date().toISOString();
+      this.schedulePublish();
     }
+    const [inboxRes, reqRes, toRes] = await mailbox;
+    if (this.stopped) return;
     if (inboxRes?.status === 'fulfilled') {
       this.mergeEnvelopes(inboxRes.value);
     }
@@ -416,6 +448,34 @@ export class BusBridgeFacade {
     }
     if (toRes?.status === 'fulfilled') {
       this.timeoutIds = this.extractIdList(toRes.value, 'timeouts');
+    }
+    this.sourceError = failure ?? (this.needsInbox && inboxRes.status === 'rejected'
+      ? `Inbox unavailable (${scrubLogLine(inboxRes.reason)})`
+      : null);
+    if (!this.sourceError) this.lastSyncAt = new Date().toISOString();
+    this.ready = true;
+    this.schedulePublish();
+  }
+
+  private async refreshDetails(): Promise<void> {
+    const passiveArgs = this.config.mode === 'readonly' ? { no_register: true } : {};
+    const [roomsRes, recRes, protoShowRes, protoVerRes, protoStatusRes, extRes, extSupRes,
+      enrollPendRes, enrollAutoRes, svcRes, updRes] = await Promise.allSettled([
+      this.source.callTool<unknown>('room_list', passiveArgs),
+      this.source.callTool<unknown>('records', { action: 'list' }),
+      this.source.callTool<unknown>('protocol_show'),
+      this.source.callTool<unknown>('protocol_versions'),
+      this.source.callTool<unknown>('protocol_status', { agents: true }),
+      this.source.callTool<unknown>('extension_list'),
+      this.source.callTool<unknown>('extension_supervisor_status'),
+      this.source.callTool<unknown>('enroll_pending'),
+      this.source.callTool<unknown>('enroll_auto_status'),
+      this.source.callTool<unknown>('service_status'),
+      this.source.callTool<unknown>('update_status'),
+    ]);
+    if (this.stopped) return;
+    if (roomsRes?.status === 'fulfilled') {
+      this.mergeRooms(roomsRes.value);
     }
     if (recRes?.status === 'fulfilled') {
       this.records = this.normalizeRecords(recRes.value);
@@ -480,16 +540,7 @@ export class BusBridgeFacade {
       }
     }
 
-    const coreOk = statusRes?.status === 'fulfilled' || peersRes?.status === 'fulfilled';
-    this.connected = coreOk;
-    this.lastError = coreOk
-      ? null
-      : scrubText(
-          (statusRes?.status === 'rejected' ? statusRes.reason : null) ??
-            (peersRes?.status === 'rejected' ? peersRes.reason : 'disconnected'),
-        );
-    this.lastSyncAt = new Date().toISOString();
-    this.ready = true;
+    this.schedulePublish();
   }
 
   async runDoctor(offline = false): Promise<DoctorReport> {
@@ -503,7 +554,7 @@ export class BusBridgeFacade {
       const report = this.normalizeDoctor(raw);
       this.doctorReport = report;
       this.lastDoctorAt = Date.now();
-      this.hub.emitSnapshot(this.getSnapshot());
+      this.publish(true);
       return report;
     })();
     try {
@@ -522,7 +573,7 @@ export class BusBridgeFacade {
       .filter((r) => r.state === 'archived')
       .sort((a, b) => a.name.localeCompare(b.name));
     this.archivedRoomsCount = Math.max(this.archivedRoomsCount, archived.length);
-    this.hub.emitSnapshot(this.getSnapshot());
+    this.publish(true);
     return archived;
   }
 
@@ -684,20 +735,30 @@ export class BusBridgeFacade {
       }
     }
 
+    if (actionName === 'presence') {
+      // Visibility changes can arrive together from several tabs. Sign each
+      // update independently but reconcile the shared directory only once.
+      this.conversations.request();
+      return scrubValue(result);
+    }
+
     if ((actionName === 'send' || actionName === 'reply') && operator?.handle === this.config.configuredOperator?.handle) {
       // An operator's own post is absent from their inbox on local transports.
       const raw = asObj(asObj(result)?.['envelope']);
       if (raw && asArr(asObj(result)?.['delivered']).length) {
         const sent = this.normalizeEnvelope(raw, this.envelopesMap.size + 1, new Date().toISOString());
         if (sent && sent.from === this.statusSummary.identity) {
-          this.envelopesMap.set(sent.id, { ...sent, submitted: true, handled: true });
+          this.admitMailbox({ ...sent, submitted: true, handled: true });
+          this.trimEnvelopes();
+          this.publish();
+          this.conversations.request();
+          return scrubValue(result);
         }
       }
     }
     if (def.refreshAfter) {
-      this.pollWiretap();
       await this.refreshAll();
-      this.hub.emitSnapshot(this.getSnapshot());
+      this.publish(true);
     }
 
     return scrubValue(result);
@@ -705,15 +766,19 @@ export class BusBridgeFacade {
 
   private pollWiretap(): boolean {
     if (!this.wiretap) return false;
+    const available = this.wiretap.available;
     const events = this.wiretap.poll();
-    if (events.length === 0) return false;
-    let changed = false;
+    let changed = available !== this.wiretap.available;
+    if (events.length === 0) return changed;
 
     for (const evt of events) {
       if (evt.kind === 'post') {
         const env = this.normalizeEnvelope(evt.envelope, evt.seq, evt.ts, evt.signatureVerified);
-        if (env && roomAudience(env) && !this.envelopesMap.has(env.id)) {
-          this.envelopesMap.set(env.id, env);
+        if (env && roomAudience(env) && !this.verifiedTapIds.has(env.id)) {
+          const local = this.envelopesMap.get(env.id);
+          if (local && !evt.signatureVerified) continue;
+          if (evt.signatureVerified) this.verifiedTapIds.add(env.id);
+          this.envelopesMap.set(env.id, local ? this.withDisposition(env, local) : env);
           if (env.room && !this.roomsMap.has(env.room)) {
             this.roomsMap.set(env.room, {
               name: env.room,
@@ -780,26 +845,39 @@ export class BusBridgeFacade {
           this.roomsMap.set(evt.roomName, { ...existing, state: 'archived', archivedAt: evt.at });
           changed = true;
         }
-      } else if (evt.kind === 'protocol') {
-        void this.refreshAll();
-        changed = true;
+      } else if (evt.kind === 'protocol' && this.unsubResource) {
+        this.details.request();
       }
     }
 
-    if (this.envelopesMap.size > 1000) {
-      const sorted = [...this.envelopesMap.values()].sort((a, b) => a.ts.localeCompare(b.ts));
-      const drop = sorted.slice(0, sorted.length - 1000);
-      for (const item of drop) this.envelopesMap.delete(item.id);
-    }
-
+    this.trimEnvelopes();
     return changed;
   }
 
+  private trimEnvelopes(): void {
+    if (this.envelopesMap.size <= 1000) return;
+    const drop = [...this.envelopesMap.values()].sort(chronological).slice(0, -1000);
+    for (const item of drop) {
+      this.envelopesMap.delete(item.id);
+      this.verifiedTapIds.delete(item.id);
+    }
+  }
+
+  private indexIdentities(identities: IdentityRecord[]): void {
+    this.identities = identities;
+    this.identityByAddress.clear();
+    this.identityByAlias.clear();
+    for (const identity of identities) {
+      this.identityByAddress.set(identity.address, identity);
+      for (const alias of new Set([identity.mailbox, identity.agentName])) {
+        if (!alias) continue;
+        this.identityByAlias.set(alias, this.identityByAlias.has(alias) ? null : identity);
+      }
+    }
+  }
+
   private findIdentity(address: string): IdentityRecord | null {
-    const exact = this.identities.find((id) => id.address === address);
-    if (exact) return exact;
-    const matches = this.identities.filter((id) => id.mailbox === address || id.agentName === address);
-    return matches.length === 1 ? matches[0]! : null;
+    return this.identityByAddress.get(address) ?? this.identityByAlias.get(address) ?? null;
   }
 
   private normalizeOperator(raw: unknown): OperatorAttribution | null {
@@ -1032,11 +1110,35 @@ export class BusBridgeFacade {
       if (!obj) continue;
       const env = this.normalizeEnvelope(obj, ++seqCounter, asStr(obj['ts']) ?? new Date().toISOString());
       if (env && (roomAudience(env) || env.to === this.statusSummary.identity)) {
-        const existing = this.envelopesMap.get(env.id);
-        // An admitted mailbox read supersedes an earlier passive projection.
-        this.envelopesMap.set(env.id, existing ? { ...env, seq: existing.seq } : env);
+        this.admitMailbox(env);
       }
     }
+    this.trimEnvelopes();
+  }
+
+  private admitMailbox(env: EnvelopeRecord): void {
+    const existing = this.envelopesMap.get(env.id);
+    if (existing && this.verifiedTapIds.has(env.id)) {
+      this.envelopesMap.set(env.id, this.withDisposition(existing, env));
+      return;
+    }
+    this.envelopesMap.set(env.id, existing ? { ...env, seq: existing.seq } : env);
+  }
+
+  // Keep the verified projection intact. A matching id alone cannot authorize
+  // a body, sender, attention reference, or local mailbox disposition.
+  private withDisposition(tap: EnvelopeRecord, local: EnvelopeRecord): EnvelopeRecord {
+    if (tap.from !== local.from || tap.to !== local.to || tap.room !== local.room ||
+      tap.ts !== local.ts || tap.thread !== local.thread || tap.replyTo !== local.replyTo ||
+      tap.subject !== local.subject || tap.body !== local.body || tap.marker !== local.marker ||
+      tap.needs !== local.needs || tap.ttl !== local.ttl || !isDeepStrictEqual(tap.refs, local.refs) ||
+      !isDeepStrictEqual(tap.fields, local.fields) || !isDeepStrictEqual(tap.protocol, local.protocol) ||
+      !isDeepStrictEqual(tap.via, local.via)) return tap;
+    return {
+      ...tap, handled: local.handled, held: local.held,
+      ...(local.submitted || tap.submitted ? { submitted: true } : {}),
+      ...(local.mentioned ? { mentioned: true } : {}),
+    };
   }
 
   private normalizeEnvelope(raw: RawObj, seq: number, fallbackTs: string, wiretapVerified?: boolean): EnvelopeRecord | null {
@@ -1063,7 +1165,8 @@ export class BusBridgeFacade {
     if (ttl !== null) {
       const parsedMs = Date.parse(ts);
       if (Number.isFinite(parsedMs)) {
-        expiresAt = new Date(parsedMs + ttl * 1000).toISOString();
+        const expires = new Date(parsedMs + ttl * 1000);
+        if (Number.isFinite(expires.getTime())) expiresAt = expires.toISOString();
       }
     }
 
@@ -1118,8 +1221,8 @@ export class BusBridgeFacade {
       via: asArr(raw['via']).filter((v): v is string => typeof v === 'string'),
       protocol,
       fields,
-      handled: Boolean(raw['handled']),
-      held: Boolean(raw['held']),
+      handled: wiretapVerified === undefined && Boolean(raw['handled']),
+      held: wiretapVerified === undefined && Boolean(raw['held']),
       timedOut: false,
     };
   }

@@ -2,6 +2,8 @@
 
 ## 2026-12-12
 
+- Released 2.11.1 with [live console recovery and measurements](architecture/web-ui.md#how-live-conversations-recover), verified room content across both arrival orders, [replay-safe wiretap checkpoints](architecture/extending.md#recovering-a-live-wiretap) and lower read volume for [watchers and inbox subscriptions](reference/cli-and-mcp.md#core-messaging).
+
 - Updated the [web console](architecture/web-ui.md) to show complete messages and replies inline, wrap long paths and keep the first line visible when jumping to a long answer. Bundled IBM Plex Sans for offline use.
 
 - Prepared [Agent Bus 2.11.0](architecture/go-runtime-rfc.md#match-the-marketplace-launcher-to-a-signed-release) with 105 MCP tools, [private project hosts](backbone/shared-nats-broker.md#start-a-private-project-host), verified guest setup and signed mention recovery. Aligned the legacy manifest versions with this release. The two implementations retain their own entry points and the wire version stays 1.4.0.

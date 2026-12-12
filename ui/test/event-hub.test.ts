@@ -1,7 +1,22 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { SseEventHub } from '../server/event-hub.js';
 
 describe('complete snapshot streams', () => {
+  it('detaches blocked writers on shutdown and restarts with a new initial frame', () => {
+    const hub = new SseEventHub<number>();
+    const sink = { write: vi.fn(() => false), once: vi.fn(), off: vi.fn(), destroy: vi.fn() };
+    hub.subscribe(sink, 0, () => 0);
+    hub.emitSnapshot(1);
+    hub.heartbeat();
+    expect(sink.write).toHaveBeenCalledTimes(1);
+    hub.close();
+    expect(sink.off).toHaveBeenCalledWith('drain', sink.once.mock.calls[0]?.[1]);
+    expect(sink.destroy).toHaveBeenCalledTimes(1);
+    expect(hub.clientCount).toBe(0);
+    const frames: string[] = [];
+    hub.subscribe({ write(text) { frames.push(text); return true; } }, 10, () => 99);
+    expect(frames[0]).toContain('data: 99');
+  });
   it('sends a single latest snapshot on resume and rebinds the operator per connection', () => {
     const hub = new SseEventHub<string>();
     const frames: string[] = [];

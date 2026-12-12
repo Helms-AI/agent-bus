@@ -30,10 +30,22 @@ const THEME_KEY = 'agent-bus.ui.theme';
 export const snapshotSignal = signal<UiSnapshot | null>(null);
 export const loadStatusSignal = signal<AsyncStatus>('loading');
 export const loadErrorSignal = signal<string | null>(null);
-export const connectionSignal = signal<ConnectionState>({
+const streamSignal = signal<ConnectionState>({
   status: 'connecting',
   attempt: 0,
   reason: null,
+});
+
+// A healthy browser stream can still carry a disconnected bridge's last view.
+export const connectionSignal = computed<ConnectionState>(() => {
+  const stream = streamSignal.value;
+  if (stream.status !== 'connected') return stream;
+  const snapshot = snapshotSignal.value;
+  if (snapshot?.lastError || (snapshot?.ready && !snapshot.connected)) {
+    return { status: 'disconnected', attempt: 0, reason: snapshot.lastError || 'bus source unavailable' };
+  }
+  if (!snapshot?.ready) return { status: 'connecting', attempt: 0, reason: null };
+  return stream;
 });
 
 export const routeSignal = signal<AppRoute>(
@@ -243,7 +255,7 @@ function applyIncomingSnapshot(snap: UiSnapshot): void {
     }
     // R1: Passive readonly bridge without identity has no mailbox; land on first room.
     const cur = routeSignal.value;
-    if ((snap.mode === 'readonly' || !snap.status.identity) && cur.tab === 'rooms' && MAILBOX_SCOPES.has(cur.trace.kind)) {
+    if (snap.ready && (snap.mode === 'readonly' || !snap.status.identity) && cur.tab === 'rooms' && MAILBOX_SCOPES.has(cur.trace.kind)) {
       const room = firstRoomScope(snap);
       if (room) {
         const nextRoute: AppRoute = { ...cur, trace: room };
@@ -285,17 +297,37 @@ export function setQueryParam(key: string, value: string): void {
   navigate({ params: nextParams });
 }
 
+let snapshotRequest: AbortController | null = null;
+
+function cancelSnapshotRequest(): void {
+  snapshotRequest?.abort();
+  snapshotRequest = null;
+}
+
 export async function refreshSnapshot(): Promise<void> {
+  cancelSnapshotRequest();
+  const request = new AbortController();
+  snapshotRequest = request;
+  const timeout = setTimeout(() => request.abort(), 15_000);
+  request.signal.addEventListener('abort', () => clearTimeout(timeout), { once: true });
   loadStatusSignal.value = snapshotSignal.value ? 'ready' : 'loading';
   try {
-    const snap = await busApi.getSnapshot();
-    applyIncomingSnapshot(snap);
+    const snap = await busApi.getSnapshot(request.signal);
+    if (snapshotRequest === request) applyIncomingSnapshot(snap);
   } catch (err: unknown) {
-    const msg = err instanceof Error ? err.message : String(err);
+    if (snapshotRequest !== request) return;
+    const msg = request.signal.aborted ? 'Snapshot request timed out' : err instanceof Error ? err.message : String(err);
+    if (snapshotSignal.value) {
+      pushToast(`Could not refresh: ${msg}`, 'error');
+      return;
+    }
     batch(() => {
       loadStatusSignal.value = 'error';
       loadErrorSignal.value = msg;
     });
+  } finally {
+    clearTimeout(timeout);
+    if (snapshotRequest === request) snapshotRequest = null;
   }
 }
 
@@ -554,20 +586,35 @@ export function startStoreLifecycle(): () => void {
   };
   window.addEventListener('keydown', onKeyDown);
 
-  void refreshSnapshot();
+  // The first event already carries the entire view. Fall back to HTTP only
+  // when the stream is delayed, for example by an intermediary buffering it.
+  let bootstrap: ReturnType<typeof setTimeout> | null = null;
+  const cancelBootstrap = (): void => {
+    if (bootstrap !== null) clearTimeout(bootstrap);
+    bootstrap = null;
+    cancelSnapshotRequest();
+  };
 
   const stopStream = busApi.connectStream({
     onSnapshot(snap) {
+      cancelBootstrap();
       applyIncomingSnapshot(snap);
     },
     onStateChange(status, attempt, reason) {
-      connectionSignal.value = { status, attempt, reason };
+      if (status === 'disconnected') cancelBootstrap();
+      if (status === 'connecting' && !snapshotSignal.value && bootstrap === null) {
+        bootstrap = setTimeout(() => {
+          bootstrap = null;
+          if (!snapshotRequest) void refreshSnapshot();
+        }, 1500);
+      }
+      streamSignal.value = { status, attempt, reason };
     },
   });
 
   // Operator viewing presence heartbeat (operator mode only, active room + visible tab)
   const sendPresence = (clear: boolean, keepalive = false): void => {
-    if (modeSignal.value !== 'operator') return;
+    if (modeSignal.value !== 'operator' || (!clear && connectionSignal.value.status !== 'connected')) return;
     const r = routeSignal.value;
     const roomName = !clear && r.tab === 'rooms' && r.trace.kind === 'room' ? r.trace.name : '';
     const payload = roomPresence(snapshotSignal.value, roomName);
@@ -595,6 +642,7 @@ export function startStoreLifecycle(): () => void {
   window.addEventListener('pagehide', onPageHide);
 
   return () => {
+    cancelBootstrap();
     stopStream();
     clearInterval(presenceTimer);
     mq?.removeEventListener('change', onMediaChange);
