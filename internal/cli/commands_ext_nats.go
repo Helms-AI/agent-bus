@@ -786,7 +786,7 @@ func cmdNats(ctx context.Context, rt *Runtime, rest []string, flags ParsedFlags)
 					_, _ = fmt.Fprintf(errOut, "[nats serve] WARNING: reaction bucket provisioning skipped: %s\n", secrets.ScrubText(rErr.Error()))
 				}
 			}
-			eh, failedExts, eErr := bus.CreateStaticExtensionHostFaultIsolated(runCtx, bc.Config, bc.Env, bc.Identity, bc.Protocol, bc.Events, bc.Pool)
+			eh, failedExts, eErr := bus.CreateStaticExtensionHostFaultIsolated(runCtx, bc.Config, bc.Env, bc.Identity, bc.Protocol, bc.Events, bc.Pool, bc.Directory)
 			if eErr != nil {
 				_, _ = fmt.Fprintf(errOut, "[nats serve] WARNING: extension host skipped (authority continues serving): %s\n", secrets.ScrubText(eErr.Error()))
 			} else {

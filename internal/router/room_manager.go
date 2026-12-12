@@ -2,10 +2,12 @@ package router
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"regexp"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -860,6 +862,10 @@ func strSlice(v any) []string {
 
 func numInt(v any) (int, bool) {
 	switch tv := v.(type) {
+	case json.Number:
+		// Trusted config files preserve numbers, including quiet-hour weekdays.
+		n, err := strconv.Atoi(tv.String())
+		return n, err == nil
 	case int:
 		return tv, true
 	case int64:

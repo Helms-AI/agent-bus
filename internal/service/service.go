@@ -872,7 +872,7 @@ func Run(ctx context.Context, opts Options, logOut io.Writer) error {
 	supervisorID := ""
 
 	// 1. Static config.json extensions (e.g., toc-wiretap, webhook, slack).
-	extHost, failedExts, extErr := bus.CreateStaticExtensionHostFaultIsolated(ctx, svcCfg, opts.Env, nil, protoRT, evBus, nil)
+	extHost, failedExts, extErr := bus.CreateStaticExtensionHostFaultIsolated(ctx, svcCfg, opts.Env, nil, protoRT, evBus, nil, dirRows)
 	if extErr != nil {
 		logLine("WARNING: extension host setup skipped (authority continues serving): %s", secrets.ScrubText(extErr.Error()))
 		if failedExts == nil {

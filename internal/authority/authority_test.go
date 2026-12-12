@@ -1790,3 +1790,16 @@ func TestHistoryResumesAtFirstLaterSequence(t *testing.T) {
 		}
 	}
 }
+
+func TestSystemSendCannotBypassMentionChecks(t *testing.T) {
+	room := "discussion"
+	attention := envelope.Attention{Mentions: []string{"reader"}}
+	env, err := envelope.CreateEnvelope(envelope.CreateInput{From: "sender", To: room, Room: &room, Marker: "PROGRESS", Subject: "Context", Body: "Please check.", Refs: []string{attention.Reference()}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var authority Authority
+	if _, _, _, err := authority.execSend(t.Context(), env.From, *env, attention.Mentions, true, true); !buserr.HasCode(err, "not_allowed") {
+		t.Fatalf("system mention: %v", err)
+	}
+}

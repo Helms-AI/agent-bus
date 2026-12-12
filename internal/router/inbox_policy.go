@@ -34,12 +34,22 @@ type Classification struct {
 
 // InboxItem pairs a delivered envelope with transport cursor and router triage flags.
 type InboxItem struct {
-	Adapter string             `json:"adapter"`
-	Cursor  string             `json:"cursor"`
-	Kind    string             `json:"kind"` // agent | person
-	Held    bool               `json:"held"`
-	Handled bool               `json:"handled"`
-	Envelope *envelope.Envelope `json:"envelope"`
+	Adapter           string             `json:"adapter"`
+	Cursor            string             `json:"cursor"`
+	Kind              string             `json:"kind"` // agent | person
+	Held              bool               `json:"held"`
+	Handled           bool               `json:"handled"`
+	ReplyRequested    bool               `json:"reply_requested,omitempty"`
+	Mentioned         bool               `json:"mentioned,omitempty"`
+	SignatureVerified bool               `json:"signature_verified,omitempty"`
+	Envelope          *envelope.Envelope `json:"envelope"`
+}
+
+func (i InboxItem) Attention() envelope.Attention {
+	if !i.SignatureVerified {
+		return envelope.Attention{}
+	}
+	return envelope.AttentionFor(i.Envelope)
 }
 
 // InboxFilter controls selective retrieval and ordering in Receive / InboxStrategy.
@@ -67,7 +77,8 @@ func (PriorityInboxStrategy) Classify(item InboxItem) Classification {
 		if slices.Contains(ControlPriorityMarkers, item.Envelope.Marker) {
 			return Classification{Tier: TierControl, Rank: 0}
 		}
-		if item.Envelope.Needs == "ack" || item.Envelope.Needs == "answer" {
+		a := item.Attention()
+		if item.Mentioned || (len(a.Responders) == 0 && (item.Envelope.Needs == "ack" || item.Envelope.Needs == "answer")) {
 			return Classification{Tier: TierActionable, Rank: 1}
 		}
 	}
@@ -81,7 +92,11 @@ func (p PriorityInboxStrategy) Matches(item InboxItem, filter InboxFilter) bool 
 	if len(filter.Markers) > 0 && !slices.Contains(filter.Markers, item.Envelope.Marker) {
 		return false
 	}
-	if len(filter.Needs) > 0 && !slices.Contains(filter.Needs, item.Envelope.Needs) {
+	needs := item.Envelope.Needs
+	if len(item.Attention().Responders) != 0 && !item.ReplyRequested {
+		needs = "none"
+	}
+	if len(filter.Needs) > 0 && !slices.Contains(filter.Needs, needs) {
 		return false
 	}
 	if filter.InfoOnly && (p.Classify(item).Tier != TierInfo || item.Kind == "person") {
@@ -129,7 +144,7 @@ func WaitMetadata(items []InboxItem) []map[string]any {
 		if refs == nil {
 			refs = []string{}
 		}
-		out = append(out, map[string]any{
+		row := map[string]any{
 			"id":      e.ID,
 			"from":    e.From,
 			"to":      e.To,
@@ -141,7 +156,17 @@ func WaitMetadata(items []InboxItem) []map[string]any {
 			"kind":    kind,
 			"ts":      e.TS,
 			"refs":    refs,
-		})
+		}
+		if it.Held {
+			row["held"] = true
+		}
+		if a := it.Attention(); len(a.Mentions) > 0 {
+			row["reply_requested"] = it.ReplyRequested
+			row["mentions"] = a.Mentions
+			row["responders"] = append([]string{}, a.Responders...)
+			row["mentioned"] = it.Mentioned
+		}
+		out = append(out, row)
 	}
 	return out
 }

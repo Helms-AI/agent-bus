@@ -51,6 +51,7 @@ func ListSessions(ctx context.Context, dir Directory, opts ListOptions) ([]Sessi
 		normHost = NormalizedHost(opts.Host)
 	}
 
+	owners := verifiedMailboxOwners(rows)
 	seen := map[string]struct{}{}
 	out := make([]SessionListEntry, 0, len(rows))
 	for _, row := range rows {
@@ -109,8 +110,15 @@ func ListSessions(ctx context.Context, dir Directory, opts ListOptions) ([]Sessi
 		if meta == nil {
 			meta = map[string]string{}
 		}
+		address := row.Data.Mailbox
+		if row.Data.Legacy && princPtr != nil {
+			address = *princPtr
+		}
 		out = append(out, SessionListEntry{
+			MixedOwners: !owners.allows(address, actorForMailbox(rowKind, row.Data.Operator)),
 			Address:     row.Data.Address,
+			Legacy:      row.Data.Legacy,
+			NeedsName:   row.Data.NeedsName,
 			Alias:       row.Data.Alias,
 			Host:        row.Data.Host,
 			ActorKind:   rowKind,
@@ -139,6 +147,25 @@ func (s *Session) VisibleSessions(ctx context.Context) ([]SessionListEntry, erro
 	return ListSessions(ctx, s.dir, ListOptions{Root: s.root, Now: s.now})
 }
 
+// IsViewer reads presence under the same lock as lease renewal.
+func (s *Session) IsViewer() bool {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.Presence == PresenceViewing || s.ViewingRoom != ""
+}
+
+// SupervisingHandle comes only from this session's signed directory entry.
+// A display name or an operator attributed to a peer never grants a binding.
+func (s *Session) SupervisingHandle() string {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	self := s.rows[s.ID]
+	if self == nil || self.Data.ActorKind != ActorKindAgent || self.Data.Operator == nil {
+		return ""
+	}
+	return strings.ToLower(self.Data.Operator.Handle)
+}
+
 // PublicIdentity builds the public summary object returned by `identity ensure|status|rename|join|takeover`.
 func PublicIdentity(s *Session) map[string]any {
 	if s == nil {
@@ -155,6 +182,7 @@ func PublicIdentity(s *Session) map[string]any {
 	address := s.Address
 	alias := s.Alias
 	mailbox := s.Mailbox
+	legacy := s.Legacy
 	collisionPolicy := s.CollisionPolicy
 	writable := s.Writable
 	s.mu.RUnlock()
@@ -175,6 +203,7 @@ func PublicIdentity(s *Session) map[string]any {
 		"address":          address,
 		"alias":            alias,
 		"mailbox":          mailbox,
+		"legacy":           legacy,
 		"session":          s.ID,
 		"device":           s.Device,
 		"host":             s.Host,

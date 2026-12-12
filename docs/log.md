@@ -2,6 +2,8 @@
 
 ## 2026-12-12
 
+- Added [signed room attention](architecture/go-runtime-rfc.md#room-audience-and-reply-correlation) and named responders. Preserved direct reply privacy and aligned request tracking, retries and timeout notices.
+
 - Made the [console wiretap](architecture/web-ui.md) respond to file changes. Slow clients resume at the latest snapshot and each connection keeps its own operator identity.
 
 - Added [listener recovery and a distributed messaging test](architecture/session-messaging.md#run-the-distributed-messaging-test). Made [profile creation and enrollment](reference/cli-and-mcp.md) respect named configurations. Reduced repeated mailbox work on exact replies.

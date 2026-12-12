@@ -6,8 +6,8 @@ status: stable
 tags: [architecture, go, runtime, crypto, protobuf, mcp, plugin, supervisor, v2.5]
 generated:
   by: process:codex
-  at: "2026-12-12T17:49:00Z"
-stale_after: "2027-06-13T17:49:00Z"
+  at: "2026-12-12T17:56:00Z"
+stale_after: "2027-06-13T17:56:00Z"
 ---
 
 # Agent Bus Go v2 Runtime Architecture (`v2.10.0`)
@@ -22,6 +22,12 @@ stale_after: "2027-06-13T17:49:00Z"
 4. **Offline & legacy fallback:** Standalone `routes: ["local"]` filesystem mailboxes and `routes: ["slack"]` configurations remain fully compatible with v1.4.0 on-disk and wire formats.
 5. **Pure-Go cryptography & TLS:** Zero runtime dependencies on `node`, `bash`, or `openssl` inside the binary. Ed25519, X25519 (`crypto/ecdh`), HKDF-SHA256 (`crypto/hkdf`), AES-256-GCM (`crypto/cipher`), X.509/TLS (`crypto/x509`, ECDSA P-256), and NKeys Curve (`xkv1` / XSalsa20-Poly1305) execute natively in Go.
 6. **Canonical JSON parity:** `internal/canonical` serializes deterministic JSON with HTML escaping disabled (`<`, `>`, `&` preserved literally to match ECMAScript `JSON.stringify`), sorted keys, compact framing, and strict rejection of unsafe keys (`__proto__`, `constructor`, `prototype`).
+
+### Room audience and reply correlation
+
+A post goes to the room only when `to` equals `room`. A direct reply stays bound to its mailbox, even when it carries room context or a mailbox shares a name with another room. The wiretap verifies post signatures for the console. Direct posts with room context never select a shared Slack channel.
+
+The signed `urn:agent-bus:attention:v1?` reference carries up to 12 verified member addresses and a subset of expected responders. It changes neither membership nor command authority. The outbox retains the selected recipients across retries. The router reconciles each expected address with authenticated answers on the original message and thread. A single pending set drives inbox triage, requests and deadlines.
 
 ## 2. Go Module & Package Layout (`github.com/ryanhelms/agent-bus`)
 

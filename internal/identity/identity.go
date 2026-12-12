@@ -323,6 +323,9 @@ func EnsureIdentity(ctx context.Context, opts EnsureOptions) (*Session, error) {
 		if err != nil || !privKey.Public().(ed25519.PublicKey).Equal(pub) {
 			return nil, errors.New("bad_signature", "session key does not match its directory entry")
 		}
+		if err := verifiedMailboxOwners(sess.rows).check(sess, row, row.Data.Mailbox, row.Data.Legacy); err != nil {
+			return nil, err
+		}
 		sess.applyCommittedDataLocked(row.Data)
 		sess.LeaseUntil = row.Data.Lease.Until
 		return sess, nil
@@ -431,6 +434,7 @@ func (s *Session) upsertAndRefresh(ctx context.Context, policy CollisionPolicy, 
 		s.Agent = s.Address
 	}
 
+	owners := verifiedMailboxOwners(existingRows)
 	writable := true
 	var outErr error
 	committed, chErr := s.dir.Change(ctx, "sessions."+s.ID, func(cur map[string]any) (map[string]any, any, error) {
@@ -493,6 +497,9 @@ func (s *Session) upsertAndRefresh(ctx context.Context, policy CollisionPolicy, 
 			}
 		}
 
+		if err := owners.check(s, curRow, nextMailbox, nextLegacy); err != nil {
+			return nil, nil, err
+		}
 		if nextNeedsName && curRow != nil {
 			// Enforce ask policy name_required when refreshing writable an unnamed duplicate
 			if curRow.Data.NeedsName && rename == "" && s.LeaseOwner == curRow.Data.Lease.Owner {
@@ -1126,6 +1133,28 @@ func (s *Session) SignEnvelope(env *envelope.Envelope) (*envelope.Envelope, erro
 	})
 }
 
+// VerifyDirectoryEnvelope verifies signed posts for server-side observers
+// without registering a writable session or acquiring a mailbox lease.
+func VerifyDirectoryEnvelope(ctx context.Context, dir Directory, e *envelope.Envelope) bool {
+	if dir == nil || e == nil || e.SessionAuth == nil {
+		return false
+	}
+	raw, err := dir.Read(ctx, "sessions."+e.SessionAuth.ID)
+	if err != nil || raw == nil {
+		return false
+	}
+	row, err := parseAndVerifyDirRow(raw)
+	return err == nil && row.verifies(e)
+}
+
+func (row *DirRow) verifies(e *envelope.Envelope) bool {
+	if row.Data.ID != e.SessionAuth.ID || !row.ownsSender(e.From) {
+		return false
+	}
+	pub, err := parseSPKIB64(row.Cert.Session)
+	return err == nil && crypto.VerifyTuple(e.SigningTuple(), e.SessionAuth.Sig, pub)
+}
+
 // VerifyEnvelope validates envelope's `session_auth` signature and trust against directory & registry.
 func (s *Session) VerifyEnvelope(env *envelope.Envelope) bool {
 	if env == nil || env.SessionAuth == nil {
@@ -1153,19 +1182,10 @@ func (s *Session) VerifyEnvelope(env *envelope.Envelope) bool {
 	if row == nil {
 		return false
 	}
-	if row.Data.Policy == "name" {
-		if row.Cert.Principal == nil || *row.Cert.Principal != env.From {
-			return false
-		}
-		if !s.trustedDeviceFor(env.From, row.DeviceID) {
-			return false
-		}
-	}
-	pub, err := parseSPKIB64(row.Cert.Session)
-	if err != nil {
+	if row.Data.Policy == "name" && !s.trustedDeviceFor(env.From, row.DeviceID) {
 		return false
 	}
-	return crypto.VerifyTuple(env.SigningTuple(), env.SessionAuth.Sig, pub)
+	return row.verifies(env)
 }
 
 // SignBusOperation creates a signed RPC proof (`agent-bus-session-op-v1`).
@@ -1517,6 +1537,20 @@ func loadVerifiedRows(ctx context.Context, dir Directory) (map[string]*DirRow, e
 	return out, nil
 }
 
+func (row *DirRow) ownsSender(from string) bool {
+	d := row.Data
+	if d.NeedsName || from == "" {
+		return false
+	}
+	if d.Policy == "name" || d.Legacy && row.Cert.Principal != nil && *row.Cert.Principal != "" {
+		return row.Cert.Principal != nil && *row.Cert.Principal == from
+	}
+	if d.Policy == "shared" {
+		return d.Mailbox == from
+	}
+	return d.Address == from && (d.Mailbox == "" || d.Mailbox == from)
+}
+
 func parseAndVerifyDirRow(raw map[string]any) (*DirRow, error) {
 	b, err := json.Marshal(raw)
 	if err != nil {
@@ -1525,6 +1559,9 @@ func parseAndVerifyDirRow(raw map[string]any) (*DirRow, error) {
 	var row DirRow
 	if err := json.Unmarshal(b, &row); err != nil {
 		return nil, err
+	}
+	if row.Data.ID != crypto.SHA256Hex([]byte(row.Cert.Session)) {
+		return nil, errors.New("bad_signature", "invalid session directory identifier")
 	}
 	pubDev, err := parseSPKIB64(row.Cert.Device)
 	if err != nil {

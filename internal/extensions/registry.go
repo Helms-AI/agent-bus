@@ -6,11 +6,13 @@ import (
 	"time"
 
 	"github.com/ryanhelms/agent-bus/internal/adapters"
+	"github.com/ryanhelms/agent-bus/internal/envelope"
 	buserr "github.com/ryanhelms/agent-bus/internal/errors"
 )
 
 // FactoryDeps supplies optional host/environment dependencies when instantiating extensions from config.
 type FactoryDeps struct {
+	VerifyEnvelope func(*envelope.Envelope) bool
 	Agent          string
 	Admins         []string
 	Env            map[string]string
@@ -58,16 +60,17 @@ func CreateExtension(name string, cfg map[string]any, deps FactoryDeps) (Extensi
 			mode = ModeTap
 		}
 		return NewWiretapExtension(WiretapOptions{
-			Name:         name,
-			Mode:         mode,
-			Path:         strVal(cfg["path"]),
-			Format:       strVal(cfg["format"]),
-			OnRecord:     deps.OnTapRecord,
-			IncludeKinds: strSliceVal(cfg["include_kinds"]),
-			MaxEvents:    intVal(cfg["max_events"]),
-			Rooms:        rooms,
-			Markers:      markers,
-			Enabled:      enabledPtr,
+			Name:           name,
+			Mode:           mode,
+			Path:           strVal(cfg["path"]),
+			Format:         strVal(cfg["format"]),
+			OnRecord:       deps.OnTapRecord,
+			VerifyEnvelope: deps.VerifyEnvelope,
+			IncludeKinds:   strSliceVal(cfg["include_kinds"]),
+			MaxEvents:      intVal(cfg["max_events"]),
+			Rooms:          rooms,
+			Markers:        markers,
+			Enabled:        enabledPtr,
 		})
 	case "slack":
 		if mode == "" {
