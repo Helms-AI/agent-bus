@@ -81,7 +81,7 @@ type ExtensionArtifactSpec struct {
 	FilesSHA256      map[string]string `json:"files_sha256,omitempty"`
 }
 
-// ExtensionManifest models the canonical extension.json v1 release contract.
+// ExtensionManifest models the canonical extension.json v1/v2 release contract.
 type ExtensionManifest struct {
 	SchemaVersion   int                  `json:"schema_version"`
 	Name            string               `json:"name"`
@@ -91,6 +91,7 @@ type ExtensionManifest struct {
 	ReleaseTag      string               `json:"release_tag"`
 	Type            string               `json:"type"`
 	DefaultMode     string               `json:"default_mode"`
+	Projection      EventProjection      `json:"projection,omitempty"`
 	Runtime         ExtensionRuntimeSpec `json:"runtime"`
 	Capabilities    Capabilities         `json:"capabilities"`
 	DefaultFilters  ExtensionFiltersSpec      `json:"default_filters,omitempty"`
@@ -215,6 +216,9 @@ func validateInstalledRecord(rec *InstalledExtensionRecord) error {
 	if err := ValidateExtensionManifest(&manCopy); err != nil {
 		return err
 	}
+	if rec.Mode != "" && !manCopy.Projection.validFor(rec.Mode) {
+		return buserr.New("bad_package", "metrics projection requires tap mode")
+	}
 	if rec.Name != manCopy.Name {
 		return buserr.New("bad_package", fmt.Sprintf("extension record name %q does not match manifest name %q", rec.Name, manCopy.Name))
 	}
@@ -241,7 +245,7 @@ func validateInstalledRecord(rec *InstalledExtensionRecord) error {
 	return nil
 }
 
-// ValidateExtensionManifest enforces the extension.json v1 contract fail-closed.
+// ValidateExtensionManifest enforces the extension.json v1/v2 contract fail-closed.
 func ValidateExtensionManifest(m *ExtensionManifest) error {
 	if m == nil {
 		return buserr.New("bad_package", "extension manifest is nil")
@@ -293,6 +297,9 @@ func ValidateExtensionManifest(m *ExtensionManifest) error {
 	}
 	if !slices.Contains(ValidModes, m.DefaultMode) {
 		return buserr.New("bad_package", fmt.Sprintf("invalid default_mode %q", m.DefaultMode))
+	}
+	if m.Projection != "" && (!m.Projection.validFor(m.DefaultMode) || m.Type != "subprocess" || m.Runtime.Kind != "subprocess" || !m.Capabilities.Tap) {
+		return buserr.New("bad_package", "projection must be metrics and requires a subprocess tap with capabilities.tap")
 	}
 	if m.Runtime.Kind == "subprocess" {
 		if strings.TrimSpace(m.Runtime.Command) == "" {
@@ -1031,6 +1038,7 @@ func BuildSubprocessOptionsFromRecord(rec *InstalledExtensionRecord, stateDir st
 	return SubprocessOptions{
 		Name:         rec.Name,
 		Mode:         mode,
+		Projection:   rec.Manifest.Projection,
 		Command:      cmdStr,
 		Args:         expandedArgs,
 		Cwd:          extDir,

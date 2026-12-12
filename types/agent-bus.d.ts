@@ -899,7 +899,28 @@ declare module 'agent-bus/extensions' {
     emitInbound?(item: ExtensionInboundItem): Promise<void>;
   }
 
+  /** Subprocess v1 parameters after the host has selected the metrics projection. */
+  export interface MetricsEnvelope {
+    readonly id: string;
+    readonly reply_to: string | null;
+    readonly needs: string;
+    readonly marker: string;
+    readonly ts: string;
+    readonly is_room: boolean;
+  }
+
+  export interface MetricsEvent {
+    readonly kind: string;
+    readonly seq?: number;
+    readonly ts?: string;
+    readonly envelope?: MetricsEnvelope;
+  }
+
+  export type ExtensionMeasurements = Readonly<Record<string, number | null | Readonly<Record<string, number | null>>>>;
+
   export interface ExtensionHealth {
+    metrics?: ExtensionMeasurements;
+    metric_order?: readonly string[];
     ok: boolean;
     mode: ExtensionMode;
     capabilities: ExtensionCapabilities;
@@ -937,6 +958,42 @@ declare module 'agent-bus/extensions' {
     health(): Promise<ExtensionHealth>;
     shouldSkipLoop(envelope: Envelope): boolean;
     stampEnvelope(envelope: Envelope): Envelope;
+  }
+
+  export const SUBPROCESS_PROTOCOL_VERSION: 1;
+
+  export interface SubprocessRuntime<TConfig extends object> {
+    readonly name?: string;
+    readonly command: string;
+    readonly args?: readonly string[];
+    readonly cwd?: string;
+    readonly sha256?: string;
+    readonly sha256_file?: string;
+    readonly env_vars?: readonly string[];
+    readonly env?: Readonly<Record<string, string>>;
+    readonly config?: TConfig;
+    readonly timeout_ms?: number;
+    readonly shutdown_timeout_ms?: number;
+    readonly max_frame_bytes?: number;
+    readonly max_inbound_queue?: number;
+    readonly capabilities?: ExtensionCapabilities;
+    readonly rooms?: readonly string[];
+    readonly markers?: readonly string[];
+    readonly enabled?: boolean;
+  }
+
+  export type SubprocessOptions<TConfig extends object> = SubprocessRuntime<TConfig> & (
+    | { readonly mode: 'tap'; readonly projection: 'metrics' }
+    | { readonly mode?: ExtensionMode; readonly projection?: never }
+  );
+
+  export class SubprocessExtension<TConfig extends object = object> extends BackboneExtension {
+    constructor(options: SubprocessOptions<TConfig>);
+    readonly projection: 'metrics' | undefined;
+    readonly supportsBatch: boolean;
+    readonly stderrLines: readonly string[];
+    capabilities(): ExtensionCapabilities;
+    onEvent(event: ExtensionEvent, ctx?: Partial<ExtensionContext>): Promise<void>;
   }
 
   export interface ExtensionCheckpoint {

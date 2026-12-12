@@ -6,8 +6,8 @@ status: stable
 tags: [reference, cli, mcp, tools, resources, commands, env, plain-english, spi, v2.10]
 generated:
   by: process:engineering
-  at: "2026-12-12T16:38:00Z"
-stale_after: "2027-06-12T00:00:00Z"
+  at: "2026-12-12T17:08:00Z"
+stale_after: "2027-06-13T00:00:00Z"
 ---
 
 # CLI, MCP & Slash Commands Reference (`v2.10.0`)
@@ -80,7 +80,7 @@ Common session & operator overrides accepted across bus commands:
 | --- | --- |
 | `protocol` | `show`, `reload`, `versions`, `export [--source markdown\|confluence]`, `init`, `status [--agents]`, `compile --title T --markdown FILE\|- [--source markdown\|confluence] [--url URL] [--page-id ID] [--page-version N] [--id SLUG] [--out FILE]`, `validate --in FILE\|-`, `publish --in FILE\|- [--expected REV]`, `switch <route...> \| --clear \| --wire protobuf-v2\|json-v1\|auto \| --clear-wire`, `rollback <rev> [--expected REV]`, `resume [--expected REV]` |
 | `enroll` | `key`, `request [--to A] [--adapters a,b] [--out FILE\|-] [--post] [--replace] [--approver-key HEX]`, `pending`, `approve <words> [--in FILE\|-] [--out FILE\|-] [--adapters a,b] [--role R] [--may-send ...]`, `approve --auto --in FILE\|- --authenticated-as <src>:<id> [--where W]`, `accept [--in FILE\|-] [--timeout SEC] [--approver-key HEX]`, `revoke <agent>`, `auto-status`, `auto --pause\|--resume`, `auto-release <agent>`, `auto-rule-template <agent> --identity <src>:<id> --adapters a,b`, `exec -- <cmd...>` |
-| `extension` | `list [name]`, `status [name]`, `supervisor`, `health [name]`, `install <owner/repo>[@vX.Y.Z] [--enable\|--disabled] [--mode M] [--rooms a,b] [--markers A,B] [--env-vars K1,K2]`, `installed`, `config <name> [--mode M] [--rooms a,b\|--clear-rooms] [--markers A,B\|--clear-markers] [--env-vars K1,K2\|--clear-env-vars]`, `upgrade <name\|repo[@tag]>`, `uninstall <name> [--purge-data]`, `enable <name>`, `disable <name>`, `restart <name>`, `unquarantine <name>`, `logs <name> [--lines N]`, `run [name] [--once] [--timeout SEC]`, `pause <name\|ALL>`, `resume <name\|ALL>`, `dlq list [name]`, `dlq replay <name> [id]`, `dlq purge <name>` |
+| `extension` | `list [name]`, `status [name]`, `supervisor`, `health [name]`, [`pack --source DIR --out NEW_DIR`](../architecture/extending.md#build-a-single-file-extension-in-its-own-repository) (Go CLI only), `install <owner/repo>[@vX.Y.Z] [--enable\|--disabled] [--mode M] [--rooms a,b] [--markers A,B] [--env-vars K1,K2]`, `installed`, `config <name> [--mode M] [--rooms a,b\|--clear-rooms] [--markers A,B\|--clear-markers] [--env-vars K1,K2\|--clear-env-vars]`, `upgrade <name\|repo[@tag]>`, `uninstall <name> [--purge-data]`, `enable <name>`, `disable <name>`, `restart <name>`, `unquarantine <name>`, `logs <name> [--lines N]`, `run [name] [--once] [--timeout SEC]`, `pause <name\|ALL>`, `resume <name\|ALL>`, `dlq list [name]`, `dlq replay <name> [id]`, `dlq purge <name>` |
 | `nats` | `serve [adapter] [--namespace NS] [--no-extensions]`, `provision [--namespace NS]`, `provision-mailbox <agent>`, `grants --role <agent\|authority\|extension\|mailbox\|directory\|reactions\|supervisor> [--namespace NS] [--agent A] [--inbox-prefix P] [--bucket B] [--bridge] [--write=false]` |
 | `invite create` | `--server tls://HOST:PORT --out FILE [--namespace NS] [--room ROOM]` writes a new, credential-free JSON file. The default namespace is `bus`. |
 | `invite join` | `--in FILE --profile NEW --trust-server tls://HOST:PORT --login USER --password-env NAME [--agent ID] [--peers ID,ID] [--ca-file PEM]` creates an isolated local profile offline. The agent ID defaults to the login. |

@@ -34,7 +34,8 @@ Protocol, Enrollment & Backbone:
   protocol <show|reload|versions|export|init|status|compile|validate|publish|switch|rollback|resume>
   protocol switch [--wire protobuf-v2|json-v1]
   enroll <key|request|pending|approve|accept|revoke|auto-status|auto|auto-release|auto-rule-template|exec>
-  extension <list|status|health|install|installed|upgrade|uninstall|enable|disable|config|supervisor|restart|unquarantine|logs|pause|resume|dlq|run>
+  extension <list|status|health|pack|install|installed|upgrade|uninstall|enable|disable|config|supervisor|restart|unquarantine|logs|pause|resume|dlq|run>
+  extension pack --source DIR --out NEW_DIR [--json]
   nats <serve|provision|provision-mailbox|grants>
   invite create --server tls://HOST:PORT [--namespace NAME] [--room ROOM] --out FILE
   invite join --in FILE --profile NEW --trust-server tls://HOST:PORT --login USER

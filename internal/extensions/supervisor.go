@@ -549,6 +549,9 @@ func recordConfigDigest(rec *InstalledExtensionRecord) string {
 		"env_vars":          rec.EnvVars,
 		"supervision":       rec.Manifest.Supervision,
 	}
+	if rec.Manifest.Projection != "" {
+		payload["projection"] = rec.Manifest.Projection
+	}
 	raw, _ := json.Marshal(payload)
 	sum := sha256.Sum256(raw)
 	return hex.EncodeToString(sum[:])

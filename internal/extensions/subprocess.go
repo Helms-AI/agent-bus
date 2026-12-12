@@ -27,6 +27,7 @@ import (
 const (
 	SubprocessProtocolVersion = 1
 	maxStderrRingLines        = 200
+	maxSubprocessSeen         = 4096
 )
 
 var (
@@ -46,6 +47,7 @@ var (
 type SubprocessOptions struct {
 	Name              string
 	Mode              string
+	Projection        EventProjection
 	Command           string
 	Args              []string
 	Cwd               string
@@ -78,6 +80,7 @@ type SubprocessExtension struct {
 	mu                sync.Mutex
 	name              string
 	mode              string
+	projection        EventProjection
 	enabled           bool
 	rooms             []string
 	markers           []string
@@ -107,6 +110,8 @@ type SubprocessExtension struct {
 	pending      map[int64]rpcPending
 	inboundQueue []InboundItem
 	seen         map[string]struct{}
+	seenOrder    []string
+	seenHead     int
 	stderrLines  []string
 	extCtx       ExtensionContext
 	exitCh       chan struct{}
@@ -121,6 +126,9 @@ func NewSubprocessExtension(opts SubprocessOptions) (*SubprocessExtension, error
 	mode := opts.Mode
 	if mode == "" {
 		mode = ModeReplicate
+	}
+	if !opts.Projection.validFor(mode) {
+		return nil, buserr.New("bad_config", "subprocess projection must be metrics and requires tap mode")
 	}
 	if strings.TrimSpace(opts.Command) == "" {
 		return nil, buserr.New("bad_config", fmt.Sprintf("subprocess extension %q requires a non-empty command", name))
@@ -165,6 +173,7 @@ func NewSubprocessExtension(opts SubprocessOptions) (*SubprocessExtension, error
 	s := &SubprocessExtension{
 		name:              name,
 		mode:              mode,
+		projection:        opts.Projection,
 		enabled:           enabled,
 		rooms:             slices.Clone(opts.Rooms),
 		markers:           upperMarkers,
@@ -367,13 +376,17 @@ func (s *SubprocessExtension) Start(ctx context.Context, extCtx ExtensionContext
 	if bb == "" {
 		bb = "nats"
 	}
-	initRaw, err := s.rpcCall(ctx, "initialize", map[string]any{
+	initParams := map[string]any{
 		"protocol_version": SubprocessProtocolVersion,
 		"extension":        s.name,
 		"mode":             s.mode,
 		"backbone":         bb,
 		"config":           s.extensionConfig,
-	}, time.Duration(s.timeoutMS)*time.Millisecond)
+	}
+	if s.projection != "" {
+		initParams["projection"] = s.projection
+	}
+	initRaw, err := s.rpcCall(ctx, "initialize", initParams, time.Duration(s.timeoutMS)*time.Millisecond)
 	if err != nil {
 		_ = s.Stop(context.Background())
 		return err
@@ -459,7 +472,7 @@ func (s *SubprocessExtension) readStdout(r io.Reader) {
 			continue
 		}
 		// Notification from worker (e.g. inbound push)
-		if method, _ := m["method"].(string); method == "inbound" {
+		if method, _ := m["method"].(string); method == "inbound" && s.projection == "" {
 			params, _ := m["params"].(map[string]any)
 			if params != nil {
 				b, _ := json.Marshal(params)
@@ -635,6 +648,36 @@ func (s *SubprocessExtension) rpcNotify(method string, params any) {
 	_, _ = s.stdin.Write(append(line, '\n'))
 }
 
+func (s *SubprocessExtension) wasDelivered(key string) bool {
+	if key == "" {
+		return false
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	_, ok := s.seen[key]
+	return ok
+}
+
+// Retain the same bounded FIFO as the Node worker. Commit keys only after
+// successful RPCs so a failed batch or its undelivered suffix can be retried.
+func (s *SubprocessExtension) rememberDelivered(keys ...string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, key := range keys {
+		if _, exists := s.seen[key]; key == "" || exists {
+			continue
+		}
+		if len(s.seenOrder) == maxSubprocessSeen {
+			delete(s.seen, s.seenOrder[s.seenHead])
+			s.seenOrder[s.seenHead] = key
+			s.seenHead = (s.seenHead + 1) % maxSubprocessSeen
+		} else {
+			s.seenOrder = append(s.seenOrder, key)
+		}
+		s.seen[key] = struct{}{}
+	}
+}
+
 func (s *SubprocessExtension) OnEvent(ctx context.Context, ev BackboneEvent, _ ExtensionContext) (map[string]any, error) {
 	s.mu.Lock()
 	okRun := s.started && s.alive
@@ -646,22 +689,14 @@ func (s *SubprocessExtension) OnEvent(ctx context.Context, ev BackboneEvent, _ E
 		return map[string]any{"skipped": true, "reason": "loop"}, nil
 	}
 	key := eventDedupeKey(ev)
-	s.mu.Lock()
-	_, dup := s.seen[key]
-	s.mu.Unlock()
-	if key != "" && dup {
+	if s.wasDelivered(key) {
 		return map[string]any{"skipped": true, "duplicate": true}, nil
 	}
-	clean := ScrubEvent(ev)
-	rawRes, err := s.rpcCall(ctx, "event", map[string]any{"event": clean}, time.Duration(s.timeoutMS)*time.Millisecond)
+	rawRes, err := s.rpcCall(ctx, "event", eventParams{Event: s.eventPayload(ev)}, time.Duration(s.timeoutMS)*time.Millisecond)
 	if err != nil {
 		return nil, err
 	}
-	if key != "" {
-		s.mu.Lock()
-		s.seen[key] = struct{}{}
-		s.mu.Unlock()
-	}
+	s.rememberDelivered(key)
 	var out map[string]any
 	if json.Unmarshal(rawRes, &out) == nil && out != nil {
 		return out, nil
@@ -678,37 +713,32 @@ func (s *SubprocessExtension) OnBatch(ctx context.Context, events []BackboneEven
 	if !okRun {
 		return nil, buserr.New("process_exited", fmt.Sprintf("subprocess extension %q is not running", s.name))
 	}
-	var filtered []BackboneEvent
+	var filtered []subprocessEvent
 	var keys []string
+	pending := make(map[string]struct{}, len(events))
 	for _, ev := range events {
 		if ev.Kind == "post" && ev.Envelope != nil && HasVia(ev.Envelope, s.name) {
 			continue
 		}
 		key := eventDedupeKey(ev)
-		s.mu.Lock()
-		_, dup := s.seen[key]
-		s.mu.Unlock()
-		if key != "" && dup {
-			continue
+		if key != "" {
+			if _, inBatch := pending[key]; inBatch || s.wasDelivered(key) {
+				continue
+			}
+			pending[key] = struct{}{}
 		}
-		filtered = append(filtered, ScrubEvent(ev))
+		filtered = append(filtered, s.eventPayload(ev))
 		keys = append(keys, key)
 	}
 	if len(filtered) == 0 {
 		return map[string]any{"delivered": 0}, nil
 	}
 	if supBatch {
-		rawRes, err := s.rpcCall(ctx, "eventBatch", map[string]any{"events": filtered}, time.Duration(s.timeoutMS)*time.Millisecond)
+		rawRes, err := s.rpcCall(ctx, "eventBatch", batchParams{Events: filtered}, time.Duration(s.timeoutMS)*time.Millisecond)
 		if err != nil {
 			return nil, err
 		}
-		s.mu.Lock()
-		for _, k := range keys {
-			if k != "" {
-				s.seen[k] = struct{}{}
-			}
-		}
-		s.mu.Unlock()
+		s.rememberDelivered(keys...)
 		var out map[string]any
 		if json.Unmarshal(rawRes, &out) == nil && out != nil {
 			return out, nil
@@ -716,19 +746,18 @@ func (s *SubprocessExtension) OnBatch(ctx context.Context, events []BackboneEven
 		return map[string]any{"delivered": len(filtered)}, nil
 	}
 	for i, ev := range filtered {
-		if _, err := s.rpcCall(ctx, "event", map[string]any{"event": ev}, time.Duration(s.timeoutMS)*time.Millisecond); err != nil {
+		if _, err := s.rpcCall(ctx, "event", eventParams{Event: ev}, time.Duration(s.timeoutMS)*time.Millisecond); err != nil {
 			return nil, err
 		}
-		if keys[i] != "" {
-			s.mu.Lock()
-			s.seen[keys[i]] = struct{}{}
-			s.mu.Unlock()
-		}
+		s.rememberDelivered(keys[i])
 	}
 	return map[string]any{"delivered": len(filtered)}, nil
 }
 
 func (s *SubprocessExtension) PollInbound(ctx context.Context, _ ExtensionContext) (*InboundPollResult, error) {
+	if s.projection != "" {
+		return &InboundPollResult{}, nil
+	}
 	s.mu.Lock()
 	items := slices.Clone(s.inboundQueue)
 	s.inboundQueue = nil

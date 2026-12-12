@@ -2,6 +2,7 @@
 
 ## 2026-12-12
 
+- Added an offline [extension packer](architecture/extending.md#build-a-single-file-extension-in-its-own-repository) and an opt-in metrics projection for Go and Node subprocess taps. Documented the [CLI](reference/cli-and-mcp.md), bounded replay tracking and the supervisor health contract.
 - Added [session messaging](architecture/session-messaging.md) for the 2.10.0 runtime and 1.6.0 legacy plugin. Documented the 1.2.0 messaging contract, secure socket binding, mailbox resume, reply correlation, distinct acknowledgment outcomes, scanner pooling and [metadata notifications](reference/cli-and-mcp.md).
 - Updated the [console](architecture/web-ui.md) with live scrolling, a threaded view, answer counts, jump links and an invitation form. Added [remote invitations](backbone/shared-nats-broker.md#invite-a-person-and-their-agents) for people and their local agents with isolated profiles and optional device pins.
 - Added communication styles, mailbox summary controls and a repeatable [SPI capability review](architecture/session-messaging.md#verify-compatibility). Verified remote conversations with two operators and four agents over TLS.

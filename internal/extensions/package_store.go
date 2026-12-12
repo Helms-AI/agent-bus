@@ -806,6 +806,9 @@ func (pm *PackageManager) install(ctx context.Context, opts InstallPackageOption
 	if !slices.Contains(ValidModes, mode) {
 		return nil, buserr.New("bad_config", fmt.Sprintf("invalid extension mode %q", mode))
 	}
+	if !fetched.Manifest.Projection.validFor(mode) {
+		return nil, buserr.New("bad_config", "metrics projection requires tap mode")
+	}
 	if rooms == nil {
 		rooms = slices.Clone(fetched.Manifest.DefaultFilters.Rooms)
 	}
@@ -994,6 +997,9 @@ func (pm *PackageManager) UpdateConfig(ctx context.Context, name string, opts Up
 	}
 	apply := func(rec *InstalledExtensionRecord) error {
 		if opts.Mode != "" {
+			if !rec.Manifest.Projection.validFor(opts.Mode) {
+				return buserr.New("bad_config", "metrics projection requires tap mode")
+			}
 			rec.Mode = opts.Mode
 		}
 		if opts.SetRooms {

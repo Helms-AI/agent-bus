@@ -1,18 +1,18 @@
 ---
 type: Guide
 title: Extending Agent Bus
-description: Three-tier pluggability model across the Go v2.3 runtime and Node SDK covering BackboneExtension, WiretapExtension JSON/Protobuf sinks, out-of-process NDJSON JSON-RPC sidecars, HMAC-signed webhooks, InterceptorPipeline, and custom adapters.
+description: Three-tier pluggability model across the Go v2.10 runtime and Node SDK covering BackboneExtension, WiretapExtension JSON/Protobuf sinks, out-of-process NDJSON JSON-RPC sidecars, HMAC-signed webhooks, InterceptorPipeline, and custom adapters.
 status: stable
-tags: [extending, plugins, supervisor, webhooks, subprocess, wiretap, interceptors, v2.5]
+tags: [extending, plugins, supervisor, webhooks, subprocess, wiretap, interceptors, v2.10]
 generated:
-  by: antigravity/2.8.2
-  at: "2026-12-11T08:40:00Z"
-stale_after: "2027-06-10T00:00:00Z"
+  by: process:engineering
+  at: "2026-12-12T17:08:00Z"
+stale_after: "2027-06-13T00:00:00Z"
 ---
 
 # Extending `agent-bus`
 
-This guide covers every supported extension seam in `agent-bus` (`v2.8.2`) across the primary Go runtime (`internal/extensions/`, `internal/interceptors/`, `internal/events/`) and the Node.js compatibility SDK (`lib/`) — from built-in `BackboneExtension` implementations, deployable GitHub Release extension packages orchestrated live by the language-agnostic `ExtensionSupervisor` over NATS JetStream, and HMAC-signed outbound webhooks to language-agnostic out-of-process JSON-RPC sidecars, composable named-slot interceptors, custom transport adapters, and protocol sources.
+This guide covers every supported extension seam in `agent-bus` (`v2.10.0`) across the primary Go runtime (`internal/extensions/`, `internal/interceptors/`, `internal/events/`) and the Node.js compatibility SDK (`lib/`) — from built-in `BackboneExtension` implementations, deployable GitHub Release extension packages orchestrated live by the language-agnostic `ExtensionSupervisor` over NATS JetStream, and HMAC-signed outbound webhooks to language-agnostic out-of-process JSON-RPC sidecars, composable named-slot interceptors, custom transport adapters, and protocol sources.
 
 ---
 
@@ -165,7 +165,7 @@ Every message is a single JSON object terminated by `\n` (no embedded newlines):
 
 | Direction | Kind | Method | Params / Result |
 | --- | --- | --- | --- |
-| Host -> Child | Request | `initialize` | Params: `{ protocol_version: 1, extension, mode, backbone, config }` — Result: `{ protocol_version?: 1, capabilities: { replicate, ingest, rooms, tap, ui_enhance }, batch?: boolean, poll_inbound?: boolean }` |
+| Host -> Child | Request | `initialize` | Params: `{ protocol_version: 1, extension, mode, backbone, config, projection? }` — Result: `{ protocol_version?: 1, capabilities: { replicate, ingest, rooms, tap, ui_enhance }, batch?: boolean, poll_inbound?: boolean }` |
 | Host -> Child | Request | `event` | Params: `{ event }` (scrubbed canonical backbone event) — Result: `{ delivered?: boolean, ... }` |
 | Host -> Child | Request | `eventBatch` | Sent when child returns `batch: true` in `initialize`. Params: `{ events: [...] }` — Result: `{ delivered: number }` |
 | Child -> Host | Notification | `inbound` | Bridge mode (`mode: "bridge"`, `ingest: true`). Params: `{ items: [{ envelope, raw?, cursor? }] }` |
@@ -335,13 +335,66 @@ export function verifyWebhookSignature(rawBody, timestamp, headerSig, signingKey
 
 Out-of-process `SubprocessExtension` packages can be distributed directly via **GitHub Releases**, verified fail-closed, stored persistently in **NATS JetStream** (or local filesystem fallback for `routes: ["local"]`), and orchestrated continuously with zero server restarts by the language-agnostic **`ExtensionSupervisor`** (`v2.5.0+`) inside `agent-bus service` and `agent-bus nats serve`.
 
+### Build a single-file extension in its own repository
+
+Keep the worker, tests and CI in the extension repository. Use the subprocess protocol so the worker can evolve independently of Agent Bus. Go packages under `internal/` are accessible only inside this module tree. For an external Go worker, implement the same JSON-RPC protocol over standard input and output.
+
+Place `main.mts` and `extension.template.json` at the repository root. This example uses Node 24 with a read-only tap.
+
+```json
+{
+  "schema_version": 1,
+  "name": "counts",
+  "version": "0.1.0",
+  "protocol_version": 1,
+  "repository": "example/counts",
+  "release_tag": "v0.1.0",
+  "type": "subprocess",
+  "default_mode": "tap",
+  "projection": "metrics",
+  "runtime": { "command": "node", "min_version": "24.0.0", "entrypoint": "main.mts" },
+  "capabilities": { "replicate": false, "ingest": false, "rooms": false, "tap": true, "ui_enhance": false }
+}
+```
+
+After testing the worker, run the **Go CLI** in that repository. Choose a fresh output directory each time.
+
+```sh
+agent-bus extension pack --source . --out dist --json
+tar -tzf dist/counts-0.1.0.tar.gz
+(cd dist && shasum -a 256 -c checksums.txt)
+```
+
+The command works offline. It checks the manifest and capability contract, reads one regular entrypoint and generates the archive, `extension.json` and `checksums.txt`. It never runs the worker, reads bus configuration or publishes a release. The archive excludes the rest of the checkout. Bundle imports first if the worker depends on other files. For multi-file packages use the asset contract below. Verify that the hashes from two clean builds match before attaching all three assets to a reviewed release.
+
+### Limit a tap to communication measurements
+
+For a subprocess tap, set `projection` to `metrics` at the top level of the manifest or alongside `mode: "tap"` in trusted extension configuration. Omission preserves the normal scrubbed event. The Go and JavaScript hosts apply routing filters and loop checks before projecting single events and batches. The supervisor reconciles changes to this setting. A projected tap cannot switch to bridge or replicate mode.
+
+1. At `initialize`, require protocol version 1, mode `tap` and `params.projection === "metrics"`. Return an error before accepting events if the field is absent. Older hosts may ignore the configuration key. The host still passes the configured initialization values, so leave credentials and unnecessary settings out.
+2. Read `params.event` or each entry in `params.events`. The host sends `kind`, optional `ts` and `seq`. Only a post can include `envelope`, containing `id`, `reply_to`, `needs`, `marker`, `ts` and `is_room`. The worker can correlate answers and distinguish room posts from direct messages. Message text, subjects, room names, addresses, references, signatures and arbitrary metadata stay outside that view.
+3. Advertise `batch: true` when supported. Return success only after processing all events. Hosts keep the last 4,096 confirmed event keys per worker and suppress duplicate keys within a batch. A failed batch may replay in full. In sequential fallback the successful prefix remains confirmed. Use idempotent writes if persisting results across restarts.
+4. Return finite numbers under `metrics` in the `health` result. Use stable names matching `^[a-z][a-z0-9_]{0,31}$`. One level of groups is supported. Never embed identities, credentials or free text in a metric name. An optional `metric_order` array lists preferred keys, including dotted references such as `latency_ms.mean`.
+
+```json
+{
+  "ok": true,
+  "metrics": { "requests": 3, "answered": 2, "latency_ms": { "mean": 182 } },
+  "metric_order": ["requests", "answered", "latency_ms.mean"]
+}
+```
+
+The [console](web-ui.md) reads up to 24 numeric values from the live supervisor on demand. It renders six first and offers the rest under a disclosure. Use `agent-bus extension health counts --json` to inspect the same worker. Check for `source: "supervisor"` before interpreting in-memory counts. A static health probe can launch a fresh worker. An upgrade may reset counters even though the durable checkpoint resumes correctly.
+
+Projection limits the event fields on the protocol connection. A subprocess still runs with its operating system permissions. Review the code and release provenance, pin the digest, restrict the environment, and isolate workers with a dedicated unprivileged account or container. Keep broker credentials and writable mounts away from workers that only need standard input and output. The TypeScript interfaces in `agent-bus/extensions` describe the projected event and subprocess options. Use the [Harness SPI review](session-messaging.md) for operator-specific guidance, context and scanning policies.
+
 ### Required GitHub Release Assets (`extension.json` v1 / v2 Contract)
 
 Each release publishes three assets:
 
 1. `extension.json` (`schema_version: 1` or `2`, `protocol_version: 1`, `name` matching `^[a-z0-9][a-z0-9-]{0,31}$`, `type: "subprocess"`, `default_mode`, `runtime` — with optional v2 `kind: "subprocess" | "wasm" | "oci"` and `ipc: "stdio" | "uds"`, optional v2 `supervision: { restart_policy: "permanent" | "transient" | "on-failure" | "never", max_restarts_per_minute, health_interval_seconds, memory_mb, network: "default" | "none" }`, `capabilities`, `default_filters`, `env_vars`, and `artifact`).
-2. `<name>-v<version>.tar.gz` — flat relative-path archive (no leading `/`, no `..`, no symlinks/hardlinks/devices, no extra top-level wrapper folder) unpacking directly into `${EXTENSION_DIR}`.
-3. `checksums.txt` — standard `sha256sum` lines covering both `extension.json` and `<name>-v<version>.tar.gz`.
+2. `<artifact.filename>` — flat relative-path archive (no leading `/`, no `..`, no symlinks/hardlinks/devices, no extra top-level wrapper folder) unpacking directly into `${EXTENSION_DIR}`.
+3. `checksums.txt` — standard `sha256sum` lines covering both `extension.json` and `<artifact.filename>`.
 
 ```json
 {

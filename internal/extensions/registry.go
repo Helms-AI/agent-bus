@@ -40,6 +40,14 @@ func CreateExtension(name string, cfg map[string]any, deps FactoryDeps) (Extensi
 		extType = name
 	}
 	mode := strVal(cfg["mode"])
+	var projection EventProjection
+	if raw, exists := cfg["projection"]; exists {
+		value, ok := raw.(string)
+		if !ok || extType != "subprocess" || EventProjection(value) != ProjectionMetrics || mode != ModeTap {
+			return nil, buserr.New("bad_config", "extension projection must be metrics and requires a subprocess tap")
+		}
+		projection = ProjectionMetrics
+	}
 	rooms := strSliceVal(cfg["rooms"])
 	markers := strSliceVal(cfg["markers"])
 	enabledPtr := optBoolVal(cfg, "enabled")
@@ -133,6 +141,7 @@ func CreateExtension(name string, cfg map[string]any, deps FactoryDeps) (Extensi
 		return NewSubprocessExtension(SubprocessOptions{
 			Name:              name,
 			Mode:              mode,
+			Projection:        projection,
 			Command:           strVal(cfg["command"]),
 			Args:              strSliceVal(cfg["args"]),
 			Cwd:               strVal(cfg["cwd"]),

@@ -1793,7 +1793,7 @@ func (h *ExtensionHost) Status(ctx context.Context) (map[string]any, error) {
 			"runtime_events":       entry.RuntimeEvs,
 		}
 		h.mu.Unlock()
-		extStatus[name] = secrets.RedactDeep(map[string]any{
+		status := map[string]any{
 			"type":         entry.Extension.Type(),
 			"mode":         entry.Extension.Mode(),
 			"enabled":      entry.Extension.Enabled(),
@@ -1811,7 +1811,11 @@ func (h *ExtensionHost) Status(ctx context.Context) (map[string]any, error) {
 			"dlq_count":  len(dlq),
 			"stats":      stats,
 			"last_error": lastErr,
-		})
+		}
+		if sub, ok := entry.Extension.(*SubprocessExtension); ok && sub.projection != "" {
+			status["projection"] = string(sub.projection)
+		}
+		extStatus[name] = secrets.RedactDeep(status)
 	}
 	return map[string]any{
 		"running":    running,
