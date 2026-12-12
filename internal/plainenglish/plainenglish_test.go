@@ -142,6 +142,24 @@ func TestCheckWithSPIBindsOptionalAuditToProfile(t *testing.T) {
 
 func TestCheckWithSPIValidatesAuditVerdict(t *testing.T) {
 	const profile = `{"profileId":"style","name":"Plain","standard":"local","tone":"clear","pace":"measured","readingGradeTarget":0,"maxSentenceWords":12,"activeVoiceRequired":false,"jargonPolicy":"plain-everyday","formattingRules":[],"principles":[]}`
+	for _, field := range []string{"formattingRules", "principles"} {
+		t.Run("null item in "+field, func(t *testing.T) {
+			env := map[string]string{"HOME": t.TempDir(), "HARNESS_SPI_HOME": t.TempDir()}
+			key := `"` + field + `":`
+			incomplete := strings.Replace(profile, key+"[]", key+"[null]", 1)
+			if _, err := spi.RegisterProvider(spi.ProviderDescriptor{
+				Contract: spi.ContractVoiceProfile, ContractVersion: "0.1.0", ID: "example", Name: "Example",
+				Features: []string{"get-profile", "render-directives", "audit-text"}, Transport: "static",
+				Static: json.RawMessage(`{"get-profile":` + incomplete + "}"),
+			}, env); err != nil {
+				t.Fatal(err)
+			}
+			got := CheckWithSPI(t.Context(), env, "Result", "The check passed.", DefaultPolicy())
+			if !got.OK || got.Standard != Standard {
+				t.Fatalf("profile with a null %s entry changed local policy: %+v", field, got)
+			}
+		})
+	}
 	const valid = `{"profileId":"style","standard":"audited","score":0,"passed":false,"violations":[{"ruleId":"short","severity":"warn","message":"Shorten the sentence."}],"metrics":{"wordCount":3,"sentenceCount":1,"avgSentenceWords":3,"maxSentenceWordsFound":3,"estimatedGrade":0}}`
 	for _, tc := range []struct {
 		name, original, replacement string

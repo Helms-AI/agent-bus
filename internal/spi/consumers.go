@@ -115,18 +115,33 @@ type VoiceProfileSelection struct {
 // Check required wire fields before allowing a follow-up call with message
 // text. A zero reading grade or false active-voice flag can be intentional.
 type voiceProfileWire struct {
-	ProfileID           string   `json:"profileId"`
-	Name                string   `json:"name"`
-	Standard            string   `json:"standard"`
-	Version             string   `json:"version,omitempty"`
-	Tone                string   `json:"tone"`
-	Pace                string   `json:"pace"`
-	ReadingGradeTarget  *float64 `json:"readingGradeTarget"`
-	MaxSentenceWords    *int     `json:"maxSentenceWords"`
-	ActiveVoiceRequired *bool    `json:"activeVoiceRequired"`
-	JargonPolicy        string   `json:"jargonPolicy"`
-	FormattingRules     []string `json:"formattingRules"`
-	Principles          []string `json:"principles"`
+	ProfileID           string    `json:"profileId"`
+	Name                string    `json:"name"`
+	Standard            string    `json:"standard"`
+	Version             string    `json:"version,omitempty"`
+	Tone                string    `json:"tone"`
+	Pace                string    `json:"pace"`
+	ReadingGradeTarget  *float64  `json:"readingGradeTarget"`
+	MaxSentenceWords    *int      `json:"maxSentenceWords"`
+	ActiveVoiceRequired *bool     `json:"activeVoiceRequired"`
+	JargonPolicy        string    `json:"jargonPolicy"`
+	FormattingRules     []*string `json:"formattingRules"`
+	Principles          []*string `json:"principles"`
+}
+
+// encoding/json otherwise turns null entries into empty strings.
+func profileStrings(items []*string) ([]string, bool) {
+	if items == nil {
+		return nil, false
+	}
+	values := make([]string, len(items))
+	for i, item := range items {
+		if item == nil {
+			return nil, false
+		}
+		values[i] = *item
+	}
+	return values, true
 }
 
 func (p voiceProfileWire) profile() (VoiceProfileSpec, bool) {
@@ -135,14 +150,16 @@ func (p voiceProfileWire) profile() (VoiceProfileSpec, bool) {
 			return VoiceProfileSpec{}, false
 		}
 	}
-	if p.ReadingGradeTarget == nil || p.MaxSentenceWords == nil || p.ActiveVoiceRequired == nil || p.FormattingRules == nil || p.Principles == nil {
+	rules, validRules := profileStrings(p.FormattingRules)
+	principles, validPrinciples := profileStrings(p.Principles)
+	if p.ReadingGradeTarget == nil || p.MaxSentenceWords == nil || p.ActiveVoiceRequired == nil || !validRules || !validPrinciples {
 		return VoiceProfileSpec{}, false
 	}
 	return VoiceProfileSpec{
 		ProfileID: p.ProfileID, Name: p.Name, Standard: p.Standard, Version: p.Version, Tone: p.Tone, Pace: p.Pace,
 		ReadingGradeTarget: *p.ReadingGradeTarget, MaxSentenceWords: *p.MaxSentenceWords,
 		ActiveVoiceRequired: *p.ActiveVoiceRequired, JargonPolicy: p.JargonPolicy,
-		FormattingRules: p.FormattingRules, Principles: p.Principles,
+		FormattingRules: rules, Principles: principles,
 	}, true
 }
 

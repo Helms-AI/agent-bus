@@ -6,8 +6,8 @@ status: stable
 tags: [architecture, go, runtime, crypto, protobuf, mcp, plugin, supervisor, v2.5]
 generated:
   by: process:codex
-  at: "2026-12-12T21:00:00Z"
-stale_after: "2027-06-12T21:00:00Z"
+  at: "2026-12-12T21:09:13Z"
+stale_after: "2027-06-12T21:09:13Z"
 ---
 
 # Agent Bus Go v2 Runtime Architecture (`v2.11.3`)
@@ -44,7 +44,7 @@ The signed `urn:agent-bus:attention:v1?` reference carries up to 12 verified mem
 | `internal/crypto` | Crypto Primitives | Ed25519 domain signatures, X25519+HKDF-SHA256+AES-256-GCM grant seal/open, 8-word fingerprints, NKeys Curve `xkv1`. |
 | `internal/secrets` | Guard & Scrubber | 16 RE2-safe secret patterns, 2,048-entry LRU process secret registry, `Scan`, `ScanFields`, `ScrubText`, `RedactDeep`. |
 | `internal/spi` | [Harness SPI v0.2 port](session-messaging.md) | Strictly typed Go generics/interfaces for `agent-messaging@1` (`1.3.0`), `harness-discovery@1`, `voice-profile@0.1`, `context-provider@1`, `policy-guard@1`, and `dlp-sanitizer@0.1` over Unix IPC, exec, state, and static transports. |
-| `internal/plainenglish` | Plain English Guard & Formatter | Uses the built-in ISO 24495-1:2023 policy when `voice-profile@0.1` is missing or incomplete. After a local pass, `CheckWithSPI` sends text only to the provider that supplied the validated profile and explicitly advertised `audit-text`. An unavailable, malformed or mismatched audit preserves the local result. A valid rejection is enforced. |
+| `internal/plainenglish` | Plain English Guard & Formatter | Uses the built-in ISO 24495-1:2023 policy when `voice-profile@0.1` is missing, incomplete or contains null entries in its formatting rules or principles. After a local pass, `CheckWithSPI` sends text only to the provider that supplied the validated profile and explicitly advertised `audit-text`. An unavailable, malformed or mismatched audit preserves the local result. A valid rejection is enforced. |
 | `internal/markers` | Marker Taxonomy | Default markers, gate/urgent/receipt/record marker sets, and inbox prioritization categories (`Control > Actionable > Info`). |
 | `internal/envelope` | Envelope Domain | Envelope schema, `CreateEnvelope`, `Validate`, `ValidateRefs`, `DefaultThread`, machine-line header parser, person interjection parser. |
 | `internal/gen/agentbus/v2` | Protobuf Codegen | Generated `vtprotobuf` types from `proto/agentbus/v2/{envelope,backbone,protocol,rpc}.proto`. |
