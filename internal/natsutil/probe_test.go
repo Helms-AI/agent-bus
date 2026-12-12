@@ -22,10 +22,11 @@ func TestMailboxProbeCancellationClosesHandshake(t *testing.T) {
 	}
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
+	pw := rand.Text()
 	done := make(chan error, 1)
 	go func() {
 		done <- ProbeMailbox(ctx, MailboxProbe{
-			Server: "tls://" + listener.Addr().String(), User: "alice", Agent: "reviewer", Password: rand.Text(),
+			Server: "tls://" + listener.Addr().String(), User: "alice", Agent: "reviewer", Password: pw,
 		})
 	}()
 	conn, err := listener.Accept()

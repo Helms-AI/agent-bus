@@ -30,14 +30,14 @@ func TestInvitationCheckReadOnlyTLSMailbox(t *testing.T) {
 	// The guest can request metadata for precisely one stream. It cannot
 	// register a session, provision a mailbox or read messages.
 	bucket := natsutil.MailboxBuckets(natsutil.DefaultMailboxBucket, "reviewer").Mailbox
-	password := rand.Text()
-	adminPassword := rand.Text()
+	userPW := rand.Text()
+	opsPW := rand.Text()
 	ns, err := natsserver.NewServer(&natsserver.Options{
 		Host: "127.0.0.1", Port: -1, JetStream: true, StoreDir: t.TempDir(),
 		NoLog: true, NoSigs: true, TLSConfig: tlsConfig,
 		Users: []*natsserver.User{
-			{Username: "admin", Password: adminPassword},
-			{Username: "alice", Password: password, Permissions: &natsserver.Permissions{
+			{Username: "admin", Password: opsPW},
+			{Username: "alice", Password: userPW, Permissions: &natsserver.Permissions{
 				Publish:   &natsserver.SubjectPermission{Allow: []string{"$JS.API.STREAM.INFO.KV_" + bucket}},
 				Subscribe: &natsserver.SubjectPermission{Allow: []string{"_INBOX.alice.>"}},
 			}},
@@ -82,14 +82,14 @@ func TestInvitationCheckReadOnlyTLSMailbox(t *testing.T) {
 	checkFails := func(want string) {
 		t.Helper()
 		text, failed, rpcErr := callToolJSON(t, server, env, "invite_check", args)
-		if !failed || rpcErr != nil || !strings.Contains(text, want) || strings.Contains(text, password) {
+		if !failed || rpcErr != nil || !strings.Contains(text, want) || strings.Contains(text, userPW) {
 			t.Fatalf("check should fail with %q, received %q %v", want, text, rpcErr)
 		}
 	}
 	checkFails("AGENT_BUS_INVITE_SERVER")
 	env["AGENT_BUS_INVITE_SERVER"] = url
 	checkFails("secret manager")
-	env[passwordName] = password
+	env[passwordName] = userPW
 	for _, changed := range []string{
 		strings.Replace(string(profileData), `"provision": false`, `"provision": true`, 1),
 		strings.Replace(string(profileData), `"user": "alice"`, `"user": "alice", "token_env": "OTHER_TOKEN"`, 1),
@@ -112,11 +112,11 @@ func TestInvitationCheckReadOnlyTLSMailbox(t *testing.T) {
 	env["AGENT_BUS_INVITE_SERVER"] = url
 	env[passwordName] = rand.Text()
 	checkFails("broker verification failed")
-	env[passwordName] = password
+	env[passwordName] = userPW
 	checkFails("mailbox unavailable")
 
 	admin, err := natsutil.OpenJetStream(context.Background(), natsutil.ClientConfig{
-		Servers: []string{url}, User: "admin", Password: adminPassword, TLS: &natsutil.TLSClientConfig{CAFile: cert.CAFile},
+		Servers: []string{url}, User: "admin", Password: opsPW, TLS: &natsutil.TLSClientConfig{CAFile: cert.CAFile},
 	}, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -137,7 +137,7 @@ func TestInvitationCheckReadOnlyTLSMailbox(t *testing.T) {
 	var checked invitation.CheckResult
 	if failed || rpcErr != nil || json.Unmarshal([]byte(text), &checked) != nil || !checked.Connected || !checked.MailboxReady || checked.RoomJoined ||
 		checked.Profile != "team" || checked.Agent != "reviewer" || checked.Server != url || checked.Namespace != "bus" ||
-		len(checked.NextSteps) == 0 || strings.Contains(text, password) || strings.Contains(text, "unread") {
+		len(checked.NextSteps) == 0 || strings.Contains(text, userPW) || strings.Contains(text, "unread") {
 		t.Fatalf("unexpected check result %q %v", text, rpcErr)
 	}
 	if !maps.Equal(before, env) {

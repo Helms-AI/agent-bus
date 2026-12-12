@@ -53,7 +53,11 @@ func Check(ctx context.Context, env map[string]string, opts CheckOptions) (Check
 	if !natsutil.ValidTLSServer(opts.TrustServer) || opts.TrustServer != env["AGENT_BUS_INVITE_SERVER"] {
 		return CheckResult{}, buserr.New("usage", "set AGENT_BUS_INVITE_SERVER in the trusted MCP host to the independently verified broker address")
 	}
-	if !PasswordName.MatchString(opts.PasswordEnv) || env[opts.PasswordEnv] == "" {
+	if !PasswordName.MatchString(opts.PasswordEnv) {
+		return CheckResult{}, buserr.New("usage", "expected a dedicated invitation password variable name")
+	}
+	pw := env[opts.PasswordEnv]
+	if pw == "" {
 		return CheckResult{}, buserr.New("usage", "configure the dedicated invitation password variable in the MCP host through a secret manager")
 	}
 	doc, err := checkedProfile(env, opts)
@@ -62,7 +66,7 @@ func Check(ctx context.Context, env map[string]string, opts CheckOptions) (Check
 	}
 	conn := doc.Mailbox
 	probe := natsutil.MailboxProbe{
-		Server: opts.TrustServer, Agent: doc.Agent, User: conn.User, Password: env[opts.PasswordEnv],
+		Server: opts.TrustServer, Agent: doc.Agent, User: conn.User, Password: pw,
 	}
 	if conn.TLS.CAFile != "" {
 		probe.RootCAs, err = readCA(conn.TLS.CAFile)

@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"maps"
+	"net/url"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -18,6 +19,10 @@ import (
 
 const testInviteURL = "tls://broker.example.test:4222"
 const testInviteJSON = `{"version":"agent-bus/invite/v1","server":"tls://broker.example.test:4222","namespace":"bus","room":"review"}`
+
+func inviteWithUserInfo() string {
+	return (&url.URL{Scheme: "tls", Host: "broker.example.test:4222", User: url.UserPassword("user", "private-value")}).String()
+}
 
 func TestInvitationCreateFromActiveProfile(t *testing.T) {
 	home := t.TempDir()
@@ -77,7 +82,7 @@ func TestInvitationCreateRequiresUnambiguousTrustedRoute(t *testing.T) {
 		`{"routes":["nats"],"adapters":{"nats":{}}}`,
 		`{"routes":["nats","local"],"adapters":{"nats":{"server":"tls://broker.example.test:4222"}}}`,
 		`{"routes":["nats"],"adapters":{"nats":{"servers":"tls://one.example.test:4222,tls://two.example.test:4222"}}}`,
-		`{"routes":["nats"],"adapters":{"nats":{"server":"tls://user:private-value@broker.example.test:4222"}}}`,
+		fmt.Sprintf(`{"routes":["nats"],"adapters":{"nats":{"server":%q}}}`, inviteWithUserInfo()),
 		`{"routes":["nats"],"adapters":{"nats":{"server":"nats://broker.example.test:4222"}}}`,
 		`{"routes":["nats"],"adapters":{"nats":{"server":"tls://broker.example.test:4222","tls":{"insecure":true}}}}`,
 		`{"routes":["nats"],"adapters":{"nats":{"server":"tls://broker.example.test:4222","namespace":"invalid private-value"}}}`,
@@ -187,7 +192,7 @@ func TestInvitationToolsRejectUntrustedData(t *testing.T) {
 			t.Fatalf("%s accepted or echoed invalid arguments: %q %v", name, text, rpcErr)
 		}
 	}
-	reject("invite_create", map[string]any{"server": "tls://user:private-value@broker.example.test:4222"})
+	reject("invite_create", map[string]any{"server": inviteWithUserInfo()})
 	reject("invite_create", map[string]any{"server": testInviteURL, "out": "elsewhere"})
 	join := map[string]any{"invitation": testInviteJSON, "profile": "team", "trust_server": testInviteURL, "login": "alice", "password_env": "AGENT_BUS_INVITE_PASSWORD"}
 	for _, field := range []string{"invitation", "profile", "trust_server", "login", "password_env"} {
@@ -200,7 +205,7 @@ func TestInvitationToolsRejectUntrustedData(t *testing.T) {
 		strings.Replace(testInviteJSON, `"server"`, `"Server"`, 1),
 		strings.Replace(testInviteJSON, "tls://", "nats://", 1),
 		strings.TrimSuffix(testInviteJSON, "}") + `,"s\u0065rver":"tls://other:4222"}`,
-		strings.TrimSuffix(testInviteJSON, "}") + `,"password":"private-value"}`,
+		strings.TrimSuffix(testInviteJSON, "}") + `,"password":"<private-value>"}`,
 		strings.TrimSuffix(testInviteJSON, "}") + `,"ca_file":"evil.pem"}`,
 		strings.TrimSuffix(testInviteJSON, "}") + `,"peers":["other"]}`,
 	} {
@@ -210,7 +215,7 @@ func TestInvitationToolsRejectUntrustedData(t *testing.T) {
 		reject("invite_join", args)
 	}
 	for _, extra := range []map[string]any{
-		{"force": true}, {"profile": "../bad"}, {"password": "private-value"}, {"config": "evil.json"},
+		{"force": true}, {"profile": "../bad"}, {"password": "<private-value>"}, {"config": "evil.json"},
 		{"trust_server": "tls://other.example.test:4222"}, {"login": "ops"}, {"login": "authority"},
 		{"password_env": "HOME"}, {"password_env": "AGENT_BUS_INVITE_SERVER"}, {"password_env": "OTHER_PASSWORD"},
 		{"agent": "../other"}, {"password_env": "NAME=private-value"}, {"peers": []any{"*"}},
