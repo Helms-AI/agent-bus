@@ -89,10 +89,15 @@ All core runtime, messaging, and companion UI implementations must follow explic
 - Prefer zero-dependency standard-library Node ESM for plugin launchers, build scripts, and CLI tooling.
 - Keep user-facing documentation accurate when flags, manifests, or workflows change.
 
-# Project Rules
+# Agent Bus Scope & Trajectory Guardrails
 
-Add repository-wide invariants, build/test commands, and architectural boundaries here.
-Keep `always` rules concise (under 200 lines / 24 KB total across `AGENTS.md`). Move file-specific constraints to `mode: glob` rules and multi-step procedures to skills.
+`agent-bus` is strictly an **Inter-Agent Communication Transport, Room/Barrier Coordinator, and Backbone Extension Runtime** (single-binary Go + NATS JetStream + zero-dep Node local fallback). Reject non-transport scope creep:
+- **Not a ticket tracker, roadmap planner, or workflow scheduler**: External roadmap and workflow engines attach via `SubprocessExtension` (`lib/extensions/`) or `agent-messaging@1`.
+- **Not a Contract IDL compiler, general IoC registry, or TCK runner**: Integrate capabilities (`agent-messaging@1`, `policy-guard@1`, `dlp-sanitizer@0.1`, `context-provider@1`) via Harness SPI descriptors without duplicating registry or codegen tooling.
+- **Not a container, VM, or OS execution sandbox**: Enforce fast transport payload/command gates while leaving disposable runtime isolation to dedicated sandbox tools.
+- **Not an LLM task planner, model router, or RAG store**: Move envelopes, presence, barriers, and records without embedding reasoning loops or vector indexing.
+- **Not a cross-harness rule compiler**: Delegate `AGENTS.md` and policy projection to canonical Rulebook tooling.
+- **Trajectory litmus test**: Every feature must move, route, barrier-synchronize, audit, or bridge messages; build task planners, sandboxes, and schema compilers outside `agent-bus`.
 
 # Strict Typing, Generics & Design Patterns
 
@@ -174,12 +179,6 @@ All repositories and agents MUST follow this worktree convention and cleanup lif
   3. **Staged code-to-docs parity**: when staged files modify public plugin surfaces (`src/`, `lib/`, `cmd/`, `internal/`, `mcp/`, `skills/`, `commands/`, `agents/`, `.claude-plugin/plugin.json`, `package.json`, `go.mod`, `vendor.json`) without any staged update under `docs/` or `plugin.site.json`, the hook blocks with a checklist of docs/metadata to review.
   4. **Version parity**: when `.claude-plugin/plugin.json` is staged, verifies `site/plugin.site.json` `version` matches it.
 - **Never bypass pre-commit checks with `git commit --no-verify`.** Update the affected docs/metadata and re-stage; for pure internal refactors or test-only changes that genuinely have zero documentation impact, acknowledge explicitly via `DOCS_SYNC_OK=1 git commit ...`.
-
-# Agent Bus — Claude Code Project Instructions
-
-See [AGENTS.md](../AGENTS.md) for the authoritative repository standards covering the **Core Product Boundary (Transport Only)** invariant, Gitflow, SemVer/release procedures, architecture patterns (Gang of Four, Enterprise Integration Patterns, Atomic Design), zero-dependency constraints, hygiene invariants, and verification commands.
-
-Note: This file lives under `.claude/CLAUDE.md` (not the repository root) because `claude plugin validate --strict .` rejects a root-level `CLAUDE.md` in Claude Code plugins.
 
 ## Modular Rules Index
 
