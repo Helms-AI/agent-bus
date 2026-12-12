@@ -63,6 +63,7 @@ type RouteFailure struct {
 // ReceiveFilter selects inbox/room/thread messages and triage behavior.
 type ReceiveFilter struct {
 	After          map[string]string // Per-route read-only checkpoint, independent of handled floors.
+	ExactID        string            // Read-only parent lookup. The selected row still passes admission.
 	Thread         string
 	Room           *string
 	Markers        []string
@@ -87,6 +88,9 @@ type ReceiveResult struct {
 	Messages []InboxItem    `json:"messages"`
 	Rejected []RejectedItem `json:"rejected"`
 	Errors   []RouteFailure `json:"errors,omitempty"`
+	// WatchAfter holds ephemeral JetStream positions for the same dry-run
+	// filter. They never change mailbox floors or a harness's inbox cursor.
+	WatchAfter map[string]string `json:"-"`
 }
 
 // Options wires the Router Facade and its collaborators.
@@ -921,6 +925,9 @@ func (r *Router) effectiveRoutes() []string {
 // Receive reads inbound messages across configured routes, validates/authenticates via InboundPipeline,
 // caches permanent rejections, deduplicates handled IDs, and orders via Priority or Chronological strategy.
 func (r *Router) Receive(ctx context.Context, filter ReceiveFilter) (*ReceiveResult, error) {
+	if filter.ExactID != "" && !filter.DryRun {
+		return nil, errors.New("usage", "exact inbox lookup must be read-only")
+	}
 	strat := InboxStrategy(PriorityInboxStrategy{})
 	if filter.Chronological {
 		strat = ChronologicalInboxStrategy{}
@@ -966,9 +973,17 @@ func (r *Router) Receive(ctx context.Context, filter ReceiveFilter) (*ReceiveRes
 		}
 
 		canAdvanceFloor := !filter.DryRun && !filter.IncludeHandled && filter.Thread == "" && filter.Room == nil
+		// Only a complete, ordered read is safe to skip on the next wake.
+		// Retry the page if a held item or admission failure could later clear.
+		canResume := filter.DryRun && filter.ExactID == "" && filter.Limit <= 0 && ad.Type() == "nats"
 		deferFloor := false
 		maxSafeCursor := floor
 		for _, rawMsg := range hist {
+			// Exact replies and dispositions need one admitted parent. Do not
+			// perform per-row directory, room and handled-state reads for peers.
+			if filter.ExactID != "" && (rawMsg.Envelope == nil || rawMsg.Envelope.ID != filter.ExactID) {
+				continue
+			}
 			// Check cached permanent rejection first
 			if rawMsg.Envelope != nil {
 				if how, _ := r.State.HandledHow(ctx, r.Self, rawMsg.Envelope.ID); strings.HasPrefix(how, "rejected:") {
@@ -992,6 +1007,7 @@ func (r *Router) Receive(ctx context.Context, filter ReceiveFilter) (*ReceiveRes
 				if rc, ok := ad.(adapters.RoomCapable); ok && ad.Capabilities().Rooms {
 					if _, mErr := rc.Members(ctx, *rawMsg.Envelope.Room); mErr != nil {
 						if errors.HasCode(mErr, "network") {
+							canResume = false
 							out.Errors = append(out.Errors, RouteFailure{Adapter: adName, Code: "network", Error: mErr.Error()})
 							deferFloor = true
 							continue
@@ -1029,12 +1045,14 @@ func (r *Router) Receive(ctx context.Context, filter ReceiveFilter) (*ReceiveRes
 				return map[string]any{"accepted": true}, nil
 			})
 			if pErr != nil {
+				canResume = false
 				reason := errors.Classify(pErr).Code
 				out.Rejected = append(out.Rejected, RejectedItem{ID: rawMsg.Envelope.ID, Cursor: rawMsg.Cursor, Adapter: adName, Reason: reason})
 				deferFloor = true
 				continue
 			}
 			if rej, _ := res["rejected"].(bool); rej {
+				canResume = false
 				reason, _ := res["reason"].(string)
 				if reason == "no_room" || reason == "not_member" || reason == "unknown_sender" {
 					deferFloor = true
@@ -1065,6 +1083,9 @@ func (r *Router) Receive(ctx context.Context, filter ReceiveFilter) (*ReceiveRes
 				deferFloor = true
 			}
 			item.Held = r.Notifications.isHeldByQuietHours(item)
+			if item.Held {
+				canResume = false
+			}
 			if !strat.Matches(item, InboxFilter{Markers: filter.Markers, Needs: filter.Needs, InfoOnly: filter.InfoOnly}) {
 				continue
 			}
@@ -1079,6 +1100,12 @@ func (r *Router) Receive(ctx context.Context, filter ReceiveFilter) (*ReceiveRes
 		}
 		if canAdvanceFloor && maxSafeCursor != "" && maxSafeCursor != floor {
 			_ = r.State.AdvanceFloor(ctx, r.Self, adName, floor, maxSafeCursor)
+		}
+		if canResume && len(hist) != 0 {
+			if out.WatchAfter == nil {
+				out.WatchAfter = make(map[string]string)
+			}
+			out.WatchAfter[adName] = hist[len(hist)-1].Cursor
 		}
 	}
 

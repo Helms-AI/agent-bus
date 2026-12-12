@@ -5,6 +5,7 @@ package config
 
 import (
 	"encoding/json"
+	stderrors "errors"
 	"fmt"
 	"math"
 	"os"
@@ -87,11 +88,11 @@ func BuiltinDefaults() map[string]any {
 		"adapters": map[string]any{
 			"local": map[string]any{"type": "local"},
 		},
-		"extensions":     map[string]any{},
-		"mailbox":        map[string]any{"type": "filesystem"},
-		"markers":        stringsToAny(markers.DefaultMarkers),
-		"gate_markers":   stringsToAny(markers.DefaultGateMarkers),
-		"urgent_markers": stringsToAny(markers.DefaultUrgentMarkers),
+		"extensions":      map[string]any{},
+		"mailbox":         map[string]any{"type": "filesystem"},
+		"markers":         stringsToAny(markers.DefaultMarkers),
+		"gate_markers":    stringsToAny(markers.DefaultGateMarkers),
+		"urgent_markers":  stringsToAny(markers.DefaultUrgentMarkers),
 		"receipt_markers": stringsToAny(markers.DefaultReceiptMarkers),
 		"limits": map[string]any{
 			"max_body_bytes": float64(16384),
@@ -205,6 +206,10 @@ func ValidateProfileName(name string) error {
 	return nil
 }
 
+// ErrProfileNotFound distinguishes a profile that setup may create from a
+// damaged, inaccessible or unsafe profile that must never trigger fallback.
+var ErrProfileNotFound = stderrors.New("profile not found")
+
 // ProfileConfigPath resolves a profile file strictly within `<configDir>/profiles/` and guards against symlink escapes.
 func ProfileConfigPath(baseConfigPath, profile string) (string, error) {
 	if err := ValidateProfileName(profile); err != nil {
@@ -212,9 +217,17 @@ func ProfileConfigPath(baseConfigPath, profile string) (string, error) {
 	}
 	profDir := filepath.Join(filepath.Dir(baseConfigPath), "profiles")
 	candidate := filepath.Join(profDir, profile+".json")
+	if info, err := os.Lstat(profDir); err == nil && !info.IsDir() {
+		return "", errors.New("bad_config", fmt.Sprintf("profile %q requires a profiles directory at %s", profile, profDir))
+	} else if err != nil && !os.IsNotExist(err) {
+		return "", errors.Wrap("bad_config", "cannot inspect profile directory", err)
+	}
 	info, err := os.Lstat(candidate)
+	if os.IsNotExist(err) {
+		return "", errors.Wrap("bad_config", fmt.Sprintf("profile %q not found at %s", profile, candidate), ErrProfileNotFound)
+	}
 	if err != nil {
-		return "", errors.New("bad_config", fmt.Sprintf("profile %q not found at %s", profile, candidate))
+		return "", errors.Wrap("bad_config", "cannot inspect profile", err)
 	}
 	if info.Mode()&os.ModeSymlink != 0 {
 		realDir, errDir := filepath.EvalSymlinks(profDir)
@@ -315,6 +328,33 @@ func LoadConfig(opts LoadOptions) (*Config, error) {
 			clear(prov)
 			markProvenance(raw, "", "built-in", prov)
 			sources = nil
+		}
+		// Enrollment writes to this profile's own registry, never a sibling
+		// profile named "registry" or an inherited user registry. Load it
+		// before inline profile policy so local decisions remain authoritative.
+		regPath, _ := profObj["registry_file"].(string)
+		if regPath == "" {
+			regDir := filepath.Join(filepath.Dir(profPath), "registries")
+			if info, err := os.Lstat(regDir); err == nil && !info.IsDir() {
+				return nil, errors.New("bad_config", "profile registries must be a directory")
+			} else if err != nil && !os.IsNotExist(err) {
+				return nil, err
+			}
+			regPath = filepath.Join(regDir, filepath.Base(profPath))
+			profObj["registry_file"] = regPath
+		}
+		if info, err := os.Lstat(regPath); err == nil {
+			if !info.Mode().IsRegular() {
+				return nil, errors.New("bad_config", "profile registry must be a regular file")
+			}
+			registry, err := readJSONObject(regPath)
+			if err != nil {
+				return nil, err
+			}
+			raw["registry"] = canonical.DeepMerge(raw["registry"], registry)
+			markProvenance(registry, "registry", regPath, prov)
+		} else if !os.IsNotExist(err) {
+			return nil, err
 		}
 		raw = canonical.DeepMerge(raw, profObj).(map[string]any)
 		markProvenance(profObj, "", profPath, prov)

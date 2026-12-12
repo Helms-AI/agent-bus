@@ -99,14 +99,22 @@ func (h *MultiContractSPIHandler) openContext(ctx context.Context, readOnly bool
 }
 
 func (h *MultiContractSPIHandler) hasConfig() bool {
-	cfgPath := config.DefaultConfigPath(h.opts.Env, h.opts.Profile)
-	if _, err := os.Stat(cfgPath); err == nil {
-		return true
+	// Invitation joins may install only the isolated profile, with no
+	// config.json. Match LoadConfig's precedence and trusted path checks.
+	cfgPath, err := config.TargetUserConfigPath(h.opts.Env, "")
+	if err != nil {
+		return false
 	}
-	if h.opts.Env != nil && strings.TrimSpace(h.opts.Env["AGENT_BUS_ROOT"]) != "" {
-		return true
+	profile := h.opts.Profile
+	if profile == "" {
+		profile = h.opts.Env["AGENT_BUS_PROFILE"]
 	}
-	return false
+	if profile != "" {
+		_, err := config.ProfileConfigPath(cfgPath, profile)
+		return err == nil
+	}
+	_, err = os.Stat(cfgPath)
+	return err == nil || strings.TrimSpace(h.opts.Env["AGENT_BUS_ROOT"]) != ""
 }
 
 func (h *MultiContractSPIHandler) registerMessagingOps() {

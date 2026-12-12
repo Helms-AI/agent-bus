@@ -1251,10 +1251,10 @@ func (a *Authority) execHistory(actor, address, box, sinceStr string, limit int,
 		rows = a.inboxes[actor]
 	}
 	chosen := make([]storedRow, 0, limit+1)
-	for _, r := range rows {
-		if r.seq <= since {
-			continue
-		}
+	// Rows are appended in journal sequence order, with gaps for other
+	// mailboxes. Resume after the last seen sequence even if it is absent.
+	start := sort.Search(len(rows), func(i int) bool { return rows[i].seq > since })
+	for _, r := range rows[start:] {
 		if threadFilter != "" && r.envelope.Thread != threadFilter {
 			continue
 		}

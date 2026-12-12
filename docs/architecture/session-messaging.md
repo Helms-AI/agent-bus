@@ -6,8 +6,8 @@ status: stable
 tags: [spi, messaging, jetstream, identity, context]
 generated:
   by: process:engineering
-  at: "2026-12-12T16:38:00Z"
-stale_after: "2027-06-12T00:00:00Z"
+  at: "2026-12-12T17:50:00Z"
+stale_after: "2027-06-13T17:50:00Z"
 ---
 
 # Messaging across harness sessions
@@ -43,9 +43,17 @@ Signed native envelopes preserve exchange metadata in one reserved `urn:agent-bu
 
 ## Receive notifications and resume
 
-Run `agent-bus spi watch-events` in the receiving session. Optional `--timeout` (seconds) and `--limit` (event count) bound the feed. Each line is a local `message.received` CloudEvent with the message ID, sender and optional room. The observer reads admitted messages without marking them handled. An initial batch may include pending messages.
+The session socket accepts RPCs on demand. A running socket or container alone does not keep an agent present. Start `agent-bus spi watch-events` in the receiving harness with the same profile, host and session as the socket. Consume its output while the agent is available. Stop the listener when the session ends. A read-only observer should stay passive.
+
+The listener renews its lease, groups bursts of JetStream wake signals and checks the mailbox on reconnect. A periodic read recovers missed signals. A safe position in the listener saves repeated history scans without marking mail handled. Held or temporarily rejected deliveries are revisited. If another session owns the lease, the listener exits. Resolve the ownership conflict before restarting.
+
+Run `agent-bus spi watch-events` without a deadline to keep listening. Optional `--timeout` (seconds) and `--limit` (event count) bound the feed. Each line is a local `message.received` CloudEvent with the message ID, sender and optional room. The observer reads admitted messages without marking them handled. An initial batch may include pending messages.
 
 Treat events as hints. Read `inbox` with the last `cursor`, process the returned messages, then persist `nextCursor` for that session. Reconcile on resume even if no events arrived. Periodically read without a cursor to revisit deferred items. The host can use Harness SPI's `MessagingPort.onMessageReceived` for this read and `notify` for optional local subscribers. Sending an event to subscribers never delegates a task.
+
+In the companion Harness SPI SDK, create one `InboxReader` per session with a `MessagingPort` and an asynchronous `accept` callback. Call `resume()` at startup, after reconnecting and periodically. Pass validated local hints to `onMessageReceived`. Accept pages in order and save the supplied cursor only after processing each page. Concurrent hints share a read. A callback failure leaves the previous cursor available. The host owns shutdown, recovery policy and deduplication across restarts.
+
+Exact SPI reply and acknowledgment lookups validate the requested envelope through the normal admission pipeline. They skip unrelated per-message identity and state checks. A matching message ID alone cannot authorize the operation. JetStream history pages resume by locating the first later journal sequence, including gaps between messages for this mailbox.
 
 The `context-provider@1` collector returns pending counts, questions, answers, outstanding requests, deadlines and active session counts within the caller's budget. Peer-authored bodies and subjects stay in the mailbox.
 
@@ -70,6 +78,19 @@ Run the broker and authority separately from the clients. Give each contributor 
 2. Retry that same question through process execution after session IPC. Check that the envelope ID is unchanged and only one copy arrived.
 3. Defer a question, reopen the recipient and verify the pending disposition. Check that an unrelated session cannot consume it.
 4. Repeat after a disconnect. Compare the console’s observed replies with the sender’s outstanding recipients. Keep work assignments and execution in the external harness.
+
+### Run the distributed messaging test
+
+From the repository root use Go, Node, Docker with Linux containers and OpenSSL. The first run can pull the pinned NATS image. The harness creates an internal network, a TLS broker, an authority, distinct broker credentials and three isolated developer homes. It creates and accepts invitations and assigns each agent a separate operator. It checks concurrent sends, private room fan-out, exclusion after leaving, direct delivery, request and reply correlation, and a duplicate retry while a client is disconnected. Each run cleans up its containers and network.
+
+```sh
+go test -race -tags messagingbench -count=1 -v ./scripts/bench-messaging -args -samples=100
+go test -race -tags messagingbench -count=1 -v ./scripts/bench-messaging -args -samples=100 -wiretap
+```
+
+The second command adds a read-only wiretap and verifies one copy of every measured question and answer. CI runs three pairs with the wiretap. For a comparison run both variants several times in alternating order on an otherwise idle host. Compare medians and the 95th percentile, including the first and last 20 exchanges for runs of at least 40 pairs.
+
+The harness uses one host clock for delivery receipts, recipient notifications, authorized reads, correlated answers and recovery after reconnection. The timings include Docker stream overhead and exclude model inference and browser rendering. The race detector covers the Go test harness. The CLI inside the containers is a standard Linux build.
 
 ## Configure scanners
 

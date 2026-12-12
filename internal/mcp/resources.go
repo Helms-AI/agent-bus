@@ -398,13 +398,14 @@ func (m *subManager) Subscribe(ctx context.Context, uri string, env map[string]s
 			return err
 		}
 
-		wakeCh := make(chan struct{}, 8)
+		wakeCh := make(chan struct{}, 1)
 		var unsubs []func()
-		for _, ad := range bc.Router.Adapters {
+		for _, route := range bc.Router.Routes {
+			ad := bc.Router.Adapters[route]
 			if ad == nil {
 				continue
 			}
-			if u, uErr := ad.Subscribe(subCtx, adapters.HistoryFilter{
+			if u, uErr := adapters.SubscribeInboxWake(subCtx, ad, adapters.HistoryFilter{
 				Address: bc.Router.Self,
 				Box:     "inbox",
 				OnError: func(e error) {
@@ -412,7 +413,7 @@ func (m *subManager) Subscribe(ctx context.Context, uri string, env map[string]s
 						m.onError(uri, e)
 					}
 				},
-			}, func(_ adapters.InboundMessage) {
+			}, func() {
 				select {
 				case wakeCh <- struct{}{}:
 				default:

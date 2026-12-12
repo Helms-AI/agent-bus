@@ -1,6 +1,7 @@
 package config
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -119,6 +120,58 @@ func TestConfigProfilesAndSecurityErrors(t *testing.T) {
 	writeJSON(t, userCfg, `{"routes":["nowhere"]}`)
 	if _, err := LoadConfig(LoadOptions{CWD: dir, Env: map[string]string{"AGENT_BUS_CONFIG": userCfg, "HOME": dir}}); !buserr.HasCode(err, "bad_config") {
 		t.Fatalf("expected bad_config for missing adapter route, got %v", err)
+	}
+}
+
+func TestProfileRegistryIsScopedAndRespectsInlinePolicy(t *testing.T) {
+	dir := t.TempDir()
+	base := writeJSON(t, filepath.Join(dir, "config.json"), `{"registry_file":"base.json"}`)
+	writeJSON(t, filepath.Join(dir, "base.json"), `{"roles":{"manager":["base"]}}`)
+	team := writeJSON(t, filepath.Join(dir, "profiles", "team.json"), `{"isolated":true,"registry":{"approvers":["owner"]}}`)
+	registry := writeJSON(t, filepath.Join(dir, "profiles", "registries", "team.json"), `{"agents":{"guest":{"may_send":"*"}},"approvers":["guest"]}`)
+	load := func(profile string) *Config {
+		t.Helper()
+		cfg, err := LoadConfig(LoadOptions{CWD: dir, Env: map[string]string{"HOME": dir, "AGENT_BUS_CONFIG": base}, Profile: profile})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return cfg
+	}
+	got := load("team")
+	if got.Raw["registry_file"] != registry || got.Provenance["registry.agents"] != registry ||
+		got.Provenance["registry.approvers"] != team || got.Provenance["registry.roles"] != "built-in" {
+		t.Fatalf("wrong team registry precedence: %v", got.Provenance)
+	}
+	writeJSON(t, filepath.Join(dir, "profiles", "other.json"), `{"registry_file":"custom/access.json"}`)
+	custom := writeJSON(t, filepath.Join(dir, "profiles", "custom", "access.json"), `{"agents":{"alice":{"may_send":"*"}}}`)
+	if cfg := load("other"); cfg.Raw["registry_file"] != custom || cfg.Provenance["registry.agents"] != custom {
+		t.Fatalf("explicit registry ignored: %v", cfg.Provenance)
+	}
+	if cfg := load(""); cfg.Raw["registry_file"] != filepath.Join(dir, "base.json") || cfg.Provenance["registry.agents"] != "built-in" {
+		t.Fatal("named registry leaked into default configuration")
+	}
+}
+
+func TestProfileRegistryRejectsSymlinks(t *testing.T) {
+	for _, directory := range []bool{true, false} {
+		dir := t.TempDir()
+		writeJSON(t, filepath.Join(dir, "profiles", "team.json"), `{"isolated":true}`)
+		outside := t.TempDir()
+		externalFile := writeJSON(t, filepath.Join(outside, "team.json"), `{"approvers":["guest"]}`)
+		link := filepath.Join(dir, "profiles", "registries")
+		if !directory {
+			if err := os.Mkdir(link, 0o700); err != nil {
+				t.Fatal(err)
+			}
+			link, outside = filepath.Join(link, "team.json"), externalFile
+		}
+		if err := os.Symlink(outside, link); err != nil {
+			t.Fatal(err)
+		}
+		env := map[string]string{"HOME": dir, "AGENT_BUS_CONFIG": filepath.Join(dir, "config.json")}
+		if _, err := LoadConfig(LoadOptions{CWD: dir, Env: env, Profile: "team"}); !buserr.HasCode(err, "bad_config") {
+			t.Fatalf("accepted linked registry: %v", err)
+		}
 	}
 }
 
@@ -303,5 +356,17 @@ func TestOperatorConfigValidationTrustBoundaryAndSave(t *testing.T) {
 	}
 	if cfg.OperatorMap() != nil || cfg.WireCodec() != "protobuf-v2" {
 		t.Fatalf("expected operator cleared and sibling keys intact, op=%+v codec=%q", cfg.OperatorMap(), cfg.WireCodec())
+	}
+}
+
+func TestMissingProfileDiffersFromInvalidProfile(t *testing.T) {
+	dir := t.TempDir()
+	base := filepath.Join(dir, "config.json")
+	if _, err := ProfileConfigPath(base, "team"); !errors.Is(err, ErrProfileNotFound) || !buserr.HasCode(err, "bad_config") {
+		t.Fatalf("first-time setup could not distinguish a missing profile: %v", err)
+	}
+	writeJSON(t, filepath.Join(dir, "profiles"), "{}")
+	if _, err := ProfileConfigPath(base, "team"); errors.Is(err, ErrProfileNotFound) || !buserr.HasCode(err, "bad_config") {
+		t.Fatalf("unsafe profiles directory must not allow setup fallback: %v", err)
 	}
 }

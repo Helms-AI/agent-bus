@@ -1756,3 +1756,37 @@ func TestAuthorityMembersPrivateRoomACLAcrossCodecs(t *testing.T) {
 		})
 	}
 }
+
+func TestHistoryResumesAtFirstLaterSequence(t *testing.T) {
+	var rows []storedRow
+	for _, seq := range []uint64{3, 6, 10, 15} {
+		rows = append(rows, storedRow{
+			seq: seq, cursor: natsutil.CursorFor(seq),
+			envelope: &envelope.Envelope{Thread: "review"},
+		})
+	}
+	rows[2].envelope.Thread = "other"
+	history := map[string][]storedRow{"member": rows}
+	a := &Authority{inboxes: history, outboxes: history}
+	for _, box := range []string{"inbox", "outbox"} {
+		for _, tc := range []struct {
+			since, first uint64
+			more         bool
+		}{
+			{0, 3, true}, {3, 6, true}, {4, 6, true}, {6, 15, false},
+			{10, 15, false}, {15, 0, false}, {16, 0, false},
+		} {
+			page, more, cursor, err := a.execHistory("member", "member", box, natsutil.CursorFor(tc.since), 1, "review", nil)
+			if err != nil || more != tc.more {
+				t.Fatalf("%s since %d: more=%v, error=%v", box, tc.since, more, err)
+			}
+			if tc.first == 0 {
+				if len(page) != 0 || cursor != "" {
+					t.Fatalf("expected empty %s history after %d", box, tc.since)
+				}
+			} else if len(page) != 1 || page[0].seq != tc.first || cursor != natsutil.CursorFor(tc.first) {
+				t.Fatalf("expected %s sequence %d after %d, got %s", box, tc.first, tc.since, cursor)
+			}
+		}
+	}
+}

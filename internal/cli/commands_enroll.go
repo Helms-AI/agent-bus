@@ -57,6 +57,9 @@ func writeEnrollBlob(rt *Runtime, dest, line string) error {
 }
 
 func openEnroller(ctx context.Context, rt *Runtime, flags ParsedFlags, readOnly, offline bool) (*enroll.Enroller, *bus.Context, error) {
+	if err := validateConfigSelectors(flags); err != nil {
+		return nil, nil, err
+	}
 	bc, err := rt.openBusMode(ctx, flags, readOnly, false, false, offline)
 	if err != nil {
 		return nil, nil, err
@@ -69,19 +72,34 @@ func openEnroller(ctx context.Context, rt *Runtime, flags ParsedFlags, readOnly,
 		_ = bc.Close()
 		return nil, nil, err
 	}
-	userCfg := config.DefaultConfigPath(bc.Env, flags.Str("profile"))
+	baseCfg, err := config.TargetUserConfigPath(bc.Env, "")
+	if err != nil {
+		_ = bc.Close()
+		return nil, nil, err
+	}
+	userCfg := baseCfg
 	if bc.Config.Profile != "" {
-		if pp, pErr := config.ProfileConfigPath(userCfg, bc.Config.Profile); pErr == nil {
-			userCfg = pp
+		userCfg, err = config.ProfileConfigPath(baseCfg, bc.Config.Profile)
+		if err != nil {
+			_ = bc.Close()
+			return nil, nil, err
+		}
+		if info, err := os.Lstat(userCfg); err != nil || !info.Mode().IsRegular() {
+			_ = bc.Close()
+			return nil, nil, buserr.New("bad_config", "enrollment requires a regular profile file")
 		}
 	}
 	regPath := filepath.Join(filepath.Dir(userCfg), "registry.json")
 	if rf, _ := bc.Config.Raw["registry_file"].(string); rf != "" {
 		regPath = rf
 	}
+	if filepath.Clean(regPath) == filepath.Clean(userCfg) || filepath.Clean(regPath) == filepath.Clean(baseCfg) {
+		_ = bc.Close()
+		return nil, nil, buserr.New("bad_config", "the registry must be separate from the configuration")
+	}
 	var projFiles []string
 	for _, s := range bc.Config.Sources {
-		if s != userCfg && s != regPath {
+		if s != userCfg && s != baseCfg && s != regPath {
 			projFiles = append(projFiles, s)
 		}
 	}

@@ -172,7 +172,7 @@ func (h *MultiContractSPIHandler) acknowledgeMessage(ctx context.Context, p spi.
 		}
 		return out, invalidMessage("message already has a terminal disposition")
 	}
-	rcv, err := bc.Router.Receive(ctx, router.ReceiveFilter{DryRun: true})
+	rcv, err := bc.Router.Receive(ctx, router.ReceiveFilter{DryRun: true, ExactID: msgID})
 	if err != nil {
 		return out, messagingError(err, true)
 	}

@@ -752,6 +752,20 @@ func TestOutOfOrderMarkHandledAndFilteredReceivePreserveEarlierUnhandledMessages
 		t.Fatal(err)
 	}
 
+	lookup := ReceiveFilter{DryRun: true, ExactID: res3.Envelope.ID}
+	exact, err := b.Receive(ctx, lookup)
+	if err != nil || len(exact.Messages) != 1 || exact.Messages[0].Envelope.ID != lookup.ExactID || len(exact.WatchAfter) != 0 {
+		t.Fatalf("expected only the selected message, got %+v err=%v", exact, err)
+	}
+	lookup.ExactID = lookup.ExactID[:8]
+	if partial, err := b.Receive(ctx, lookup); err != nil || len(partial.Messages) != 0 {
+		t.Fatalf("exact lookup matched a prefix: %+v err=%v", partial, err)
+	}
+	lookup.DryRun = false
+	if _, err := b.Receive(ctx, lookup); !buserr.HasCode(err, "usage") {
+		t.Fatalf("lookup should never advance the handled floor: %v", err)
+	}
+
 	// Receive returns QUESTION first (priority order), PROGRESS messages after.
 	rec1, err := b.Receive(ctx, ReceiveFilter{DryRun: true})
 	if err != nil || len(rec1.Messages) != 3 {

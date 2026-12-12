@@ -820,6 +820,40 @@ func (n *NatsAdapter) History(ctx context.Context, filter HistoryFilter) ([]Inbo
 	return out, nil
 }
 
+// SubscribeWake receives only the current principal's wake signals. Core NATS
+// does not replay missed signals, so reconcile on reconnect as well.
+func (n *NatsAdapter) SubscribeWake(ctx context.Context, wake func()) (func(), error) {
+	client, err := n.connect(ctx)
+	if err != nil {
+		return nil, err
+	}
+	nc := client.Conn
+	sub, err := nc.Subscribe(n.paths.Wake+natsutil.AgentToken(n.principal), func(*nats.Msg) { wake() })
+	if err != nil {
+		return nil, err
+	}
+	connected := nc.StatusChanged(nats.CONNECTED)
+	stop := sync.OnceFunc(func() {
+		nc.RemoveStatusListener(connected)
+		_ = sub.Unsubscribe()
+	})
+	go func() {
+		defer stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case _, ok := <-connected:
+				if !ok {
+					return
+				}
+				wake()
+			}
+		}
+	}()
+	return stop, nil
+}
+
 func (n *NatsAdapter) Subscribe(ctx context.Context, filter HistoryFilter, onMsg func(InboundMessage)) (func(), error) {
 	since := filter.Since
 	if since == "" {
@@ -831,13 +865,8 @@ func (n *NatsAdapter) Subscribe(ctx context.Context, filter HistoryFilter, onMsg
 			}
 		}
 	}
-	client, err := n.connect(ctx)
-	if err != nil {
-		return nil, err
-	}
-
 	wakeCh := make(chan struct{}, 1)
-	sub, err := client.Conn.Subscribe(n.paths.Wake+natsutil.AgentToken(n.principal), func(_ *nats.Msg) {
+	stopWake, err := n.SubscribeWake(ctx, func() {
 		select {
 		case wakeCh <- struct{}{}:
 		default:
@@ -923,7 +952,7 @@ func (n *NatsAdapter) Subscribe(ctx context.Context, filter HistoryFilter, onMsg
 	return func() {
 		closeOnce.Do(func() {
 			close(stopCh)
-			_ = sub.Unsubscribe()
+			stopWake()
 		})
 	}, nil
 }

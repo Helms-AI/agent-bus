@@ -8,6 +8,7 @@ import (
 
 	"github.com/ryanhelms/agent-bus/internal/bus"
 	"github.com/ryanhelms/agent-bus/internal/router"
+	"github.com/ryanhelms/agent-bus/internal/secrets"
 	"github.com/ryanhelms/agent-bus/internal/spi"
 )
 
@@ -55,7 +56,7 @@ func watchSPIEvents(ctx context.Context, rt *Runtime, flags ParsedFlags) (int, e
 	var writeErr error
 	_, err = bus.WatchInbox(stream, bc.Router, bus.WatchOptions{
 		Filter: router.ReceiveFilter{DryRun: true}, Limit: limit, Deadline: deadline, Interval: time.Second,
-		OnError: func(err error) { fmt.Fprintln(rt.Stderr, err) },
+		OnError: func(err error) { fmt.Fprintln(rt.Stderr, secrets.ScrubText(err.Error())) },
 		OnBatch: func(batch []router.InboxItem) {
 			for _, item := range batch {
 				e := item.Envelope

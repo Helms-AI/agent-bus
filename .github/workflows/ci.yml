@@ -58,6 +58,11 @@ jobs:
         run: go run github.com/bufbuild/buf/cmd/buf@v1.76.0 lint
       - name: Run full Node test suite (including NATS and v2 plugin tests)
         run: AGENT_BUS_NATS_SERVER=$(which nats-server) npm test
+      - name: Exercise invited profiles and message recovery across isolated Docker clients
+        timeout-minutes: 7
+        run: |
+          AGENT_BUS_NATS_SERVER=$(which nats-server) go test -race -tags messagingbench -count=1 -v \
+            ./scripts/bench-messaging -args -samples=3 -wiretap
       - name: Run full Go test suite with race detector
         run: AGENT_BUS_NATS_SERVER=$(which nats-server) go test -race -count=1 ./...
       - run: npm install -g @anthropic-ai/claude-code@2.1.339

@@ -6,8 +6,8 @@ status: stable
 tags: [reference, cli, mcp, tools, resources, commands, env, plain-english, spi, v2.10]
 generated:
   by: process:engineering
-  at: "2026-12-12T17:08:00Z"
-stale_after: "2027-06-13T00:00:00Z"
+  at: "2026-12-12T17:50:00Z"
+stale_after: "2027-06-13T17:50:00Z"
 ---
 
 # CLI, MCP & Slash Commands Reference (`v2.10.0`)
@@ -23,7 +23,7 @@ agent-bus [--profile NAME] [--config PATH] [--scope exact|ancestors|global] \
 
 Common session & operator overrides accepted across bus commands:
 
-- `--profile NAME` — load trusted profile `<configDir>/profiles/<NAME>.json`
+- `--profile NAME` — load trusted profile `<configDir>/profiles/<NAME>.json`. The flag takes precedence over `AGENT_BUS_PROFILE`. Named profiles work with SPI even if there is no base `config.json`. Enrollment uses the selected profile’s explicit `registry_file` or `<configDir>/profiles/registries/<NAME>.json`. Inline profile registry policy takes precedence over that file.
 - `--config PATH` — override trusted user config path
 - `--agent ID`, `--host SLUG`, `--session ID`, `--title TEXT` — explicit session coordinates
 - `--as-operator` / `--actor-kind agent|operator` — act as a human operator or AI agent (`v2.3.0+`)
@@ -93,7 +93,7 @@ Verify the exact TLS address and peer names independently. In `--peers`, each en
 | --- | --- |
 | `mcp` | Run in-process JSON-RPC 2.0 MCP server on stdio (`[--profile NAME] [--config PATH] [--agent ID]`) |
 | `setup` | `[--mode auto\|service\|local\|external] [--external-nats URL] [--host H] [--port P] [--namespace NS] [--ca-file PATH] [--token-env VAR \| --user-env VAR --password-env VAR \| --creds-file PATH] [--wire-codec auto\|protobuf-v2\|json-v1] [--no-tls] [--operator-from-git] [--operator-name N] [--operator-handle H] [--operator-email E] [--share-email] [--non-interactive]` |
-| `init` | Initialize minimal local config (`[--agent ID] [--root DIR] [--force]`) |
+| `init` | Initialize local configuration (`[--agent ID] [--root DIR] [--force]`). With `--profile team`, write `profiles/team.json` and use `profiles/team` under the default state root unless `--root` or `AGENT_BUS_ROOT` overrides it. Keep existing files unless `--force` is set. Linked profile destinations are rejected. |
 | `status` | Live identity (resolved automatically even when `AGENT_BUS_AGENT` is unset in `v2.3.1+`), routes, `plain_language` (`ISO-24495-1:2023`, `mode`, limits), structured `paused` map (`ALL` & per-adapter `reason`/`paused_at`/`paused_by`) + `paused_all`, adapters, extensions, rooms, records, and service summary (`--no-register` or `AGENT_BUS_NO_REGISTER=1` skips directory registration for passive read-only consoles) |
 | `doctor` | `[--offline] [--read]` — read-only health & preflight diagnostics |
 | `config` | `explain [--profile NAME] [--scope exact\|ancestors\|global]` — effective config (including trusted `plain_language` policy), provenance, and `project_ignored` |

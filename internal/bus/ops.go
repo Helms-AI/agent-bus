@@ -352,7 +352,11 @@ func (c *Context) resolveReply(ctx context.Context, id string, exact bool) (*rep
 	if c.Router == nil {
 		return nil, buserr.New("bad_config", "router not initialized")
 	}
-	rcv, err := c.Router.Receive(ctx, router.ReceiveFilter{IncludeHandled: true, DryRun: true})
+	filter := router.ReceiveFilter{IncludeHandled: true, DryRun: true}
+	if exact {
+		filter.ExactID = id
+	}
+	rcv, err := c.Router.Receive(ctx, filter)
 	if err != nil {
 		return nil, err
 	}

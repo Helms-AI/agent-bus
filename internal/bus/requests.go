@@ -5,9 +5,9 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"maps"
 	"slices"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/ryanhelms/agent-bus/internal/adapters"
@@ -339,7 +339,9 @@ func WatchInbox(ctx context.Context, r *router.Router, opts WatchOptions) (int, 
 	if interval <= 0 {
 		interval = 250 * time.Millisecond
 	}
-	wakeCh := make(chan struct{}, 8)
+	// Coalesce bursts. A single receive covers all new rows and a signal
+	// arriving during that read queues a follow-up.
+	wakeCh := make(chan struct{}, 1)
 	signalWake := func() {
 		select {
 		case wakeCh <- struct{}{}:
@@ -347,31 +349,40 @@ func WatchInbox(ctx context.Context, r *router.Router, opts WatchOptions) (int, 
 		}
 	}
 
+	ctx, stop := context.WithCancelCause(ctx)
+	defer stop(nil)
+	reportError := func(err error) {
+		if err == nil || ctx.Err() != nil {
+			return
+		}
+		// A superseded watcher must not silently reclaim the mailbox after
+		// the new owner's lease expires. Transport outages remain retryable.
+		if buserr.HasCode(err, "lease_held") {
+			stop(err)
+			return
+		}
+		if opts.OnError != nil {
+			opts.OnError(err)
+		}
+	}
 	var unsubs []func()
-	for _, ad := range r.Adapters {
+	for _, route := range r.Routes {
+		ad := r.Adapters[route]
 		if ad == nil {
 			continue
 		}
 		if paused, _ := r.State.IsPaused(ctx, ad.Name()); paused {
 			continue
 		}
-		unsub, err := ad.Subscribe(ctx, adapters.HistoryFilter{
+		unsub, err := adapters.SubscribeInboxWake(ctx, ad, adapters.HistoryFilter{
 			Address: r.Self,
 			Box:     "inbox",
 			Thread:  opts.Filter.Thread,
 			Room:    opts.Filter.Room,
-			OnError: func(subErr error) {
-				if opts.OnError != nil {
-					opts.OnError(subErr)
-				}
-			},
-		}, func(_ adapters.InboundMessage) {
-			signalWake()
-		})
+			OnError: reportError,
+		}, signalWake)
 		if err != nil {
-			if opts.OnError != nil {
-				opts.OnError(err)
-			}
+			reportError(err)
 		} else if unsub != nil {
 			unsubs = append(unsubs, unsub)
 		}
@@ -382,23 +393,31 @@ func WatchInbox(ctx context.Context, r *router.Router, opts WatchOptions) (int, 
 		}
 	}()
 
-	var mu sync.Mutex
+	// Only the polling loop owns these positions. Automatic receipts must
+	// revisit prior messages until their writes have succeeded.
+	filter := opts.Filter
+	filter.After = maps.Clone(filter.After)
 	seen := map[string]struct{}{}
 	receiptDone := map[string]struct{}{}
 	count := 0
 	readySignaled := false
 
 	pollOnce := func() bool {
-		rcv, err := r.Receive(ctx, opts.Filter)
-		if err != nil {
-			if opts.OnError != nil {
-				opts.OnError(err)
+		rcv, err := r.Receive(ctx, filter)
+		reportError(err)
+		if rcv != nil {
+			for _, rf := range rcv.Errors {
+				reportError(buserr.New(rf.Code, rf.Error))
 			}
 		}
-		if rcv != nil && len(rcv.Errors) > 0 && opts.OnError != nil {
-			for _, rf := range rcv.Errors {
-				opts.OnError(buserr.New(rf.Code, rf.Error))
+		if ctx.Err() != nil {
+			return true
+		}
+		if rcv != nil && !opts.Claim && len(rcv.WatchAfter) > 0 {
+			if filter.After == nil {
+				filter.After = make(map[string]string)
 			}
+			maps.Copy(filter.After, rcv.WatchAfter)
 		}
 		if !readySignaled {
 			readySignaled = true
@@ -411,7 +430,6 @@ func WatchInbox(ctx context.Context, r *router.Router, opts WatchOptions) (int, 
 		}
 		if opts.Claim {
 			var pendingReceipts []router.InboxItem
-			mu.Lock()
 			for _, it := range rcv.Messages {
 				if it.Envelope == nil || it.Held {
 					continue
@@ -423,11 +441,11 @@ func WatchInbox(ctx context.Context, r *router.Router, opts WatchOptions) (int, 
 					}
 				}
 			}
-			mu.Unlock()
 			if len(pendingReceipts) > 0 {
 				res, rErr := r.SendReceipts(ctx, pendingReceipts)
-				if rErr != nil && opts.OnError != nil {
-					opts.OnError(rErr)
+				reportError(rErr)
+				if ctx.Err() != nil {
+					return true
 				}
 				failedSet := map[string]struct{}{}
 				if res != nil {
@@ -439,17 +457,14 @@ func WatchInbox(ctx context.Context, r *router.Router, opts WatchOptions) (int, 
 						}
 					}
 				}
-				mu.Lock()
 				for _, it := range pendingReceipts {
 					if _, failed := failedSet[it.Envelope.ID]; !failed {
 						receiptDone[it.Envelope.ID] = struct{}{}
 					}
 				}
-				mu.Unlock()
 			}
 		}
 		var fresh []router.InboxItem
-		mu.Lock()
 		for _, it := range rcv.Messages {
 			if it.Envelope == nil || it.Held {
 				continue
@@ -463,7 +478,6 @@ func WatchInbox(ctx context.Context, r *router.Router, opts WatchOptions) (int, 
 				break
 			}
 		}
-		mu.Unlock()
 		if len(fresh) == 0 {
 			return false
 		}
@@ -478,7 +492,7 @@ func WatchInbox(ctx context.Context, r *router.Router, opts WatchOptions) (int, 
 	}
 
 	if pollOnce() {
-		return count, nil
+		return count, context.Cause(ctx)
 	}
 
 	ticker := time.NewTicker(interval)
@@ -511,20 +525,18 @@ func WatchInbox(ctx context.Context, r *router.Router, opts WatchOptions) (int, 
 	for {
 		select {
 		case <-ctx.Done():
-			return count, ctx.Err()
+			return count, context.Cause(ctx)
 		case <-deadlineCh:
 			return count, nil
 		case <-hbCh:
-			if rErr := r.Identity.RenewLease(ctx); rErr != nil && ctx.Err() == nil && opts.OnError != nil {
-				opts.OnError(rErr)
-			}
+			reportError(r.Identity.RenewLease(ctx))
 		case <-wakeCh:
 			if pollOnce() {
-				return count, nil
+				return count, context.Cause(ctx)
 			}
 		case <-ticker.C:
 			if pollOnce() {
-				return count, nil
+				return count, context.Cause(ctx)
 			}
 		}
 	}

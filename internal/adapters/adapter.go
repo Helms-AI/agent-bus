@@ -154,6 +154,21 @@ type Adapter interface {
 	Revoke(agent string) (*RevokeGuidance, error)
 }
 
+// WakeSubscriber lets inbox readers own reconciliation and lease renewal.
+// A wake is only a hint to read through the usual admission pipeline.
+type WakeSubscriber interface {
+	SubscribeWake(ctx context.Context, wake func()) (func(), error)
+}
+
+// SubscribeInboxWake prefers a lightweight signal where the transport
+// supplies one, preserving the message subscription fallback elsewhere.
+func SubscribeInboxWake(ctx context.Context, ad Adapter, filter HistoryFilter, wake func()) (func(), error) {
+	if source, ok := ad.(WakeSubscriber); ok {
+		return source.SubscribeWake(ctx, wake)
+	}
+	return ad.Subscribe(ctx, filter, func(InboundMessage) { wake() })
+}
+
 // RoomCapable is optionally implemented by adapters supporting room lifecycle & ACLs.
 type RoomCapable interface {
 	CreateRoom(ctx context.Context, in CreateRoomInput) (*CreateRoomResult, error)

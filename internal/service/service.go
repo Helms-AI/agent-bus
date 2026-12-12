@@ -10,6 +10,7 @@ import (
 	"context"
 	"crypto/tls"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -231,7 +232,7 @@ func resolveServicePaths(opts *Options) (*config.Config, error) {
 		Env:     env,
 		Profile: opts.Profile,
 	})
-	if err != nil && opts.Profile != "" && (buserr.HasCode(err, "not_found") || strings.Contains(err.Error(), "not found")) {
+	if opts.Profile != "" && errors.Is(err, config.ErrProfileNotFound) {
 		cfg, err = config.LoadConfig(config.LoadOptions{
 			CWD: opts.CWD,
 			Env: env,
