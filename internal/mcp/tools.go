@@ -884,12 +884,14 @@ func RegisterDefaultTools(reg *ToolRegistry, opts ServerOptions) {
 			"metadata_only":  boolProp("Return metadata-only rows omitting message bodies."),
 			"mentioned_only": boolProp("Only messages that mention this mailbox."),
 			"chronological":  boolProp("Return messages in chronological order instead of Control > Actionable > Info priority order."),
+			"latest":         boolProp("Return the newest matching messages in transport order. Requires peek and a positive limit. Fails on an incomplete read."),
 			"all":            boolProp("Include already handled messages."),
 			"limit":          intProp("Maximum number of messages to return."),
 			"peek":           boolProp("Inspect messages without auto-closing replies to your own sends."),
 		}),
 		Handler: func(ctx context.Context, env map[string]string, args map[string]any) (any, bool, error) {
-			bc, err := openBus(ctx, env)
+			latest := boolArg(args["latest"])
+			bc, err := openBus(ctx, env, func(o *bus.OpenOptions) { o.ReadOnly = latest })
 			if err != nil {
 				return nil, false, err
 			}
@@ -918,6 +920,7 @@ func RegisterDefaultTools(reg *ToolRegistry, opts ServerOptions) {
 				MetadataOnly:   boolArg(args["metadata_only"]),
 				MentionedOnly:  boolArg(args["mentioned_only"]),
 				Chronological:  boolArg(args["chronological"]),
+				Latest:         latest,
 				IncludeHandled: boolArg(args["all"]),
 				Peek:           boolArg(args["peek"]),
 				Limit:          limit,

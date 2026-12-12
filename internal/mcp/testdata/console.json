@@ -27,7 +27,7 @@
     { "name": "extension_logs", "args": { "name": "traffic", "lines": 100 } },
     { "name": "extension_supervisor_status" },
     { "name": "identity_list" },
-    { "name": "inbox", "args": { "all": true, "peek": true, "limit": 250 } },
+    { "name": "inbox", "args": { "all": true, "peek": true, "latest": true, "limit": 250 } },
     { "name": "nats_grants", "args": { "role": "extension", "namespace": "bus", "bridge": false } },
     { "name": "protocol_show" },
     { "name": "protocol_status", "args": { "agents": true } },

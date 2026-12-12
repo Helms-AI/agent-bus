@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 	"path/filepath"
 	"runtime"
 	"sync/atomic"
@@ -157,6 +158,55 @@ func TestHostStopCancelsPendingRead(t *testing.T) {
 			t.Fatal("stopped host read or delivered a pending event")
 		}
 	})
+}
+
+func TestHostRetriesSoleWiretapAfterStartupFailure(t *testing.T) {
+	for _, trigger := range []string{"poll", "wake"} {
+		t.Run(trigger, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "events.ndjson")
+			// An empty directory at the sink path makes startup recovery fail.
+			if err := os.Mkdir(path, 0o700); err != nil {
+				t.Fatal(err)
+			}
+			synctest.Test(t, func(t *testing.T) {
+				stream := NewMemoryEventSource("test")
+				stream.Append(BackboneEvent{Kind: "archive", Name: "queued"})
+				host := NewExtensionHost(HostOptions{EventSource: stream, PollInterval: time.Second})
+				tap, err := NewWiretapExtension(WiretapOptions{Path: path})
+				if err != nil {
+					t.Fatal(err)
+				}
+				if err := host.Register(tap); err != nil {
+					t.Fatal(err)
+				}
+				if err := host.Start(t.Context()); err != nil {
+					t.Fatal(err)
+				}
+				defer host.Close(t.Context())
+				if started, failed := host.StartSummary(); len(started) != 0 || failed[tap.Name()] == "" {
+					t.Fatalf("missing startup fault: %v, %v", started, failed)
+				}
+				if err := os.Remove(path); err != nil {
+					t.Fatal(err)
+				}
+				want := 1
+				if trigger == "wake" {
+					stream.Append(BackboneEvent{Kind: "archive", Name: "live"})
+					want++
+				} else {
+					time.Sleep(1100 * time.Millisecond)
+				}
+				synctest.Wait()
+				if started, failed := host.StartSummary(); len(started) != 1 || len(failed) != 0 {
+					t.Fatalf("sole tap did not recover: %v, %v", started, failed)
+				}
+				rows, err := tap.ReadSink()
+				if err != nil || len(rows) != want || rows[0]["name"] != "queued" {
+					t.Fatalf("unexpected backlog %v, error %v", rows, err)
+				}
+			})
+		})
+	}
 }
 
 // Each iteration measures a burst from publish to durable wiretap checkpoint.

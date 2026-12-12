@@ -1826,6 +1826,22 @@ func TestMCPInboxChronologicalOrdering(t *testing.T) {
 	if len(chrRows) < 2 || chrRows[0]["id"] != idInfo || chrRows[1]["id"] != idAct {
 		t.Fatalf("expected chronological order [%s, %s], got %s", idInfo, idAct, chrTxt)
 	}
+
+	// Use the console's JSON-RPC inputs. The tool schema validates both calls.
+	_, isErr, rpcErr = callToolJSON(t, srv, env, "send", map[string]any{
+		"to": "agent-alpha", "marker": "PROGRESS", "subject": "Latest update", "body": "New information",
+	})
+	if isErr || rpcErr != nil {
+		t.Fatalf("send latest failed: %v", rpcErr)
+	}
+	txt, isErr, rpcErr := callToolJSON(t, srv, env, "inbox", map[string]any{
+		"all": true, "peek": true, "latest": true, "limit": 2,
+	})
+	var page []envelope.Envelope
+	if isErr || rpcErr != nil || json.Unmarshal([]byte(txt), &page) != nil || len(page) != 2 ||
+		page[0].ID != idAct || page[1].Subject != "Latest update" {
+		t.Fatalf("latest inbox page: %s %v", txt, rpcErr)
+	}
 }
 
 func TestMCPExtensionSupervisorTools(t *testing.T) {

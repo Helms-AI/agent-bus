@@ -807,17 +807,18 @@ func (h *ExtensionHost) Start(ctx context.Context) error {
 	order := slices.Clone(h.entryOrder)
 	h.mu.Unlock()
 
-	startedCount := 0
+	hasEnabled, hasStarted := false, false
 	for _, name := range order {
 		entry := h.entryByName(name)
 		if entry == nil || !entry.Extension.Enabled() {
 			continue
 		}
+		hasEnabled = true
 		if err := entry.Extension.Start(ctx, h.contextFor(entry)); err != nil {
 			h.recordFault(entry, "start", err)
 			continue
 		}
-		startedCount++
+		hasStarted = true
 		h.mu.Lock()
 		entry.Started = true
 		entry.Healthy = true
@@ -829,7 +830,8 @@ func (h *ExtensionHost) Start(ctx context.Context) error {
 		})
 	}
 
-	if startedCount == 0 {
+	// Even a sole failed sink needs the poll and wake worker to retry.
+	if !hasEnabled {
 		return nil
 	}
 
@@ -857,7 +859,9 @@ func (h *ExtensionHost) Start(ctx context.Context) error {
 			wake()
 		}
 	}
-	tick()
+	if hasStarted {
+		tick()
+	}
 
 	go func() {
 		ticker := time.NewTicker(h.pollInterval)
@@ -896,7 +900,7 @@ func (h *ExtensionHost) attachRuntimeEvents() {
 		h.mu.Unlock()
 		for _, name := range order {
 			entry := h.entryByName(name)
-			if entry == nil || !entry.Extension.Enabled() || !entry.Started {
+			if entry == nil || !entry.Extension.Enabled() {
 				continue
 			}
 			caps := entry.Extension.Capabilities()
@@ -904,9 +908,10 @@ func (h *ExtensionHost) attachRuntimeEvents() {
 				continue
 			}
 			h.mu.Lock()
+			started := entry.Started
 			circOpen := entry.Circuit.State == "open"
 			h.mu.Unlock()
-			if circOpen {
+			if !started || circOpen {
 				continue
 			}
 			paused, _ := h.store.IsPaused(context.Background(), name)

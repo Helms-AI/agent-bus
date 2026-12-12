@@ -431,7 +431,7 @@ func formatInboxLines(items []router.InboxItem) string {
 }
 
 func cmdInbox(ctx context.Context, rt *Runtime, flags ParsedFlags) error {
-	readOnly := flags.Bool("peek") || flags.Bool("metadata-only") || flags.Bool("all") || flags.Bool("include-handled")
+	readOnly := flags.Bool("peek") || flags.Bool("latest") || flags.Bool("metadata-only") || flags.Bool("all") || flags.Bool("include-handled")
 	bc, err := rt.openBus(ctx, flags, readOnly, true, false)
 	if err != nil {
 		return err
@@ -466,6 +466,7 @@ func cmdInbox(ctx context.Context, rt *Runtime, flags ParsedFlags) error {
 		MetadataOnly:   flags.Bool("metadata-only"),
 		MentionedOnly:  flags.Bool("mentioned-only"),
 		Chronological:  flags.Bool("chronological"),
+		Latest:         flags.Bool("latest"),
 		IncludeHandled: flags.Bool("all") || flags.Bool("include-handled"),
 		Peek:           flags.Bool("peek"),
 		Limit:          limit,

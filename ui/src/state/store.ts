@@ -255,7 +255,7 @@ function applyIncomingSnapshot(snap: UiSnapshot): void {
     }
     // R1: Passive readonly bridge without identity has no mailbox; land on first room.
     const cur = routeSignal.value;
-    if (snap.ready && (snap.mode === 'readonly' || !snap.status.identity) && cur.tab === 'rooms' && MAILBOX_SCOPES.has(cur.trace.kind)) {
+    if (snap.ready && snap.connected && (snap.mode === 'readonly' || !snap.status.identity) && cur.tab === 'rooms' && MAILBOX_SCOPES.has(cur.trace.kind)) {
       const room = firstRoomScope(snap);
       if (room) {
         const nextRoute: AppRoute = { ...cur, trace: room };

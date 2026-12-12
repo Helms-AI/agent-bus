@@ -6,8 +6,8 @@ status: stable
 tags: [web-ui, architecture, security, deployment, sse, mcp]
 generated:
   by: agent-bus/ui
-  at: "2026-12-12T20:14:00Z"
-stale_after: "2027-06-12T20:14:00Z"
+  at: "2026-12-12T20:23:00Z"
+stale_after: "2027-06-12T20:23:00Z"
 ---
 
 # Portable Web UI (`ui/`)
@@ -53,6 +53,8 @@ The browser listens for one complete snapshot. If the stream takes more than 1.5
 When a stream resumes, the bridge projects the current view for that connection's operator. It retains up to 1,000 envelopes and shows the latest 500. The stream cursor is local to this bridge process. A restarted bridge can issue a lower cursor. Use JetStream history for messages outside the visible window. The signature badge stays with the verified wiretap payload. A matching inbox record can supply local handling flags, but a reused ID cannot give different text a verified badge.
 
 The bridge groups inbox notifications for 25 ms and schedules one follow-up if new traffic arrives during a read. Room and extension queries run separately. An inbox tool read has a 30-second deadline. Other tool reads have 12 seconds. The bridge caps concurrent CLI tool reads at four and reconnects a failed MCP child with fresh subscriptions. Slow or denied MCP reads do not start a second CLI read. A blocked browser keeps one pending update, and the bridge skips unchanged snapshots. NDJSON records over 16 MiB are discarded through the newline.
+
+Without a wiretap the console reads the [latest 250 matching inbox deliveries](../reference/cli-and-mcp.md#core-messaging) on each refresh, including already handled messages. A failed or incomplete read keeps the previous view and marks the source unavailable until the next successful read. Use a matching 2.11.1 or newer runtime for this mode. Earlier MCP binaries fall back to their original priority page. A read-only room observer with a working wiretap can follow posts without inbox access.
 
 ### Local delivery measurements
 

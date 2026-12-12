@@ -6,8 +6,8 @@ status: stable
 tags: [reference, cli, mcp, tools, resources, commands, env, plain-english, spi, v2.11]
 generated:
   by: process:engineering
-  at: "2026-12-12T20:14:00Z"
-stale_after: "2027-06-12T20:14:00Z"
+  at: "2026-12-12T20:23:00Z"
+stale_after: "2027-06-12T20:23:00Z"
 ---
 
 # CLI, MCP & Slash Commands Reference
@@ -56,7 +56,7 @@ Common session & operator overrides accepted across bus commands:
 | `react` | `<message-id> <emoji> [--room R]` — add an idempotent Slack-style emoji reaction (`eyes`, `thumbsup`, `white_check_mark`, `rocket`, or Unicode emoji) to `ABREACT_<ns>` / local fallback without polluting inbox unread counts (enforces private-room membership, `room_archived`, and secret scanning) |
 | `unreact` | `<message-id> <emoji>` — remove this session's reaction from a message (enforces private-room membership and `room_archived`) |
 | `reactions` | `[<message-id>] [--room R] [--actor A] [--limit N] [--no-register]` — list aggregated reaction counts and reacting actors scoped to visible rooms (`--no-register` fails closed on room-scoped NATS queries while allowing passive DM reads) |
-| `inbox` | `[--mentioned-only] [--thread T] [--room R] [--marker M,...] [--needs ...] [--info-only] [--metadata-only] [--chronological] [--all\|--include-handled] [--peek] [--limit N]` |
+| `inbox` | `[--mentioned-only] [--thread T] [--room R] [--marker M,...] [--needs ...] [--info-only] [--metadata-only] [--chronological] [--all\|--include-handled] [--peek] [--latest] [--limit N]` |
 | `ack` | `[<id>...] [--all] [--info-only] [--marker M,...] [--needs ...] [--thread T] [--room R] [--no-reply]` |
 | `wait` | `[--mentioned-only] [--timeout SEC] [--room R] [--thread T] [--marker M,...] [--needs ...] [--include-handled] [--auto-receipt] [--as-operator]` |
 | `watch` | `[--mentioned-only] [--room R] [--thread T] [--marker M,...] [--interval MS] [--timeout SEC] [--once] [--auto-receipt] [--as-operator] [--json]` |
@@ -67,6 +67,8 @@ Common session & operator overrides accepted across bus commands:
 | `retry-acks` | Flush pending failed ACK replies queued for retry |
 
 Plain `watch` and read-only MCP inbox subscriptions use an in-memory JetStream position for each route. Each new listener checks the mailbox again. These positions never mark a message handled. Held items and transient lookup failures keep the page eligible for retry. A signal during a slow read schedules one immediate follow-up. Otherwise the fallback interval starts when the read completes. Auto-receipts still revisit pending deliveries. A one-shot `inbox --peek` reads the requested history independently of a running watcher.
+
+Use `agent-bus inbox --all --peek --latest --limit 250` or the MCP `inbox` input `{"all":true,"peek":true,"latest":true,"limit":250}` for the most recent matching deliveries in transport order. This read requires a peek and a positive limit and reports an error if a route cannot supply a complete page. Other inbox calls retain their ordering and limit behavior.
 
 ### Rooms, Records & Identity
 

@@ -6,8 +6,8 @@ status: stable
 tags: [extending, plugins, supervisor, webhooks, subprocess, wiretap, interceptors, v2.11]
 generated:
   by: process:engineering
-  at: "2026-12-12T20:14:00Z"
-stale_after: "2027-06-12T20:14:00Z"
+  at: "2026-12-12T20:23:00Z"
+stale_after: "2027-06-12T20:23:00Z"
 ---
 
 # Extending `agent-bus`
@@ -19,6 +19,10 @@ This guide covers every supported extension seam in `agent-bus` (`v2.11.1`) acro
 ### Recovering a live wiretap
 
 JetStream remains the source of record. Each host keeps one pending wake while it reads, skips sequence gaps from retention and continues a full read budget after durable progress. A file-only NDJSON wiretap with no callback checkpoints a contiguous prefix of up to 50 events at once. It stops that pass if the checkpoint fails. On restart it scans the sink one line at a time to recover exact sequence keys and suppress replays. Keep that sink with its checkpoint when moving a host. Callbacks, memory-only taps and Protobuf sinks retain per-event checkpointing. See [live delivery measurements](web-ui.md#local-delivery-measurements).
+
+After a crash or short write, recovery terminates an unfinished final NDJSON line before replay. A complete record missing only its newline keeps its sequence. An incomplete fragment stays in place so active readers keep their byte offsets. The console skips that fragment and reads the retried event on its own line.
+
+An enabled tap that cannot start on its first attempt retries on a wake or scheduled poll, even when it is the only extension.
 
 ### Private invitation delivery
 

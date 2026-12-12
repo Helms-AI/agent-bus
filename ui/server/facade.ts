@@ -243,7 +243,7 @@ export class BusBridgeFacade {
   }
 
   private get needsInbox(): boolean {
-    return this.config.mode === 'operator' && this.config.configuredOperator !== null;
+    return !this.wiretap || (this.config.mode === 'operator' && this.config.configuredOperator !== null);
   }
 
   private get lastError(): string | null {
@@ -405,7 +405,7 @@ export class BusBridgeFacade {
       this.source.callTool<unknown>('identity_list'),
     ]);
     const mailbox = Promise.allSettled([
-      this.source.callTool<unknown>('inbox', { all: true, peek: true, limit: 250 }),
+      this.readRecentInbox(),
       this.source.callTool<unknown>('requests'),
       this.source.callTool<unknown>('timeouts'),
     ]);
@@ -421,8 +421,8 @@ export class BusBridgeFacade {
     }
     // A passive room observer may have no permission to read an inbox.
     // Report the core source and let wiretap traffic flow independently.
-    const failure = statusRes.status === 'rejected' && peersRes.status === 'rejected'
-      ? scrubLogLine(statusRes.reason ?? peersRes.reason ?? 'Bus source unavailable')
+    const failure = statusRes.status === 'rejected' && (this.needsInbox || peersRes.status === 'rejected')
+      ? scrubLogLine(statusRes.reason ?? 'Bus source unavailable')
       : null;
     if (failure || !this.needsInbox) {
       this.sourceError = failure;
@@ -450,11 +450,23 @@ export class BusBridgeFacade {
       this.timeoutIds = this.extractIdList(toRes.value, 'timeouts');
     }
     this.sourceError = failure ?? (this.needsInbox && inboxRes.status === 'rejected'
-      ? `Inbox unavailable (${scrubLogLine(inboxRes.reason)})`
+      ? 'Inbox unavailable'
       : null);
     if (!this.sourceError) this.lastSyncAt = new Date().toISOString();
     this.ready = true;
     this.schedulePublish();
+  }
+
+  private async readRecentInbox(): Promise<unknown> {
+    const peek = { all: true, peek: true, limit: 250 };
+    try {
+      return await this.source.callTool<unknown>('inbox', { ...peek, latest: true });
+    } catch (error) {
+      // An independently published UI may briefly run with a pre-2.11.1
+      // binary. Only retry an explicit schema rejection on the same source.
+      if (!(error instanceof Error) || error.message !== 'invalid argument latest') throw error;
+      return this.source.callTool<unknown>('inbox', peek);
+    }
   }
 
   private async refreshDetails(): Promise<void> {

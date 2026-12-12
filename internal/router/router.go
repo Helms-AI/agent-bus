@@ -74,6 +74,7 @@ type ReceiveFilter struct {
 	MentionedOnly  bool
 	IncludeHandled bool
 	Chronological  bool
+	Latest         bool // Read-only tail in transport order, after admission and filtering.
 	Limit          int
 	DryRun         bool
 }
@@ -971,11 +972,14 @@ func (r *Router) effectiveRoutes() []string {
 // Receive reads inbound messages across configured routes, validates/authenticates via InboundPipeline,
 // caches permanent rejections, deduplicates handled IDs, and orders via Priority or Chronological strategy.
 func (r *Router) Receive(ctx context.Context, filter ReceiveFilter) (*ReceiveResult, error) {
+	if filter.Latest && (!filter.DryRun || filter.Limit <= 0) {
+		return nil, errors.New("usage", "latest inbox requires peek and a positive limit")
+	}
 	if filter.ExactID != "" && !filter.DryRun {
 		return nil, errors.New("usage", "exact inbox lookup must be read-only")
 	}
 	strat := InboxStrategy(PriorityInboxStrategy{})
-	if filter.Chronological {
+	if filter.Chronological || filter.Latest {
 		strat = ChronologicalInboxStrategy{}
 	}
 
@@ -1178,6 +1182,11 @@ func (r *Router) Receive(ctx context.Context, filter ReceiveFilter) (*ReceiveRes
 		}
 	}
 
+	// The console needs the newest admitted rows, even when earlier
+	// actionable messages would fill a priority page on their own.
+	if filter.Latest && len(out.Messages) > filter.Limit {
+		out.Messages = out.Messages[len(out.Messages)-filter.Limit:]
+	}
 	out.Messages = strat.Order(out.Messages)
 	if filter.Limit > 0 && len(out.Messages) > filter.Limit {
 		out.Messages = out.Messages[:filter.Limit]

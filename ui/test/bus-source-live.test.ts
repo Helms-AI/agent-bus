@@ -63,6 +63,13 @@ describe('bridge source recovery', () => {
     vi.restoreAllMocks();
   });
 
+  it('requests a bounded latest inbox through the CLI fallback', async () => {
+    const cli = new CliBusSource(config);
+    const command = vi.mocked(cli.runCli).mockResolvedValue([]);
+    await cli.callTool('inbox', { all: true, peek: true, latest: true, limit: 250 });
+    expect(command).toHaveBeenCalledWith(['inbox', '--all', '--peek', '--latest', '--limit', '250'], expect.anything());
+  });
+
   it('recovers after a failed handshake, restores subscriptions and ignores the old process exiting late', async () => {
     const old = new TestProcess(true);
     const current = new TestProcess();

@@ -2,8 +2,10 @@ package extensions
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"slices"
@@ -11,6 +13,76 @@ import (
 	"testing"
 	"time"
 )
+
+type interruptedFile struct {
+	*os.File
+	limit int
+}
+
+func (f interruptedFile) Write(data []byte) (int, error) {
+	n, err := f.File.Write(data[:f.limit])
+	return n, errors.Join(err, io.ErrShortWrite)
+}
+
+func TestWiretapRecoversShortWriteWithoutRestart(t *testing.T) {
+	line := []byte("{\"kind\":\"archive\",\"seq\":1}\n")
+	for _, limit := range []int{7, len(line) - 1} {
+		path := filepath.Join(t.TempDir(), "events.ndjson")
+		tap, err := NewWiretapExtension(WiretapOptions{Path: path})
+		if err != nil {
+			t.Fatal(err)
+		}
+		file, err := os.Create(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		err = tap.appendFrameLocked(interruptedFile{file, limit}, line)
+		if closeErr := file.Close(); closeErr != nil || !errors.Is(err, io.ErrShortWrite) {
+			t.Fatalf("write error %v, close error %v", err, closeErr)
+		}
+		assertWiretapRetry(t, tap, path)
+	}
+}
+
+func TestWiretapSeparatesUnterminatedTail(t *testing.T) {
+	for _, tail := range []string{`{"kind":"archive","seq":1,`, `{"kind":"archive","seq":1}`} {
+		path := filepath.Join(t.TempDir(), "events.ndjson")
+		if err := os.WriteFile(path, []byte(tail), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		tap, err := NewWiretapExtension(WiretapOptions{Path: path})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := tap.Start(t.Context(), ExtensionContext{}); err != nil {
+			t.Fatal(err)
+		}
+		assertWiretapRetry(t, tap, path)
+	}
+}
+
+func assertWiretapRetry(t *testing.T, tap *WiretapExtension, path string) {
+	t.Helper()
+	for seq := uint64(1); seq <= 2; seq++ {
+		if _, err := tap.OnEvent(t.Context(), BackboneEvent{Seq: &seq, Kind: "archive", Name: "sample"}, ExtensionContext{}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []uint64
+	for _, line := range strings.Split(string(data), "\n") {
+		var key wiretapRecordKey
+		if json.Unmarshal([]byte(line), &key) == nil && key.Seq != nil {
+			got = append(got, *key.Seq)
+		}
+	}
+	if !slices.Equal(got, []uint64{1, 2}) || !strings.HasSuffix(string(data), "\n") {
+		t.Fatalf("recovered sequences %v, want [1 2] from complete lines", got)
+	}
+}
 
 type checkpointProbe struct {
 	Store

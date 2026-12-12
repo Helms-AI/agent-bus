@@ -132,7 +132,8 @@ describe('live browser connection', () => {
         archivedAt: null, refs: [], membersKnown: false, members: [], viewers: [],
       }],
     });
-    stream.send(1, { mode: 'operator', status: { ...snapshot().status, identity: 'viewer' } });
+    stream.send(1, { mode: 'operator', connected: false, lastError: 'Inbox unavailable', rooms: snapshotSignal.value?.rooms ?? [] });
+    stream.send(2, { mode: 'operator', status: { ...snapshot().status, identity: 'viewer' } });
     expect(routeSignal.value).toBe(route);
     expect(routeSignal.value.trace.kind).toBe('inbox');
   });

@@ -230,6 +230,43 @@ describe('live console reconciliation', () => {
     }
   });
 
+  it('includes the latest equal-priority post past a full page without a wiretap', async () => {
+    const { facade, read } = fixture();
+    const posts = Array.from({ length: 251 }, (_, index) => message(index + 1));
+    read.mockImplementation(async (name, args) => {
+      if (name !== 'inbox') return [];
+      return args?.['latest'] ? posts.slice(-250) : posts.slice(0, 250);
+    });
+    await facade.refreshAll();
+    expect(read).toHaveBeenCalledWith('inbox', { all: true, peek: true, latest: true, limit: 250 });
+    expect(facade.getSnapshot().envelopes.at(-1)?.id).toBe('251');
+  });
+
+  it('supports older inbox schemas but never retries a failed read or reports stale operator status as live', async () => {
+    const { facade, read } = fixture();
+    let failure = '';
+    let peeks = 0;
+    read.mockImplementation(async (name, args) => {
+      if (name === 'status' && failure === name) throw new Error('unavailable');
+      if (name !== 'inbox') return [];
+      peeks++;
+      if (failure === name) throw new Error('private route details');
+      if (args?.['latest']) throw new Error('invalid argument latest');
+      return [message(1)];
+    });
+    await facade.refreshAll();
+    expect(peeks).toBe(2);
+    expect(facade.getHealth().ok).toBe(true);
+    failure = 'inbox';
+    await facade.refreshAll();
+    expect(peeks).toBe(3);
+    expect(facade.getHealth()).toMatchObject({ ok: false, lastError: 'Inbox unavailable' });
+    expect(facade.getSnapshot().envelopes.at(-1)?.id).toBe('1');
+    failure = 'status';
+    await facade.refreshAll();
+    expect(facade.getHealth().ok).toBe(false);
+  });
+
   it('bounds the retained mailbox even without a wiretap', async () => {
     const { facade, read } = fixture();
     for (let batch = 0; batch < 6; batch++) {

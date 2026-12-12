@@ -144,6 +144,7 @@ type InboxOptions struct {
 	IncludeHandled bool
 	Peek           bool
 	Chronological  bool
+	Latest         bool
 	Limit          int
 }
 
@@ -174,11 +175,15 @@ func (c *Context) Inbox(ctx context.Context, opts InboxOptions) (*router.Receive
 		MentionedOnly:  opts.MentionedOnly,
 		IncludeHandled: opts.IncludeHandled,
 		Chronological:  opts.Chronological,
+		Latest:         opts.Latest,
 		Limit:          opts.Limit,
 		DryRun:         opts.Peek,
 	})
 	if err != nil {
 		return nil, nil, err
+	}
+	if opts.Latest && len(rcv.Errors) != 0 {
+		return nil, nil, buserr.New("network", "incomplete inbox page")
 	}
 	if opts.MetadataOnly {
 		return rcv, router.WaitMetadata(rcv.Messages), nil

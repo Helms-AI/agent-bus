@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/binary"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -67,8 +68,9 @@ type WiretapExtension struct {
 
 	// Runtime traffic shares the general dedupe cache. Keep the last page
 	// of stream keys independent so a busy runtime cannot evict a replay.
-	replayKeys [defaultBatchSize]string
-	replayNext int
+	replayKeys        [defaultBatchSize]string
+	replayNext        int
+	recoverAfterWrite bool
 }
 
 func normalizeWiretapFormat(name, raw string) (string, error) {
@@ -208,6 +210,10 @@ func (w *WiretapExtension) replayableFileLocked() bool {
 func (w *WiretapExtension) Start(ctx context.Context, _ ExtensionContext) error {
 	w.mu.Lock()
 	defer w.mu.Unlock()
+	return w.recoverSinkLocked(ctx)
+}
+
+func (w *WiretapExtension) recoverSinkLocked(ctx context.Context) error {
 	if w.sinkPath == "" {
 		return nil
 	}
@@ -232,7 +238,25 @@ func (w *WiretapExtension) Start(ctx context.Context, _ ExtensionContext) error 
 		w.recoverProtobufSeenLocked(data)
 		return nil
 	}
-	return w.recoverJSONSeenLocked(ctx, reader)
+	if err := w.recoverJSONSeenLocked(ctx, reader); err != nil {
+		return err
+	}
+	// Preserve the byte offset of readers already following the file. A
+	// complete last record needs a delimiter even if replay skips its key.
+	info, err := file.Stat()
+	if err != nil || info.Size() == 0 {
+		return err
+	}
+	var last [1]byte
+	if _, err := file.ReadAt(last[:], info.Size()-1); err != nil || last[0] == '\n' {
+		return err
+	}
+	out, err := os.OpenFile(w.sinkPath, os.O_APPEND|os.O_WRONLY, 0)
+	if err != nil {
+		return err
+	}
+	_, err = out.WriteString("\n")
+	return errors.Join(err, out.Close())
 }
 
 // Decode just the idempotency key. A float64 loses adjacent stream sequence
@@ -374,7 +398,18 @@ func projectTapRecord(ev BackboneEvent) map[string]any {
 	return rec
 }
 
-func (w *WiretapExtension) OnEvent(_ context.Context, ev BackboneEvent, _ ExtensionContext) (map[string]any, error) {
+func (w *WiretapExtension) appendFrameLocked(dst io.Writer, data []byte) error {
+	n, err := dst.Write(data)
+	if n < len(data) && err == nil {
+		err = io.ErrShortWrite
+	}
+	// A short write may have committed all but the newline. Recover the
+	// exact key before retrying, just as after a process restart.
+	w.recoverAfterWrite = err != nil && n > 0 && w.format == WiretapFormatJSON
+	return err
+}
+
+func (w *WiretapExtension) OnEvent(ctx context.Context, ev BackboneEvent, _ ExtensionContext) (map[string]any, error) {
 	if ev.Kind == "" {
 		return nil, buserr.New("bad_extension", "wiretap event must have a kind")
 	}
@@ -386,6 +421,13 @@ func (w *WiretapExtension) OnEvent(_ context.Context, ev BackboneEvent, _ Extens
 	}
 	key := eventDedupeKey(ev)
 	w.mu.Lock()
+	if w.recoverAfterWrite {
+		if err := w.recoverSinkLocked(ctx); err != nil {
+			w.mu.Unlock()
+			return nil, buserr.Wrap("sink_unavailable", "cannot recover wiretap sink", err)
+		}
+		w.recoverAfterWrite = false
+	}
 	if key != "" {
 		if _, dup := w.seen[key]; dup || (ev.Seq != nil && slices.Contains(w.replayKeys[:], key)) {
 			w.mu.Unlock()
@@ -422,7 +464,7 @@ func (w *WiretapExtension) OnEvent(_ context.Context, ev BackboneEvent, _ Extens
 			w.mu.Unlock()
 			return nil, buserr.Wrap("sink_unavailable", "cannot append wiretap sink", err)
 		}
-		_, wErr := fd.Write(b)
+		wErr := w.appendFrameLocked(fd, b)
 		_ = fd.Close()
 		if wErr != nil {
 			w.mu.Unlock()

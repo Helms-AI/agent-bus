@@ -62,6 +62,7 @@ const TOOL_TO_CLI: Readonly<Record<string, (args: Record<string, unknown>) => st
     const out = ['inbox'];
     if (a['all']) out.push('--all');
     if (a['peek']) out.push('--peek');
+    if (a['latest']) out.push('--latest');
     if (typeof a['limit'] === 'number') out.push('--limit', String(a['limit']));
     return out;
   },
