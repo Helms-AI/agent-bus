@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { configureDeploy } from '../scripts/configure-deploy.mjs';
+import { configureDeploy, renderDependabotConfig } from '../scripts/configure-deploy.mjs';
 import { setupGithubDeploy } from '../scripts/setup-github-deploy.mjs';
 import { parseDependabotSecretRefs, validateDeployConfig } from '../scripts/validate-deploy-config.mjs';
 
@@ -89,6 +89,45 @@ describe('Local deployment configuration and validation', () => {
       expect(plan.repoSlug).toBe(slug);
     } finally {
       fs.rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+});
+
+describe('Dependabot registry scope', () => {
+  it('keeps ordinary root updates independent of a nested site', () => {
+    const cfg = renderDependabotConfig({ sitePath: '/site/' });
+    expect(cfg).toContain('directory: /\n    schedule:');
+    expect(cfg).toContain('directory: /site\n    registries:\n      - github-packages');
+    expect(renderDependabotConfig()).toContain('directory: /\n    registries:\n      - github-packages');
+    expect(renderDependabotConfig({ githubPackageDirs: [] })).not.toContain('registries:');
+  });
+
+  it('uses the registry mapping in each package directory during setup', () => {
+    const repoRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'dependabot-scope-'));
+    try {
+      const siteDir = path.join(repoRoot, 'site');
+      fs.mkdirSync(siteDir);
+      for (const file of ['deploy.config.json', 'wrangler.jsonc', 'plugin.site.json', 'package.json', '.npmrc', 'index.html']) {
+        fs.copyFileSync(path.join(process.cwd(), file), path.join(siteDir, file));
+      }
+      fs.writeFileSync(path.join(repoRoot, 'package.json'), '{}');
+      fs.writeFileSync(path.join(repoRoot, '.npmrc'), 'registry=https://registry.npmjs.org/\n');
+      fs.mkdirSync(path.join(repoRoot, 'ui'));
+      fs.writeFileSync(path.join(repoRoot, 'ui', 'package.json'), '{}');
+      fs.copyFileSync(path.join(siteDir, '.npmrc'), path.join(repoRoot, 'ui', '.npmrc'));
+      const options = { siteDir, repoRoot, pluginName: 'demo', repository: 'https://github.com/Helms-AI/demo' };
+      const configPath = path.join(repoRoot, '.github', 'dependabot.yml');
+      configureDeploy(options);
+      const cfg = fs.readFileSync(configPath, 'utf8');
+      expect(cfg).toContain('directory: /\n    schedule:');
+      expect(cfg).toContain('directory: /site\n    registries:\n      - github-packages');
+      expect(cfg).toContain('directory: /ui\n    registries:\n      - github-packages');
+
+      fs.copyFileSync(path.join(siteDir, '.npmrc'), path.join(repoRoot, '.npmrc'));
+      configureDeploy(options);
+      expect(fs.readFileSync(configPath, 'utf8')).toContain('directory: /\n    registries:\n      - github-packages');
+    } finally {
+      fs.rmSync(repoRoot, { recursive: true, force: true });
     }
   });
 });
