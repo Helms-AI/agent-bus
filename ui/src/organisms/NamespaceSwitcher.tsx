@@ -1,14 +1,15 @@
 import type { JSX } from 'preact';
+import { createPortal } from 'preact/compat';
 import { useLayoutEffect, useRef, useState } from 'preact/hooks';
 import type { NamespaceMention, NamespaceSummary } from '../../server/namespaces';
 import { Badge } from '../atoms/Badge';
 import { Button } from '../atoms/Button';
-import { Count } from '../atoms/Count';
 import { Icon } from '../atoms/Icon';
 import { IconButton } from '../atoms/IconButton';
 import { Time } from '../atoms/Time';
 import { namespaceLabel } from '../domain/namespaces';
 import type { UiMode } from '../domain/types';
+import { NamespaceBadges } from '../molecules/NamespaceBadges';
 import { SegmentedControl } from '../molecules/SegmentedControl';
 import { StateLine } from '../molecules/StateLine';
 import './NamespaceSwitcher.css';
@@ -28,10 +29,6 @@ function label(source: NamespaceSummary): string {
   return namespaceLabel(source) || source.id;
 }
 
-function unread(count: number): JSX.Element | null {
-  return count ? <Count value={count} unit={count === 1 ? 'unread mention' : 'unread mentions'} /> : null;
-}
-
 /** The profile ID routes each action. Namespace names and message IDs can
  * legitimately repeat across independent connections. */
 export function NamespaceSwitcher({
@@ -46,7 +43,8 @@ export function NamespaceSwitcher({
   const duplicate = namespaces.some((source) => source.id !== activeId && label(source) === name);
   const alias = duplicate && activeId !== name ? activeId : null;
   const caption = alias ? name + ' · ' + alias : name;
-  const count = personal ? namespaces.reduce((n, source) => n + source.mentions.length, 0) : 0;
+  const elsewhere = personal ? namespaces.flatMap((source) => source.id === activeId ? [] : source.mentions) : [];
+  const count = elsewhere.length + (personal ? active?.mentions.length ?? 0 : 0);
   const showingMentions = personal && view === 'mentions';
   const messages = showingMentions
     ? namespaces.flatMap((source) => source.mentions.map((mention) => ({ source, mention })))
@@ -67,6 +65,10 @@ export function NamespaceSwitcher({
     dialog.current?.close?.();
     setView(null);
     trigger.current?.focus();
+    // The sidebar may have become a closed drawer while the dialog was open.
+    if (document.activeElement !== trigger.current) {
+      document.querySelector<HTMLButtonElement>('button[aria-controls="side"]')?.focus();
+    }
   };
 
   const navigate = (event: JSX.TargetedKeyboardEvent<HTMLDialogElement>): void => {
@@ -94,13 +96,16 @@ export function NamespaceSwitcher({
       <Button buttonRef={trigger} className="ab-ns-trigger" aria-haspopup="dialog" aria-expanded={open}
         title={'Switch namespace · ' + caption} onClick={() => setView('namespaces')}>
         <span className="sr-only">Switch namespace, </span>
-        <span className="ab-ns-name">
-          <span>{name}</span>{alias && <span className="ab-ns-alias"><span> · </span>{alias}</span>}
+        <span className="ab-ns-caption">
+          <span className="ab-ns-name">
+            <span>{name}</span>{alias && <span className="ab-ns-alias"><span> · </span>{alias}</span>}
+          </span>
+          {personal && <span aria-live="polite" aria-atomic="true"><NamespaceBadges items={elsewhere} elsewhere /></span>}
         </span>
-        {unread(count)}
         <Icon name="chevron" />
       </Button>
-      {open && (
+      {/* A modal inside a collapsed drawer would hide the only interactive controls. */}
+      {open && createPortal(
         <dialog ref={dialog} className="ab-ns-dialog" aria-label="Namespace switcher" aria-modal="true"
           onKeyDown={navigate}
           onCancel={(event) => { event.preventDefault(); close(); }}
@@ -115,8 +120,8 @@ export function NamespaceSwitcher({
             <IconButton icon="close" label="Close namespace switcher" quiet onClick={close} />
           </div>
           {showingMentions ? (
-            <ul key="mentions" aria-label="Unread mentions">
-              {messages.length === 0 && <li className="ab-ns-empty">No unread mentions across your namespaces.</li>}
+            <ul key="mentions" aria-label="Unread mentions and requests">
+              {messages.length === 0 && <li className="ab-ns-empty">No unread mentions or requests waiting for your reply.</li>}
               {messages.map(({ source, mention }) => (
                 <li key={source.id + '/' + mention.id}>
                   <button type="button" className="ab-ns-row"
@@ -126,7 +131,8 @@ export function NamespaceSwitcher({
                       <span className="ck-meta">{label(source)} · Profile {source.id}</span>
                       <span className="ab-ns-when">
                         <Time iso={mention.ts} />
-                        {mention.requested && <Badge tone="accent">Reply requested</Badge>}
+                        {mention.waiting ? <Badge tone="warn">Waiting for your reply</Badge>
+                          : mention.requested && mention.waiting === undefined && <Badge tone="accent">Reply requested</Badge>}
                       </span>
                     </span>
                     <Icon name="chevron" />
@@ -144,8 +150,8 @@ export function NamespaceSwitcher({
                     <span className="ab-ns-info">
                       <strong>{label(source)}</strong>
                       <span className="ck-meta">Profile {source.id}</span>
+                      {personal && <NamespaceBadges items={source.mentions} />}
                     </span>
-                    {personal && unread(source.mentions.length)}
                     <StateLine state={source.connected ? 'live' : 'idle'} word={source.connected ? 'Connected' : 'Offline'} />
                     {source.id === activeId ? <Icon name="check" /> : <Icon name="chevron" />}
                   </button>
@@ -161,7 +167,8 @@ export function NamespaceSwitcher({
               <p>Use a trusted invitation to set up a profile with the CLI.</p>
             </div>
           )}
-        </dialog>
+        </dialog>,
+        trigger.current?.closest('.ck-console') ?? document.body,
       )}
     </>
   );

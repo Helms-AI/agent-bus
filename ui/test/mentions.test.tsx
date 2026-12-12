@@ -1,7 +1,7 @@
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { act, cleanup, fireEvent, render, waitFor } from '@testing-library/preact';
+import { act, cleanup, fireEvent, render, waitFor, within } from '@testing-library/preact';
 import type { JSX } from 'preact';
 import { useState } from 'preact/hooks';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -10,6 +10,7 @@ import { ATTENTION_REF, readAttention } from '../server/attention';
 import { buildBusChildEnv, CliBusSource } from '../server/bus-source';
 import { loadConfig } from '../server/config';
 import { BusBridgeFacade } from '../server/facade';
+import { App } from '../src/App';
 import { busApi } from '../src/api/client';
 import { insertionName, mentionMembers, mentionTokens, previewMentions, type MentionMember } from '../src/domain/mentions';
 import { canOperatorAck, filterEnvelopesByScope, indexAnswers, parseHashRoute, waitsForAnswer } from '../src/domain/selectors';
@@ -17,9 +18,9 @@ import type { EnvelopeRecord, UiSnapshot } from '../src/domain/types';
 import { Envelope } from '../src/molecules/Envelope';
 import { Composer, EMPTY_DRAFT, type ComposerDraftValue, type ComposerSubmitPayload } from '../src/organisms/Composer';
 import { ConversationPage } from '../src/pages/ConversationPage';
-import { namespaceRows } from '../src/state/namespaceDirectory';
+import { directorySignal, namespaceRows } from '../src/state/namespaceDirectory';
 import { MentionReadStore, mentionReads } from '../src/state/mentionReads';
-import { draftsSignal, loadStatusSignal, replyTargetIdSignal, roomPresence, routeSignal, snapshotSignal } from '../src/state/store';
+import { draftsSignal, loadStatusSignal, replyTargetIdSignal, roomPresence, routeSignal, sideOpenSignal, snapshotSignal } from '../src/state/store';
 
 const operator = { handle: 'ryan', name: 'Ryan' };
 const room = 'checks';
@@ -75,11 +76,51 @@ async function snapshot(): Promise<UiSnapshot> {
 afterEach(() => {
   cleanup();
   snapshotSignal.value = null;
+  directorySignal.value = null;
+  sideOpenSignal.value = false;
   routeSignal.value = parseHashRoute('#/inbox');
   loadStatusSignal.value = 'loading';
   draftsSignal.value = {};
   window.localStorage.clear();
   vi.restoreAllMocks();
+});
+
+describe('namespace navigation', () => {
+  it.each(['readonly', 'operator'] as const)('places one switcher immediately above Rooms in %s mode', async (mode) => {
+    const facade = bridge('', mode === 'readonly');
+    await facade.refreshAll();
+    const snap = facade.getSnapshot();
+    snapshotSignal.value = snap;
+    loadStatusSignal.value = 'ready';
+    sideOpenSignal.value = true;
+    vi.spyOn(busApi, 'connectStream').mockReturnValue(() => {});
+    vi.spyOn(busApi, 'getNamespaces').mockResolvedValue({ defaultId: 'default', namespaces: namespaceRows(null, snap) });
+    vi.spyOn(busApi, 'getConfigExplain').mockResolvedValue([]);
+
+    const view = render(<App />);
+    const sidebar = within(view.getByRole('navigation', { name: 'Rooms and bus views' }));
+    const trigger = view.getByRole('button', { name: /Switch namespace/ });
+    expect(trigger.closest('header')).toBeNull();
+    const rooms = sidebar.getByRole('region', { name: 'Rooms' });
+    const slot = rooms.previousElementSibling;
+    expect(slot?.contains(trigger)).toBe(true);
+    if (mode === 'operator') {
+      expect(slot?.previousElementSibling).toBe(sidebar.getByRole('region', { name: 'Mailbox' }));
+    } else {
+      expect(sidebar.queryByRole('region', { name: 'Mailbox' })).toBeNull();
+    }
+
+    fireEvent.click(trigger);
+    const dialog = view.getByRole('dialog', { name: 'Namespace switcher' });
+    // A closed drawer must never hide a modal while the rest of the app is inert.
+    expect(dialog.closest('nav')).toBeNull();
+    const current = within(dialog).getByRole('button', { current: true });
+    expect(document.activeElement).toBe(current);
+    fireEvent.keyDown(current, { key: 'Escape' });
+    expect(view.queryByRole('dialog')).toBeNull();
+    expect(sideOpenSignal.value).toBe(true);
+    expect(document.activeElement).toBe(trigger);
+  });
 });
 
 describe('room attention', () => {
@@ -198,6 +239,24 @@ describe('room attention', () => {
     expect(new MentionReadStore().unread(east)).toHaveLength(0);
     expect(new MentionReadStore().unread(west)).toHaveLength(1);
     expect(namespaceRows(directory, { ...east, mode: 'readonly' }).flatMap((r) => r.mentions)).toEqual([]);
+  });
+
+  it('keeps a read question until this operator answers, even when a peer has replied', async () => {
+    const base = await snapshot();
+    const env = base.envelopes.find((entry) => entry.id === question.id)!;
+    const post: EnvelopeRecord = { ...env, id: 'targeted', responders: [agent, me] };
+    const peer: EnvelopeRecord = { ...post, id: 'peer', replyTo: post.id, marker: 'ANSWER', from: agent, mentioned: false };
+    const east = { ...base, status: { ...base.status, connectionId: 'east' }, envelopes: [post, peer] };
+    const west = { ...east, status: { ...east.status, connectionId: 'west' } };
+    const rows = [east, west].map((snap) => namespaceRows(null, snap)[0]!);
+    const directory = { defaultId: 'east', namespaces: rows };
+    mentionReads.read(east, post.id);
+    expect(mentionReads.unread(east)).toHaveLength(0);
+    expect(namespaceRows(directory, west).map((row) => row.mentions[0]?.waiting)).toEqual([true, true]);
+    const answered = { ...east, envelopes: [post, peer, { ...peer, id: 'mine', from: me }] };
+    expect(namespaceRows(directory, answered).map((row) => row.mentions.length)).toEqual([0, 1]);
+    const resolved = { ...directory, namespaces: [{ ...rows[0]!, mentions: rows[0]!.mentions.map(m => ({ ...m, waiting: false })) }] };
+    expect(namespaceRows(resolved, west).find((row) => row.id === 'east')?.mentions).toEqual([]);
   });
 
   it('deduplicates unread across reload and never treats viewing as an acknowledgement', async () => {

@@ -4,7 +4,7 @@ import { StatusLight } from '../atoms/StatusLight';
 import type { ConnectionState, LightState, OperatorAttribution, ThemePreference, UiMode } from '../domain/types';
 
 export interface TopBarProps {
-  readonly namespaceControl?: JSX.Element;
+  readonly hasNamespaceActivity: boolean;
   readonly connection: ConnectionState;
   readonly mode: UiMode;
   readonly actingOperator: OperatorAttribution | null;
@@ -37,7 +37,7 @@ export function connectionWords(connection: ConnectionState): { readonly light: 
 
 /** The bar across the top: the way home, search, the bus connection, and the switches for this page. */
 export function TopBar({
-  namespaceControl,
+  hasNamespaceActivity,
   connection,
   mode,
   actingOperator,
@@ -65,12 +65,13 @@ export function TopBar({
         type="button"
         aria-controls="side"
         aria-expanded={sideOpen ? 'true' : 'false'}
-        aria-label="Rooms and bus views"
+        aria-label={hasNamespaceActivity ? 'Rooms and bus views, activity in other namespaces' : 'Rooms and bus views'}
         onClick={onToggleSide}
       >
         <svg viewBox="0 0 16 16" aria-hidden="true">
           <path d="M2 4h12M2 8h12M2 12h12" />
         </svg>
+        {hasNamespaceActivity && <span className="ab-ns-dot" aria-hidden="true" />}
       </button>
       <a
         className="mark ck-brandmark"
@@ -100,7 +101,6 @@ export function TopBar({
         </span>
         <span>Agent Bus</span>
       </a>
-      {namespaceControl}
       <button className="ck-search" aria-label="Search messages, rooms, agents and commands" type="button" aria-haspopup="dialog" onClick={onOpenPalette}>
         <svg viewBox="0 0 16 16" aria-hidden="true">
           <circle cx="7" cy="7" r="4.5" />

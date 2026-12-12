@@ -223,11 +223,7 @@ export function App(): JSX.Element {
       }}
       topBar={
         <TopBar
-          namespaceControl={
-            <NamespaceSwitcher namespaces={namespaces} activeId={activeId} mode={mode}
-              onSelect={(id) => switchNamespace(id)} onJump={switchNamespace}
-              onJoin={() => navigate({ tab: 'enrollment', params: { join: '1' }, selection: null })} />
-          }
+          hasNamespaceActivity={mode === 'operator' && namespaces.some((row) => row.id !== activeId && row.mentions.length > 0)}
           connection={conn}
           mode={mode}
           actingOperator={operator}
@@ -253,6 +249,11 @@ export function App(): JSX.Element {
       sidebar={
         <Sidebar
           key={activeId}
+          namespaceControl={
+            <NamespaceSwitcher namespaces={namespaces} activeId={activeId} mode={mode}
+              onSelect={(id) => switchNamespace(id)} onJump={switchNamespace}
+              onJoin={() => navigate({ tab: 'enrollment', params: { join: '1' }, selection: null })} />
+          }
           connectionId={route.connectionId}
           tab={route.tab}
           scope={route.trace}

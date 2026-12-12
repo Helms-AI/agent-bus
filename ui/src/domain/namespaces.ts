@@ -29,7 +29,8 @@ function isMention(input: unknown): input is NamespaceMention {
   if (!input || typeof input !== 'object') return false;
   const item: Partial<NamespaceMention> = input;
   return typeof item.id === 'string' && typeof item.room === 'string' && typeof item.from === 'string'
-    && typeof item.ts === 'string' && typeof item.requested === 'boolean';
+    && typeof item.ts === 'string' && typeof item.requested === 'boolean'
+    && (item.waiting === undefined || item.waiting === false || (item.waiting === true && item.requested));
 }
 
 function isSummary(input: unknown): input is NamespaceSummary {

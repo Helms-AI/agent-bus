@@ -1,6 +1,7 @@
 import { cleanup, fireEvent, render, within } from '@testing-library/preact';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { NamespaceMention, NamespaceSummary } from '../server/namespaces';
+import { isNamespaceDirectory } from '../src/domain/namespaces';
 import { NamespaceSwitcher, type NamespaceSwitcherProps } from '../src/organisms/NamespaceSwitcher';
 
 const request: NamespaceMention = {
@@ -29,7 +30,7 @@ describe('namespace switcher', () => {
   it('shows the active profile, differentiates identical names, and selects by profile ID', () => {
     const props = buildProps();
     const view = render(<NamespaceSwitcher {...props} />);
-    const trigger = view.getByRole('button', { name: /Switch namespace.*project · north.*2 unread mentions/ });
+    const trigger = view.getByRole('button', { name: /Switch namespace.*project.*north.*Elsewhere.*1 unread mention/ });
     fireEvent.click(trigger);
     const dialog = view.getByRole('dialog', { name: 'Namespace switcher' });
     const current = within(dialog).getByRole('button', { name: /project.*Profile north.*1 unread mention.*Connected/ });
@@ -53,7 +54,7 @@ describe('namespace switcher', () => {
     const view = render(<NamespaceSwitcher {...props} />);
     fireEvent.click(view.getByRole('button', { name: /Switch namespace/ }));
     fireEvent.click(view.getByRole('button', { name: /All mentions/ }));
-    const messages = within(view.getByRole('list', { name: 'Unread mentions' })).getAllByRole('button');
+    const messages = within(view.getByRole('list', { name: 'Unread mentions and requests' })).getAllByRole('button');
     expect(messages).toHaveLength(2);
     expect(messages[0]?.textContent).toContain('operator in #review');
     expect(messages[0]?.textContent).toContain('project · Profile south');
@@ -64,6 +65,42 @@ describe('namespace switcher', () => {
     expect(props.onJump).toHaveBeenCalledWith('south', update);
     expect(props.onSelect).not.toHaveBeenCalled();
     expect(view.queryByRole('dialog')).toBeNull();
+  });
+
+  it('keeps separate badges for other profiles and does not replay a badge for the same poll', () => {
+    const props = buildProps();
+    const pending = { ...request, waiting: true };
+    const remote = { ...secondary, mentions: [{ ...update, id: 'news' }, pending] };
+    const view = render(<NamespaceSwitcher {...props} namespaces={[primary]} />);
+    const trigger = view.getByRole('button', { name: /Switch namespace/ });
+    expect(trigger.textContent).not.toContain('Elsewhere');
+    view.rerender(<NamespaceSwitcher {...props} namespaces={[primary, remote]} />);
+    const unread = within(trigger).getByTitle('1 unread mention');
+    const waiting = within(trigger).getByTitle('1 request waiting for your reply');
+    view.rerender(<NamespaceSwitcher {...props} namespaces={[primary, structuredClone(remote)]} />);
+    expect(within(trigger).getByTitle('1 request waiting for your reply')).toBe(waiting);
+    const another = { ...remote, id: 'central', mentions: [pending] };
+    view.rerender(<NamespaceSwitcher {...props} namespaces={[primary, remote, another]} />);
+    expect(within(trigger).getByTitle('2 requests waiting for your reply')).not.toBe(waiting);
+    expect(within(trigger).getByTitle('1 unread mention')).toBe(unread);
+    fireEvent.click(trigger);
+    expect(view.getByRole('button', { name: /Profile south.*1 unread mention.*1 request waiting for your reply/ })).toBeTruthy();
+    fireEvent.click(view.getByRole('button', { name: /All mentions 4/ }));
+    expect(view.getAllByText('Waiting for your reply')).toHaveLength(2);
+    fireEvent.click(view.getByRole('button', { name: /Profile central.*Waiting for your reply/ }));
+    expect(props.onJump).toHaveBeenCalledWith('central', pending);
+    view.rerender(<NamespaceSwitcher {...props} namespaces={[primary, remote]} activeId={remote.id} />);
+    expect(within(trigger).queryByTitle(/waiting for your reply/)).toBeNull();
+    view.rerender(<NamespaceSwitcher {...props} namespaces={[primary, remote]} mode="readonly" />);
+    expect(trigger.textContent).not.toContain('Elsewhere');
+  });
+
+  it('accepts older metadata but rejects malformed or unsolicited waiting flags', () => {
+    const directory = (item: unknown) => ({ defaultId: primary.id, namespaces: [{ ...primary, mentions: [item] }] });
+    expect(isNamespaceDirectory(directory(request))).toBe(true);
+    expect(isNamespaceDirectory(directory({ ...request, waiting: true }))).toBe(true);
+    expect(isNamespaceDirectory(directory({ ...update, waiting: true }))).toBe(false);
+    expect(isNamespaceDirectory(directory({ ...request, waiting: 1 }))).toBe(false);
   });
 
   it('keeps focus within the dialog, closes with Escape and routes joining to enrollment', () => {

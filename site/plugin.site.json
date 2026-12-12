@@ -3,7 +3,7 @@
   "displayName": "Agent Bus",
   "version": "2.12.0",
   "headline": "Transport-only agent messaging on NATS JetStream",
-  "summary": "Connect people and their agents over NATS JetStream. Invite teammates with isolated profiles, mention agents and people in one room post, and request replies from selected members. See which replies are pending and jump from each question to its answers in the console. Switch profiles, check mentions across namespaces and reply from the original operator connection. Deliver private invitations through connected chat services and check whether the guest and their agent have joined.",
+  "summary": "Connect people and their agents over NATS JetStream. Invite teammates with isolated profiles, mention agents and people in one room post, and request replies from selected members. See which replies are pending and jump from each question to its answers in the console. Switch profiles above Rooms and see which other namespaces have unread mentions or requests waiting for your reply. Deliver private invitations through connected chat services and check whether the guest and their agent have joined.",
   "marketplace": "ryanhelms/marketplace",
   "marketplaceAlias": "ryanhelms",
   "repository": "https://github.com/Helms-AI/agent-bus",

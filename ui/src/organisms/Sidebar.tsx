@@ -1,5 +1,5 @@
 import { namespaceHref } from '../domain/namespaces';
-import type { ComponentChildren } from 'preact';
+import type { ComponentChildren, JSX } from 'preact';
 import { useState } from 'preact/hooks';
 import { Count } from '../atoms/Count';
 import { Avatar } from '../atoms/Avatar';
@@ -32,6 +32,7 @@ export interface SidebarMe {
 }
 
 export interface SidebarProps {
+  readonly namespaceControl: JSX.Element;
   readonly connectionId?: string | undefined;
   readonly tab: NavTab;
   readonly scope: TraceScope;
@@ -86,6 +87,7 @@ function Section({ id, title, extra, children }: { readonly id: string; readonly
 
 /** Where you can go: your mailbox, the rooms, direct lines and the bus views. */
 export function Sidebar({
+  namespaceControl,
   connectionId,
   tab,
   scope,
@@ -109,7 +111,7 @@ export function Sidebar({
   onSelectTab,
   onExpandArchived,
   onCreateRoom,
-}: SidebarProps) {
+}: SidebarProps): JSX.Element {
   const [creating, setCreating] = useState(false);
   const [newName, setNewName] = useState('');
   const [newPurpose, setNewPurpose] = useState('');
@@ -227,6 +229,10 @@ export function Sidebar({
             </ul>
           </Section>
         ) : null}
+
+        <Section id="namespace" title="Namespace">
+          {namespaceControl}
+        </Section>
 
         <Section
           id="rooms"

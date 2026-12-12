@@ -1,5 +1,5 @@
 import { signal } from '@preact/signals';
-import { roomAudience } from '../../server/attention';
+import { namespaceMentions } from '../../server/namespace-mentions';
 import type { NamespaceDirectory, NamespaceSummary } from '../../server/namespaces';
 import { busApi } from '../api/client';
 import type { UiSnapshot } from '../domain/types';
@@ -23,13 +23,10 @@ export function namespaceRows(directory: NamespaceDirectory | null, active: UiSn
     busMode: status.busMode,
     connected: active.connected && active.ready && !active.lastError,
     identity: status.identity,
-    mentions: mentionReads.unread(active).map((env) => ({
-      id: env.id, room: roomAudience(env) ?? '', from: env.from, ts: env.ts,
-      requested: env.needs === 'answer' && Boolean(status.identity && env.responders?.includes(status.identity)),
-    })),
+    mentions: namespaceMentions(active),
   };
   const index = rows.findIndex((row) => row.id === activeId);
-  summaries.splice(Math.max(0, index), 0, current);
+  summaries.splice(Math.max(0, index), 0, mentionReads.summary(current));
   return summaries;
 }
 

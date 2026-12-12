@@ -183,8 +183,8 @@ describe('console namespace HTTP API', () => {
         namespaces: ['one', 'two'].map(id => ({
           id, namespace: id === 'one' ? 'deploy' : null, busMode: id === 'one' ? 'nats' : 'local',
           identity: 'reader', connected: true, mentions: [
-            { id: 'q', room: 'ops', from: id, ts, requested: true },
-            { id: 'info', room: 'ops', from: id, ts, requested: false },
+            { id: 'q', room: 'ops', from: id, ts, requested: true, waiting: true },
+            { id: 'info', room: 'ops', from: id, ts, requested: false, waiting: false },
           ],
         })),
       };
@@ -197,6 +197,57 @@ describe('console namespace HTTP API', () => {
       });
     } finally {
       await f.close();
+    }
+  });
+
+  it('counts only replies still owed by this mailbox in each connection', async () => {
+    const config = loadConfig(settings());
+    const question = {
+      room: 'ops', to: 'room:ops', thread: 'review', ts, from: 'lead', marker: 'QUESTION',
+      needs: 'answer', signature_verified: true, mentioned: true, body: 'private question',
+      refs: [ATTENTION_REF + 'mention=peer&mention=reader&responder=peer&responder=reader'],
+    };
+    const answer = {
+      room: 'ops', to: 'ops', thread: 'review', ts, from: 'reader', marker: 'ANSWER',
+      signature_verified: true, reply_to: 'q', body: 'private reply',
+    };
+    const bridges = new NamespaceBridges(config, connection => {
+      const source = new CliBusSource(connection);
+      vi.spyOn(source, 'callTool').mockImplementation(async name => {
+        if (name === 'status') return { identity: { mailbox: 'reader' } };
+        if (name === 'requests') return { pending: [{ id: 'partial', awaiting: ['peer'] }] };
+        if (name === 'timeouts') return [{ id: 'late' }];
+        if (name === 'inbox') return [
+          // Both requests still have one responder outstanding. Only the
+          // second profile is waiting for the current operator.
+          { ...answer, id: 'valid', from: connection.profile === 'one' ? 'reader' : 'peer' },
+          { ...answer, id: 'wrong', from: 'bystander' },
+          { ...answer, id: 'progress', marker: 'PROGRESS' },
+          { ...answer, id: 'wrong-thread', thread: 'other' },
+          { ...answer, id: 'elsewhere', room: 'other', to: 'other' },
+          { ...answer, id: 'direct', to: 'reader' },
+          { ...answer, id: 'unsigned', signature_verified: false },
+          { ...answer, id: 'wrong-question', reply_to: 'unrelated' },
+          { ...question, id: 'q' }, { ...question, id: 'partial' }, { ...question, id: 'late' },
+        ];
+        return [];
+      });
+      return source;
+    });
+    try {
+      await bridges.start();
+      const { namespaces } = bridges.directory(config.configuredOperator);
+      expect(namespaces.map(row => row.id)).toEqual(['one', 'two']);
+      const metadata = { room: 'ops', ts, from: 'lead', requested: true };
+      for (const row of namespaces) {
+        expect(row.mentions).toEqual([
+          { ...metadata, id: 'q', waiting: row.id === 'two' },
+          { ...metadata, id: 'partial', waiting: false },
+          { ...metadata, id: 'late', waiting: false },
+        ]);
+      }
+    } finally {
+      await bridges.stop();
     }
   });
 

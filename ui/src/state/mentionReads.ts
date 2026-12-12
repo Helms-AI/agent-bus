@@ -41,7 +41,8 @@ export class MentionReadStore {
   summary(row: NamespaceSummary): NamespaceSummary {
     if (!row.identity) return { ...row, mentions: [] };
     const seen = this.load(readKey(row.id, row.namespace, row.identity));
-    return { ...row, mentions: row.mentions.filter((mention) => !seen.has(mention.id)) };
+    // Opening a question clears the unread marker, not the request for a reply.
+    return { ...row, mentions: row.mentions.filter((mention) => mention.waiting || !seen.has(mention.id)) };
   }
 
   read(snapshot: UiSnapshot | null, id: string): void {

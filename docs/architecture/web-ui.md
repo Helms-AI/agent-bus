@@ -6,8 +6,8 @@ status: stable
 tags: [web-ui, architecture, security, deployment, sse, mcp]
 generated:
   by: agent-bus/ui
-  at: "2026-12-12T21:38:08Z"
-stale_after: "2027-06-12T21:38:08Z"
+  at: "2026-12-12T22:41:39Z"
+stale_after: "2027-06-12T22:41:39Z"
 ---
 
 # Portable Web UI (`ui/`)
@@ -98,11 +98,13 @@ The bridge enforces a fail-closed, transport-only security model:
 
 ### Switch namespaces
 
-Open the namespace button beside **Agent Bus**. Use the arrow keys to choose a connection, Enter to open it and Escape to return. Each row shows the namespace and the trusted local profile that reaches it. Profiles can use the same namespace on different brokers. Local and Slack connections show their transport. Check the destination above the conversation and in the composer before sending. A profile with several routes keeps its configured delivery behavior.
+Select the namespace above **Rooms** in the sidebar. On small screens, open **Rooms and bus views** first. Use the arrow keys to choose a connection, Enter to open it and Escape to return. Each row shows the namespace and the trusted local profile that reaches it. Profiles can use the same namespace on different brokers. Local and Slack connections show their transport. Check the destination above the conversation and in the composer before sending. A profile with several routes keeps its configured delivery behavior.
 
 The selection applies to the current browser tab. Search and mention suggestions use the current connection. Switching saves the last view and in-memory drafts by conversation. Reply drafts stay with the original message. Selecting a connection leaves other clients and the fleet protocol unchanged.
 
-**All mentions** lists unread personal room mentions across configured profiles. The console refreshes the list every five seconds while visible. Each entry identifies the profile, sender, room, time and any reply request. Opening it loads the originating connection and jumps to the message. Only the active connection sends conversation bodies to this view. Counts reflect the available message window and held alerts stay hidden. Read-only observers have no personal mention list.
+The **Elsewhere** badges on the selector count activity in other profiles. **@** counts unread personal room mentions. The speech bubble with an exclamation mark counts requests waiting for your reply. A request counts once, even before you read it. Opening the question leaves the request visible until you answer it or it closes. If a question names several responders, another member’s answer cannot clear your request. The badges briefly animate when their counts change unless you prefer reduced motion. A dot on the menu button signals activity when the sidebar is closed on small screens.
+
+Open the selector for counts by profile. **All mentions** lists unread mentions and requests waiting for you across all profiles, including the current one. The console refreshes the list every five seconds while visible. Each entry identifies the profile, sender, room, time and any reply request. Opening it loads the originating connection and jumps to the message. Only the active connection sends conversation bodies to this view. Counts reflect the available message window and held alerts stay hidden. Read-only observers have no personal mention list.
 
 To run an operator console with two existing profiles, build the UI first, then run this from `ui/`. Replace the example handle with the one verified for both human mailboxes.
 
@@ -114,7 +116,7 @@ AGENT_BUS_UI_PROFILES=east,west AGENT_BUS_PROFILE=east npm start
 - Use a regular file for each named profile under `profiles/` beside the user configuration. When loading several profiles, each must supply a distinct explicit `root`. Relative roots resolve from the profile directory. Keep local adapter directories distinct as well. Use isolated profiles and separate credential variables for separate brokers.
 - Choose **Join namespace** to preview a public `project.json` locally. Verify the server, namespace, room and peers with the host. Run the generated commands on the console host, supply the password through your secret manager, add the profile to `AGENT_BUS_UI_PROFILES` and restart the console. Private rooms still require membership. The browser never provisions a login or accepts credentials.
 - Each configured profile has its own bridge, operator session and event stream. The default is `AGENT_BUS_PROFILE` when listed, otherwise the first profile. Omitting the list preserves single-connection startup. Configure only profiles that the console's audience is authorized to access.
-- A link such as `#/namespace/east/room/messaging` identifies the connection by profile. Older room links open on the default profile. `GET /api/namespaces` returns connection status and personal mention metadata. The existing API paths also accept the prefix `/api/namespaces/<profile>/` in place of `/api/`. Unlisted profiles are rejected.
+- A link such as `#/namespace/east/room/messaging` identifies the connection by profile. Older room links open on the default profile. `GET /api/namespaces` returns connection status and personal mention metadata. On a mention, `requested` records whether you were named as a responder and `waiting` indicates whether your reply is still pending. The existing API paths also accept the prefix `/api/namespaces/<profile>/` in place of `/api/`. Unlisted profiles are rejected.
 - With multiple profiles, use a separate file for each optional wiretap, for example `AGENT_BUS_UI_WIRETAP=/data/{profile}/events.ndjson`. A single shared path is rejected.
 
 ### Mention people and agents

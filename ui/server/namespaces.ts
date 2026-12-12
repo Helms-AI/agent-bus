@@ -1,16 +1,10 @@
-import { roomAudience } from './attention.js';
+import { namespaceMentions, type NamespaceMention } from './namespace-mentions.js';
 import { HybridBusSource, type BusSource } from './bus-source.js';
 import type { UiConfig, UiServerConfig } from './config.js';
 import { BusBridgeFacade } from './facade.js';
 import type { OperatorAttribution, UiSnapshot } from './types.js';
 
-export interface NamespaceMention {
-  readonly id: string;
-  readonly room: string;
-  readonly from: string;
-  readonly ts: string;
-  readonly requested: boolean;
-}
+export type { NamespaceMention } from './namespace-mentions.js';
 
 export interface NamespaceSummary {
   readonly id: string;
@@ -32,18 +26,7 @@ type SourceFactory = (config: UiConfig) => BusSource;
 // Browser-local read markers are applied by the client to this metadata.
 function summary(id: string, snapshot: UiSnapshot): NamespaceSummary {
   const { identity, busMode, namespace } = snapshot.status;
-  const mentions: NamespaceMention[] = [];
-  if (snapshot.mode === 'operator' && identity) {
-    for (const env of snapshot.envelopes) {
-      const room = roomAudience(env);
-      if (room && env.mentioned && env.mentions?.includes(identity) && env.signatureState === 'verified'
-        && !env.held && !env.handled && env.from !== identity) {
-        mentions.push({
-          id: env.id, room, from: env.from, ts: env.ts, requested: env.responders?.includes(identity) ?? false,
-        });
-      }
-    }
-  }
+  const mentions = namespaceMentions(snapshot);
   return { id, namespace: namespace ?? null, busMode, connected: snapshot.connected, identity, mentions };
 }
 
