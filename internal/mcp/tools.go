@@ -851,20 +851,32 @@ func RegisterDefaultTools(reg *ToolRegistry, opts ServerOptions) {
 	})
 
 	// ---- Messaging Tools ----
+	// The MCP registry checks these JSON Schema properties in validateSchema
+	// before translating tool arguments into typed bus options.
+	attentionTarget := strProp("Room member handle or mailbox.", map[string]any{"pattern": "^@?[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$"})
+	mentionsProp := map[string]any{
+		"type": "array", "items": attentionTarget, "maxItems": envelope.MaxAttention,
+		"description": "Alert these verified room members in addition to @handles in the body. Mentions grant no authority.",
+	}
+	respondersProp := map[string]any{
+		"type": "array", "items": attentionTarget, "maxItems": envelope.MaxAttention,
+		"description": "Mention these room members and request answers only from them. Implies needs=answer. Other members still see the post.",
+	}
 	reg.Register(ToolDef{
 		Name:        "inbox",
 		Description: "Read authorized messages for the configured agent (control/actionable messages prioritized ahead of informational chatter). An answer to a message you sent is closed once read; set peek to leave it open.",
 		InputSchema: objSchema(map[string]any{
-			"thread":        strProp("Filter messages by thread identifier."),
-			"room":          strProp("Filter messages by room name."),
-			"markers":       map[string]any{"type": "array", "maxItems": 32, "items": map[string]any{"type": "string", "minLength": 1, "maxLength": 64}, "description": "Filter messages by one or more uppercase marker names."},
-			"needs":         needsProp("Filter messages by requested response type."),
-			"info_only":     boolProp("Return only informational messages."),
-			"metadata_only": boolProp("Return metadata-only rows omitting message bodies."),
-			"chronological": boolProp("Return messages in chronological order instead of Control > Actionable > Info priority order."),
-			"all":           boolProp("Include already handled messages."),
-			"limit":         intProp("Maximum number of messages to return."),
-			"peek":          boolProp("Inspect messages without auto-closing replies to your own sends."),
+			"thread":         strProp("Filter messages by thread identifier."),
+			"room":           strProp("Filter messages by room name."),
+			"markers":        map[string]any{"type": "array", "maxItems": 32, "items": map[string]any{"type": "string", "minLength": 1, "maxLength": 64}, "description": "Filter messages by one or more uppercase marker names."},
+			"needs":          needsProp("Filter messages by requested response type."),
+			"info_only":      boolProp("Return only informational messages."),
+			"metadata_only":  boolProp("Return metadata-only rows omitting message bodies."),
+			"mentioned_only": boolProp("Only messages that mention this mailbox."),
+			"chronological":  boolProp("Return messages in chronological order instead of Control > Actionable > Info priority order."),
+			"all":            boolProp("Include already handled messages."),
+			"limit":          intProp("Maximum number of messages to return."),
+			"peek":           boolProp("Inspect messages without auto-closing replies to your own sends."),
 		}),
 		Handler: func(ctx context.Context, env map[string]string, args map[string]any) (any, bool, error) {
 			bc, err := openBus(ctx, env)
@@ -894,6 +906,7 @@ func RegisterDefaultTools(reg *ToolRegistry, opts ServerOptions) {
 				Needs:          needs,
 				InfoOnly:       boolArg(args["info_only"]),
 				MetadataOnly:   boolArg(args["metadata_only"]),
+				MentionedOnly:  boolArg(args["mentioned_only"]),
 				Chronological:  boolArg(args["chronological"]),
 				IncludeHandled: boolArg(args["all"]),
 				Peek:           boolArg(args["peek"]),
@@ -911,6 +924,8 @@ func RegisterDefaultTools(reg *ToolRegistry, opts ServerOptions) {
 			"body":          strProp("Reply message body formatted in ISO 24495-1:2023 Plain English (short sentences <=25 words, short paragraphs <=75 words or '-' bullets, plain words, clear next step)."),
 			"marker":        strProp("Optional uppercase marker (defaults to ANSWER)."),
 			"needs":         needsProp("Optional response expectation for the reply."),
+			"mentions":      mentionsProp,
+			"responders":    respondersProp,
 			"keep":          boolProp("Leave the original message unhandled after replying."),
 			"refs":          map[string]any{"type": "array", "maxItems": 32, "items": map[string]any{"type": "string", "minLength": 1, "maxLength": 2048}, "description": "Optional opaque Claim Check reference URIs."},
 			"submission_id": strProp("Optional idempotency key for safe retries."),
@@ -929,6 +944,8 @@ func RegisterDefaultTools(reg *ToolRegistry, opts ServerOptions) {
 				Body:         strVal(args["body"]),
 				Marker:       strVal(args["marker"]),
 				Needs:        strVal(args["needs"]),
+				Mentions:     strSliceFromAny(args["mentions"]),
+				Responders:   strSliceFromAny(args["responders"]),
 				Keep:         boolArg(args["keep"]),
 				Refs:         strSliceFromAny(args["refs"]),
 				SubmissionID: strVal(args["submission_id"]),
@@ -1034,6 +1051,8 @@ func RegisterDefaultTools(reg *ToolRegistry, opts ServerOptions) {
 			"thread":        strProp("Optional explicit thread identifier."),
 			"room":          strProp("Optional room name when targeting a room."),
 			"needs":         needsProp("Whether sender requests ack, answer, or none."),
+			"mentions":      mentionsProp,
+			"responders":    respondersProp,
 			"reply_to":      strProp("Optional message ID this send responds to."),
 			"refs":          map[string]any{"type": "array", "maxItems": 32, "items": map[string]any{"type": "string", "minLength": 1, "maxLength": 2048}, "description": "Optional opaque Claim Check reference URIs."},
 			"ttl":           strProp("Optional message TTL duration (e.g. 30m, 2h, 300).", map[string]any{"pattern": `^\d+[smhd]?$`}),
@@ -1082,6 +1101,8 @@ func RegisterDefaultTools(reg *ToolRegistry, opts ServerOptions) {
 				Thread:         strVal(args["thread"]),
 				Room:           strVal(args["room"]),
 				Needs:          strVal(args["needs"]),
+				Mentions:       strSliceFromAny(args["mentions"]),
+				Responders:     strSliceFromAny(args["responders"]),
 				ReplyTo:        strVal(args["reply_to"]),
 				Refs:           strSliceFromAny(args["refs"]),
 				TTLSeconds:     ttl,

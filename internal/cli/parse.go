@@ -127,6 +127,7 @@ var boolFlagSet = map[string]bool{
 	"peek":           true,
 	"info-only":       true,
 	"metadata-only":   true,
+	"mentioned-only":  true,
 	"chronological":   true,
 	"include-handled": true,
 	"auto-receipt":   true,

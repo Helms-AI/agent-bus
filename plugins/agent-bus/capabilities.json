@@ -5,7 +5,7 @@
   "provides": [
     {
       "contract": "agent-messaging@1",
-      "contractVersion": "1.2.0",
+      "contractVersion": "1.3.0",
       "id": "agent-bus",
       "priority": 100,
       "stage": "default",
@@ -20,7 +20,8 @@
         "conversations",
         "cursor",
         "dispositions",
-        "watch-events"
+        "watch-events",
+        "mentions"
       ],
       "transports": ["hybrid", "ipc", "exec"]
     },

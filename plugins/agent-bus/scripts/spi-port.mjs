@@ -10,7 +10,7 @@ import path from "node:path";
 
 export const SPI_VERSION = "0.2";
 export const CONTRACT_AGENT_MESSAGING = "agent-messaging@1";
-export const CONTRACT_AGENT_MESSAGING_VERSION = "1.2.0";
+export const CONTRACT_AGENT_MESSAGING_VERSION = "1.3.0";
 export const CONTRACT_HARNESS_DISCOVERY = "harness-discovery@1";
 export const CONTRACT_HARNESS_DISCOVERY_RANGE = "^1.0.0";
 export const CONTRACT_VOICE_PROFILE = "voice-profile@0.1";
@@ -772,7 +772,7 @@ export function registerAgentBusSpiProviders({ env = process.env, pluginRoot, tr
       version,
       priority: 100,
       stage: "default",
-      features: ["status", "send", "inbox", "rooms", "peers", "ack", "webhook-verify", "conversations", "cursor", "dispositions", "watch-events"],
+      features: ["status", "send", "inbox", "rooms", "peers", "ack", "webhook-verify", "conversations", "cursor", "dispositions", "watch-events", "mentions"],
       transport: "hybrid",
       transports: {
         ipc: { protocol: "unix", sessionBound: true, socketPath: sockPath, timeoutMs: 1500 },

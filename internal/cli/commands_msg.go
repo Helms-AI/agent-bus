@@ -125,7 +125,7 @@ func cmdSend(ctx context.Context, rt *Runtime, rest []string, flags ParsedFlags)
 		}
 	}
 	if to == "" || marker == "" || subject == "" {
-		return ExitUsage, buserr.New("usage", "usage: agent-bus send <to> <marker> <subject> [body...] | --to RECIPIENT --marker MARKER --subject SUBJECT [--body TEXT]")
+		return ExitUsage, buserr.New("usage", "usage: agent-bus send <to> <marker> <subject> [body...] | --to RECIPIENT --marker MARKER --subject SUBJECT [--body TEXT] [--mention HANDLE] [--responder HANDLE]")
 	}
 	body, err := readBodyArg(flags, rt)
 	if err != nil {
@@ -187,6 +187,8 @@ func cmdSend(ctx context.Context, rt *Runtime, rest []string, flags ParsedFlags)
 		Needs:          flags.Str("needs"),
 		ReplyTo:        flags.Str("reply-to"),
 		Refs:           flags.Strs("ref"),
+		Mentions:       flags.Strs("mention"),
+		Responders:     flags.Strs("responder"),
 		TTLSeconds:     ttl,
 		Record:         flags.Bool("record") && !flags.Bool("no-record"),
 		SubmissionID:   flags.Str("submission-id"),
@@ -248,7 +250,7 @@ func cmdReply(ctx context.Context, rt *Runtime, rest []string, flags ParsedFlags
 		}
 	}
 	if id == "" {
-		return ExitUsage, buserr.New("usage", "usage: agent-bus reply <message-id> <body...|--body TEXT>")
+		return ExitUsage, buserr.New("usage", "usage: agent-bus reply <message-id> <body...|--body TEXT> [--mention HANDLE] [--responder HANDLE]")
 	}
 	body, err := readBodyArg(flags, rt)
 	if err != nil {
@@ -281,6 +283,8 @@ func cmdReply(ctx context.Context, rt *Runtime, rest []string, flags ParsedFlags
 		Keep:         flags.Bool("keep"),
 		SubmissionID: flags.Str("submission-id"),
 		Refs:         flags.Strs("ref"),
+		Mentions:     flags.Strs("mention"),
+		Responders:   flags.Strs("responder"),
 	})
 	if err != nil {
 		return buserr.Classify(err).CLIExit, err
@@ -392,25 +396,36 @@ func cmdReactions(ctx context.Context, rt *Runtime, rest []string, flags ParsedF
 	return nil
 }
 
-func formatInboxLines(rows []map[string]any) string {
-	if len(rows) == 0 {
+func attentionLabel(mentioned, replyRequested bool) string {
+	if replyRequested {
+		return " [mentioned] [reply requested]"
+	}
+	if mentioned {
+		return " [mentioned]"
+	}
+	return ""
+}
+
+func formatInboxLines(items []router.InboxItem) string {
+	if len(items) == 0 {
 		return "inbox empty"
 	}
-	lines := make([]string, 0, len(rows))
-	for _, r := range rows {
-		id, _ := r["id"].(string)
+	lines := make([]string, 0, len(items))
+	for _, item := range items {
+		e := item.Envelope
+		if e == nil {
+			continue
+		}
+		id := e.ID
 		if len(id) > 8 {
 			id = id[:8]
 		}
-		marker, _ := r["marker"].(string)
-		from, _ := r["from"].(string)
-		subj, _ := r["subject"].(string)
-		handled, _ := r["handled"].(bool)
 		mark := ""
-		if handled {
+		if item.Handled {
 			mark = " [handled]"
 		}
-		lines = append(lines, fmt.Sprintf("%s  %-10s  from=%-14s  %s%s", id, marker, from, subj, mark))
+		mark += attentionLabel(item.Mentioned, item.ReplyRequested)
+		lines = append(lines, fmt.Sprintf("%s  %-10s  from=%-14s  %s%s", id, e.Marker, e.From, e.Subject, mark))
 	}
 	return strings.Join(lines, "\n")
 }
@@ -442,13 +457,14 @@ func cmdInbox(ctx context.Context, rt *Runtime, flags ParsedFlags) error {
 			return err
 		}
 	}
-	_, rows, err := bc.Inbox(ctx, bus.InboxOptions{
+	batch, rows, err := bc.Inbox(ctx, bus.InboxOptions{
 		Thread:         flags.Str("thread"),
 		Room:           flags.Str("room"),
 		Markers:        markersList,
 		Needs:          needs,
 		InfoOnly:       flags.Bool("info-only"),
 		MetadataOnly:   flags.Bool("metadata-only"),
+		MentionedOnly:  flags.Bool("mentioned-only"),
 		Chronological:  flags.Bool("chronological"),
 		IncludeHandled: flags.Bool("all") || flags.Bool("include-handled"),
 		Peek:           flags.Bool("peek"),
@@ -457,8 +473,84 @@ func cmdInbox(ctx context.Context, rt *Runtime, flags ParsedFlags) error {
 	if err != nil {
 		return err
 	}
-	rt.print(flags, rows, formatInboxLines(rows))
+	rt.print(flags, rows, formatInboxLines(batch.Messages))
 	return nil
+}
+
+type restorePresence func()
+
+// Watching a personal inbox or a room the operator has joined must leave
+// their mailbox eligible for mentions. Only observers advertise viewing.
+func observeRoom(ctx context.Context, bc *bus.Context, flags ParsedFlags) restorePresence {
+	unchanged := func() {}
+	if bc.Identity == nil || bc.Identity.ActorKind != identity.ActorKindOperator || flags.Bool("mentioned-only") {
+		return unchanged
+	}
+	room := flags.Str("viewing-room")
+	if room == "" {
+		room = flags.Str("room")
+		if room == "" || bc.Identity.Presence == identity.PresenceViewing {
+			return unchanged
+		}
+		members, err := bc.Router.Rooms.Members(ctx, room)
+		if err != nil {
+			return unchanged
+		}
+		for _, member := range members {
+			if member.Status == "member" && member.Address == bc.Router.Self {
+				return unchanged
+			}
+		}
+	}
+	if err := bc.Identity.SetPresence(ctx, identity.PresenceViewing, room); err != nil {
+		return unchanged
+	}
+	return func() {
+		clearCtx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+		defer cancel()
+		_ = bc.Identity.SetPresence(clearCtx, identity.PresenceActive, "")
+	}
+}
+
+// Keep wait's flat envelope wire format. Personal flags are present even
+// when false on a directed post, and absent on ordinary messages.
+type waitLine struct {
+	*envelope.Envelope
+	Adapter           string `json:"adapter"`
+	Cursor            string `json:"cursor"`
+	Held              bool   `json:"held"`
+	Handled           bool   `json:"handled"`
+	Kind              string `json:"kind"`
+	SignatureVerified bool   `json:"signature_verified,omitempty"`
+	*envelope.Attention
+	Mentioned      *bool `json:"mentioned,omitempty"`
+	ReplyRequested *bool `json:"reply_requested,omitempty"`
+}
+
+func waitRows(items []router.InboxItem) []waitLine {
+	rows := make([]waitLine, 0, len(items))
+	for _, item := range items {
+		if item.Envelope == nil {
+			continue
+		}
+		row := waitLine{
+			Envelope: item.Envelope, Adapter: item.Adapter, Cursor: item.Cursor,
+			Held: item.Held, Handled: item.Handled, Kind: item.Kind, SignatureVerified: item.SignatureVerified,
+		}
+		if row.Kind == "" {
+			row.Kind = "agent"
+		}
+		if a := item.Attention(); len(a.Mentions) > 0 {
+			if a.Responders == nil {
+				a.Responders = []string{}
+			}
+			row.Attention = &a
+			row.Mentioned = &item.Mentioned
+			row.ReplyRequested = &item.ReplyRequested
+		}
+		rows = append(rows, row)
+	}
+	return rows
 }
 
 func cmdWait(ctx context.Context, rt *Runtime, flags ParsedFlags) (int, error) {
@@ -489,18 +581,7 @@ func cmdWait(ctx context.Context, rt *Runtime, flags ParsedFlags) (int, error) {
 	if rm := flags.Str("room"); rm != "" {
 		roomPtr = &rm
 	}
-	if bc.Identity != nil && bc.Identity.ActorKind == identity.ActorKindOperator {
-		watchRoom := flags.Str("viewing-room")
-		if watchRoom == "" && roomPtr != nil {
-			watchRoom = *roomPtr
-		}
-		_ = bc.Identity.SetPresence(ctx, identity.PresenceViewing, watchRoom)
-		defer func() {
-			clearCtx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
-			defer cancel()
-			_ = bc.Identity.SetPresence(clearCtx, identity.PresenceActive, "")
-		}()
-	}
+	defer observeRoom(ctx, bc, flags)()
 
 	deadline := time.Now().Add(time.Duration(timeoutSec) * time.Second)
 	var gotItems []router.InboxItem
@@ -508,6 +589,7 @@ func cmdWait(ctx context.Context, rt *Runtime, flags ParsedFlags) (int, error) {
 	var lastErr error
 	_, watchErr := bus.WatchInbox(ctx, bc.Router, bus.WatchOptions{
 		Filter: router.ReceiveFilter{
+			MentionedOnly:  flags.Bool("mentioned-only"),
 			Thread:         flags.Str("thread"),
 			Room:           roomPtr,
 			Markers:        markersList,
@@ -536,26 +618,7 @@ func cmdWait(ctx context.Context, rt *Runtime, flags ParsedFlags) (int, error) {
 		return buserr.Classify(watchErr).CLIExit, watchErr
 	}
 	if len(gotItems) > 0 {
-		rows := make([]map[string]any, 0, len(gotItems))
-		for _, m := range gotItems {
-			if m.Envelope == nil {
-				continue
-			}
-			b, _ := json.Marshal(m.Envelope)
-			var row map[string]any
-			_ = json.Unmarshal(b, &row)
-			kind := m.Kind
-			if kind == "" {
-				kind = "agent"
-			}
-			row["adapter"] = m.Adapter
-			row["cursor"] = m.Cursor
-			row["held"] = m.Held
-			row["handled"] = m.Handled
-			row["kind"] = kind
-			rows = append(rows, row)
-		}
-		rt.print(flags, rows, formatInboxLines(rows))
+		rt.print(flags, waitRows(gotItems), formatInboxLines(gotItems))
 		return ExitOK, nil
 	}
 	errMu.Lock()
@@ -566,6 +629,14 @@ func cmdWait(ctx context.Context, rt *Runtime, flags ParsedFlags) (int, error) {
 	}
 	rt.print(flags, []map[string]any{}, "timeout: no matching messages")
 	return ExitTimeout, nil
+}
+
+// watchLine preserves the ordinary envelope and carries resolved attention
+// separately. No consumer has to interpret an untrusted body for routing.
+type watchLine struct {
+	router.InboxItem
+	Mentions   []string `json:"mentions,omitempty"`
+	Responders []string `json:"responders,omitempty"`
 }
 
 func cmdWatch(ctx context.Context, rt *Runtime, flags ParsedFlags) (int, error) {
@@ -587,18 +658,7 @@ func cmdWatch(ctx context.Context, rt *Runtime, flags ParsedFlags) (int, error) 
 	if rm := flags.Str("room"); rm != "" {
 		roomPtr = &rm
 	}
-	if bc.Identity != nil && bc.Identity.ActorKind == identity.ActorKindOperator {
-		watchRoom := flags.Str("viewing-room")
-		if watchRoom == "" && roomPtr != nil {
-			watchRoom = *roomPtr
-		}
-		_ = bc.Identity.SetPresence(ctx, identity.PresenceViewing, watchRoom)
-		defer func() {
-			clearCtx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
-			defer cancel()
-			_ = bc.Identity.SetPresence(clearCtx, identity.PresenceActive, "")
-		}()
-	}
+	defer observeRoom(ctx, bc, flags)()
 	var deadline time.Time
 	if flags.Has("timeout") {
 		ts, err := flags.NonnegInt("timeout")
@@ -616,10 +676,12 @@ func cmdWatch(ctx context.Context, rt *Runtime, flags ParsedFlags) (int, error) 
 		markersList = append(markersList, strings.ToUpper(m))
 	}
 	cnt, err := bus.WatchInbox(ctx, bc.Router, bus.WatchOptions{
+		Announce: true,
 		Filter: router.ReceiveFilter{
-			Thread:  flags.Str("thread"),
-			Room:    roomPtr,
-			Markers: markersList,
+			MentionedOnly: flags.Bool("mentioned-only"),
+			Thread:        flags.Str("thread"),
+			Room:          roomPtr,
+			Markers:       markersList,
 		},
 		Interval: time.Duration(intervalMS) * time.Millisecond,
 		Deadline: deadline,
@@ -628,11 +690,13 @@ func cmdWatch(ctx context.Context, rt *Runtime, flags ParsedFlags) (int, error) 
 		OnBatch: func(items []router.InboxItem) {
 			for _, item := range items {
 				if flags.Bool("json") {
-					b, _ := json.Marshal(item)
+					a := item.Attention()
+					b, _ := json.Marshal(watchLine{InboxItem: item, Mentions: a.Mentions, Responders: a.Responders})
 					rt.rawOut(string(b))
 					continue
 				}
-				rt.out(fmt.Sprintf("%s  %s  from=%s  %s", item.Envelope.ID, item.Envelope.Marker, item.Envelope.From, item.Envelope.Subject))
+				mark := attentionLabel(item.Mentioned, item.ReplyRequested)
+				rt.out(fmt.Sprintf("%s  %s  from=%s  %s%s", item.Envelope.ID, item.Envelope.Marker, item.Envelope.From, item.Envelope.Subject, mark))
 			}
 		},
 	})

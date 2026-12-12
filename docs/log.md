@@ -2,6 +2,8 @@
 
 ## 2026-12-12
 
+- Exposed [mentions in the CLI and MCP](reference/cli-and-mcp.md#personal-attention-and-directed-replies). Added the optional [Harness SPI 1.3.0 messaging feature](architecture/session-messaging.md#mention-a-room-member) and full-message delivery to a linked operator harness.
+
 - Added [signed room attention](architecture/go-runtime-rfc.md#room-audience-and-reply-correlation) and named responders. Preserved direct reply privacy and aligned request tracking, retries and timeout notices.
 
 - Made the [console wiretap](architecture/web-ui.md) respond to file changes. Slow clients resume at the latest snapshot and each connection keeps its own operator identity.

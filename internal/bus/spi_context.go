@@ -69,8 +69,9 @@ func (bc *Context) attentionSummary(ctx context.Context, countsOnly bool) []stri
 	if err != nil || incoming == nil || len(incoming.Errors) > 0 {
 		return []string{"- Mailbox unavailable. Delivery could not be verified."}
 	}
-	var questions, answers []string
-	questionCount, answerCount := 0, 0
+	var mentions, questions, answers []string
+	var sent map[string]router.SentMessage
+	mentionCount, questionCount, answerCount := 0, 0, 0
 	unread := 0
 	for _, item := range incoming.Messages {
 		if item.Envelope == nil || item.Held || item.Handled {
@@ -78,7 +79,10 @@ func (bc *Context) attentionSummary(ctx context.Context, countsOnly bool) []stri
 		}
 		unread++
 		msg := spiMessage(item.Envelope)
-		if msg.Needs == "answer" {
+		if item.Mentioned {
+			mentionCount++
+		}
+		if msg.Needs == "answer" && (len(msg.Responders) == 0 || item.ReplyRequested) {
 			questionCount++
 			if countsOnly {
 				continue
@@ -88,19 +92,31 @@ func (bc *Context) attentionSummary(ctx context.Context, countsOnly bool) []stri
 				label = "Deferred question from"
 			}
 			questions = append(questions, attentionLine(label, msg, bc.Now()))
-		} else if msg.ReplyTo != "" && msg.Marker == "ANSWER" {
-			answerCount++
-			if !countsOnly {
-				answers = append(answers, attentionLine("Answer from", msg, bc.Now()))
+			continue
+		}
+		if msg.ReplyTo != "" && msg.Marker == "ANSWER" {
+			if sent == nil {
+				sent, _, _ = bc.Router.SentMessages(ctx)
 			}
+			if parent, own := sent[msg.ReplyTo]; !own || parent.MatchesReply(item) {
+				answerCount++
+				if !countsOnly {
+					answers = append(answers, attentionLine("Answer from", msg, bc.Now()))
+				}
+				continue
+			}
+		}
+		if item.Mentioned && !countsOnly {
+			mentions = append(mentions, attentionLine("Mention from", msg, bc.Now()))
 		}
 	}
 	label := bc.Endpoint
 	if countsOnly {
 		label = "Mailbox"
 	}
-	lines := []string{fmt.Sprintf("- %s unread=%d, questions=%d, answers=%d", label, unread, questionCount, answerCount)}
+	lines := []string{fmt.Sprintf("- %s unread=%d, questions=%d, answers=%d, mentions=%d", label, unread, questionCount, answerCount, mentionCount)}
 	lines = append(lines, questions...)
+	lines = append(lines, mentions...)
 	lines = append(lines, answers...)
 	pending, failures, err := outstandingRequests(ctx, bc.Router)
 	if err != nil || len(failures) != 0 {
@@ -111,6 +127,9 @@ func (bc *Context) attentionSummary(ctx context.Context, countsOnly bool) []stri
 			for _, req := range pending {
 				msg := spiMessage(req.Envelope)
 				msg.From = msg.To
+				if len(msg.Responders) > 0 {
+					msg.From = strings.Join(req.Awaiting, ", ")
+				}
 				lines = append(lines, attentionLine("Waiting on", msg, bc.Now()))
 			}
 		}

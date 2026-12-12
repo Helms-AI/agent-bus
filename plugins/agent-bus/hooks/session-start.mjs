@@ -2,20 +2,12 @@
 import { execFile } from "node:child_process";
 import { statSync } from "node:fs";
 import { promisify } from "node:util";
+import { mentionSummary, summarizeInbox } from "./inbox-summary.mjs";
 import { ensureReady } from "../scripts/bootstrap.mjs";
 import { resolveVoiceDirectivesViaSpi } from "../scripts/spi-port.mjs";
 
 const execFileAsync = promisify(execFile);
 const PROBE_TIMEOUT_MS = 2000;
-const CONTROL_MARKERS = new Set([
-  "INVITE",
-  "ROOM-ARCHIVED",
-  "PROTOCOL CHANGE",
-  "ENROLL-REQUEST",
-  "ENROLL-GRANT",
-  "ENROLL-APPROVED",
-]);
-
 const antigravityMode = process.argv.includes("--antigravity");
 const lines = [];
 
@@ -102,21 +94,6 @@ async function runReadOnlyProbe(binPath, args, cwd) {
   }
 }
 
-async function probeActionableUnreadCount(binPath, cwd) {
-  const rows = await runReadOnlyProbe(binPath, ["inbox", "--metadata-only", "--peek", "--json"], cwd);
-  if (!Array.isArray(rows)) return 0;
-  let count = 0;
-  for (const row of rows) {
-    if (!row || typeof row !== "object" || row.handled === true) continue;
-    const needs = String(row.needs || "").toLowerCase();
-    const marker = String(row.marker || "").toUpperCase();
-    if (needs === "answer" || needs === "ack" || CONTROL_MARKERS.has(marker)) {
-      count += 1;
-    }
-  }
-  return count;
-}
-
 async function probeCachedUpdateNotice(binPath, cwd) {
   const desc = await runReadOnlyProbe(binPath, ["update", "status", "--json"], cwd);
   if (!desc || typeof desc !== "object") return null;
@@ -161,11 +138,12 @@ if (res.performedSetup && !res.onPath && res.installDir) {
   );
 }
 
-let actionableCount = 0;
+const detail = process.env.AGENT_BUS_CONTEXT_DETAIL;
+let inboxRows = null;
 let updateNotice = null;
 if (res.binPath) {
-  [actionableCount, updateNotice] = await Promise.all([
-    probeActionableUnreadCount(res.binPath, workspaceCwd),
+  [inboxRows, updateNotice] = await Promise.all([
+    detail === "off" ? null : runReadOnlyProbe(res.binPath, ["inbox", "--metadata-only", "--peek", "--json"], workspaceCwd),
     probeCachedUpdateNotice(res.binPath, workspaceCwd),
   ]);
 }
@@ -179,8 +157,13 @@ const voiceDirectives = resolveVoiceDirectivesViaSpi(
 );
 const voiceNormText = voiceDirectives.result?.systemPrompt || DEFAULT_VOICE_NORMS;
 
-const unreadSuffix = actionableCount > 0 ? ` | unread: ${actionableCount} actionable` : "";
-const finalLine = `[agent-bus] ${res.readyMessage}${unreadSuffix} — MCP tools and resources (agent-bus://protocol/active, agent-bus://inbox/unread) active.`;
+const { actionable, mentions } = summarizeInbox(inboxRows);
+const unread = [];
+if (actionable > 0) unread.push(`${actionable} actionable`);
+if (mentions > 0) unread.push(mentionSummary(mentions));
+const unreadSuffix = unread.length ? ` | unread: ${unread.join(", ")}` : "";
+const ready = detail === "counts" || detail === "off" ? "agent-bus is ready and connected" : res.readyMessage;
+const finalLine = `[agent-bus] ${ready}${unreadSuffix} — MCP tools and resources (agent-bus://protocol/active, agent-bus://inbox/unread) active.`;
 record(finalLine);
 record(
   `[agent-bus] Norms: ${voiceNormText} Use reply (preserving thread & reply_to) when answering or continuing a message; use react (eyes, thumbsup, white_check_mark, rocket) for lightweight signals.`,

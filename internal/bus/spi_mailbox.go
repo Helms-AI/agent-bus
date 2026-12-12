@@ -20,6 +20,9 @@ import (
 type inboxCheckpoint struct {
 	Scope string            `json:"scope"`
 	After map[string]string `json:"after"`
+	// Urgent alerts can overtake held mentions while the mailbox is quiet.
+	// Keep a separate high-water mark so held posts remain available later.
+	UrgentAfter map[string]string `json:"urgentAfter,omitempty"`
 }
 
 // JetStream cursors are zero-padded decimal sequences. Local sequences and
@@ -42,28 +45,38 @@ func (p inboxPosition) after(other inboxPosition) bool {
 	return p.sequence > other.sequence || (p.sequence == other.sequence && p.fraction > other.fraction)
 }
 
-func parseCheckpoint(bc *Context, raw string) (inboxCheckpoint, *spi.WireError) {
+func parseCheckpoint(bc *Context, raw string, mentionedOnly bool) (inboxCheckpoint, *spi.WireError) {
 	session := ""
 	if bc.Identity != nil {
 		session = bc.Identity.ID
 	}
-	scope := fmt.Sprintf("%x", sha256.Sum256([]byte(bc.Router.Self+"\x00"+session)))
-	if raw == "" {
-		return inboxCheckpoint{Scope: scope, After: make(map[string]string)}, nil
+	// Preserve existing ordinary cursors and keep personal notifications from
+	// advancing a consumer past unread room context (and vice versa).
+	domain := bc.Router.Self + "\x00" + session
+	if mentionedOnly {
+		domain += "\x00mentions"
 	}
-	var cp inboxCheckpoint
+	scope := fmt.Sprintf("%x", sha256.Sum256([]byte(domain)))
+	cp := inboxCheckpoint{UrgentAfter: make(map[string]string)}
+	if raw == "" {
+		cp.Scope = scope
+		cp.After = make(map[string]string)
+		return cp, nil
+	}
 	if len(raw) > 16384 {
 		return cp, invalidMessage("oversized inbox cursor")
 	}
 	b, err := base64.RawURLEncoding.DecodeString(raw)
-	if err != nil || json.Unmarshal(b, &cp) != nil || cp.Scope != scope || cp.After == nil {
+	if err != nil || json.Unmarshal(b, &cp) != nil || cp.Scope != scope || cp.After == nil || cp.UrgentAfter == nil || (!mentionedOnly && len(cp.UrgentAfter) != 0) {
 		return cp, invalidMessage("invalid inbox cursor for this session")
 	}
-	for name, value := range cp.After {
-		_, valid := parsePosition(value)
-		adapter := bc.Adapters[name]
-		if !valid || adapter == nil || (adapter.Type() != "slack" && strings.Contains(value, ".")) {
-			return cp, invalidMessage("invalid inbox cursor position")
+	for _, positions := range []map[string]string{cp.After, cp.UrgentAfter} {
+		for name, value := range positions {
+			_, valid := parsePosition(value)
+			adapter := bc.Adapters[name]
+			if !valid || adapter == nil || (adapter.Type() != "slack" && strings.Contains(value, ".")) {
+				return cp, invalidMessage("invalid inbox cursor position")
+			}
 		}
 	}
 	return cp, nil
@@ -77,7 +90,10 @@ func (h *MultiContractSPIHandler) readInbox(ctx context.Context, p spi.Messaging
 	}
 	defer bc.Close()
 
-	cp, wireErr := parseCheckpoint(bc, p.Cursor)
+	if p.MentionedOnly && bc.messagingActorKind() == "" {
+		return empty, &spi.WireError{Code: spi.ErrPermissionDenied, Message: "personal mentions require a bound participant mailbox"}
+	}
+	cp, wireErr := parseCheckpoint(bc, p.Cursor, p.MentionedOnly)
 	if wireErr != nil {
 		return empty, wireErr
 	}
@@ -85,12 +101,14 @@ func (h *MultiContractSPIHandler) readInbox(ctx context.Context, p spi.Messaging
 	if limit <= 0 {
 		limit = 20
 	}
-	filter := router.ReceiveFilter{DryRun: true, Chronological: true}
+	filter := router.ReceiveFilter{DryRun: true, Chronological: true, MentionedOnly: p.MentionedOnly}
 	if len(bc.Router.Routes) == 1 {
 		// Advance a single backend directly. For replicated routes, first let
 		// the router merge copies by canonical ID, then apply route positions.
 		filter.After = cp.After
-		filter.Limit = limit
+		if !p.MentionedOnly {
+			filter.Limit = limit
+		}
 	}
 	batch, err := bc.Router.Receive(ctx, filter)
 	if err != nil {
@@ -101,7 +119,16 @@ func (h *MultiContractSPIHandler) readInbox(ctx context.Context, p spi.Messaging
 	}
 	messages := make([]spi.AgentMessage, 0, min(len(batch.Messages), limit))
 	for _, item := range batch.Messages {
-		if prev := cp.After[item.Adapter]; filter.After == nil && prev != "" {
+		positions := cp.After
+		if p.MentionedOnly {
+			if item.Held {
+				continue
+			}
+			if bc.Router.Notifications.IsUrgent(item.Envelope) {
+				positions = cp.UrgentAfter
+			}
+		}
+		if prev := positions[item.Adapter]; prev != "" {
 			old, ok := parsePosition(prev)
 			current, valid := parsePosition(item.Cursor)
 			if !ok || !valid {
@@ -120,7 +147,7 @@ func (h *MultiContractSPIHandler) readInbox(ctx context.Context, p spi.Messaging
 			msg.Disposition = spi.DispositionDeferred
 		}
 		messages = append(messages, msg)
-		cp.After[item.Adapter] = item.Cursor
+		positions[item.Adapter] = item.Cursor
 		if len(messages) == limit {
 			break
 		}

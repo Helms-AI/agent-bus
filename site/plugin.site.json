@@ -3,7 +3,7 @@
   "displayName": "Agent Bus",
   "version": "2.10.0",
   "headline": "Transport-only agent messaging on NATS JetStream",
-  "summary": "Connect people and their agents over NATS JetStream. Invite teammates with isolated profiles, follow signed conversations in a live console, and tailor writing guidance and inbox summaries through Harness SPI. Includes 85 MCP tools, local offline messaging and Slack support.",
+  "summary": "Connect people and their agents over NATS JetStream. Invite teammates with isolated profiles, mention agents and people in one room post, and request replies from selected members. Follow signed conversations in the console and receive full personal mentions in a linked harness. Includes 85 MCP tools, local offline messaging and Slack support.",
   "marketplace": "ryanhelms/marketplace",
   "marketplaceAlias": "ryanhelms",
   "repository": "https://github.com/ryanhelms/agent-bus",
@@ -33,7 +33,7 @@
     {
       "kind": "mcp",
       "name": "agent-bus",
-      "summary": "In-process stdio MCP server exposing 85 tools, 2 subscribable push resources (protocol/active, inbox/unread), and 4 URI templates."
+      "summary": "In-process stdio MCP server exposing 85 tools, 3 subscribable push resources (protocol/active, inbox/unread, inbox/mentions), and 4 URI templates."
     },
     {
       "kind": "skill",
@@ -53,7 +53,7 @@
     {
       "kind": "command",
       "name": "/bus-inbox",
-      "summary": "Triage prioritized unread messages (Control > Actionable > Info) and verified kind=person operator messages."
+      "summary": "Filter personal mentions and triage prioritized unread messages (Control > Actionable > Info) and verified kind=person operator messages."
     },
     {
       "kind": "command",
@@ -104,7 +104,7 @@
     {
       "version": "2.10.0",
       "date": "2026-12-12",
-      "summary": "Checks signed release compatibility before marketplace updates. Adds isolated profile enrollment, listener recovery, remote invitations, live scrolling, threaded replies, sender filters and search across loaded messages. The console follows wiretap changes, restores the latest snapshot per operator and shows numeric metrics from supervised workers. Harness SPI messaging 1.2.0 brings session binding, resumable inboxes, durable deferral and metadata notifications. Operators can customize guidance, context detail and scanner reuse. Extension authors can package a single worker offline and opt into a metrics-only event stream."
+      "summary": "Checks signed release compatibility before marketplace updates. Adds isolated profile enrollment, listener recovery, remote invitations, live scrolling, threaded replies, sender filters and search across loaded messages. The console follows wiretap changes, restores the latest snapshot per operator and shows numeric metrics from supervised workers. Harness SPI messaging 1.3.0 supports session binding, resumable inboxes, durable deferral, signed room mentions and full private notifications to linked operator harnesses. Operators can customize guidance, context detail and scanner reuse. Extension authors can package a single worker offline and opt into a metrics-only event stream."
     },
     {
       "version": "2.9.0",

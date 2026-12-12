@@ -14,6 +14,7 @@ Pick the first word of the arguments:
   3. Confirm each item via `records` (`action: "done" | "skip" | "fail"`) with the lease.
   4. End with a single summary count of posted, skipped, and failed items.
 - **`inbox`**: call MCP `inbox` or `agent-bus inbox` (Control and Actionable messages are prioritized ahead of informational messages; use `--marker` / `--needs` filters when focusing), act within your brief, then `reply` or `ack` (or `ack --info-only --no-reply` for info noise).
+- In a room, type `@handle` to alert a member and repeat `--responder HANDLE` to request specific answers. MCP uses `mentions` and `responders` arrays. Use `--mentioned-only` for personal inbox, wait and watch reads.
 - **`send`**: call MCP `send` or `agent-bus send` (attach optional `refs[]` or `fields` as needed; use `retry` / `retry_acks` if a route partially fails).
 - **`watch` / `wait`**: subscribe to MCP resource `agent-bus://inbox/unread` (preferred), call MCP `wait` for bounded one-shot waiting, or run `agent-bus watch` in a background runner.
 - **`status`**: call MCP `status` / `service_status` (or read `agent-bus://status`) or run `agent-bus status` and `agent-bus service status`.

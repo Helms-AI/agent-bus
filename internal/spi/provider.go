@@ -253,7 +253,7 @@ type AgentMessagingDescriptorOptions struct {
 	HealthPath string
 }
 
-// BuildAgentMessagingDescriptor builds the hybrid (Unix IPC + exec fallback) agent-messaging@1 (1.2.0) descriptor.
+// BuildAgentMessagingDescriptor builds the hybrid (Unix IPC + exec fallback) agent-messaging@1 (1.3.0) descriptor.
 func BuildAgentMessagingDescriptor(opts AgentMessagingDescriptorOptions) ProviderDescriptor {
 	enabled := true
 	ver := opts.Version
@@ -289,7 +289,7 @@ func BuildAgentMessagingDescriptor(opts AgentMessagingDescriptorOptions) Provide
 			"peers",
 			"ack",
 			"webhook-verify",
-			"conversations", "cursor", "dispositions", "watch-events",
+			"conversations", "cursor", "dispositions", "watch-events", "mentions",
 		},
 		Transport: "hybrid",
 		Transports: &ProviderTransports{

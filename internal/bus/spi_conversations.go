@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/ryanhelms/agent-bus/internal/envelope"
 	buserr "github.com/ryanhelms/agent-bus/internal/errors"
 	"github.com/ryanhelms/agent-bus/internal/router"
 	"github.com/ryanhelms/agent-bus/internal/spi"
@@ -128,6 +129,7 @@ func (h *MultiContractSPIHandler) sendMessage(ctx context.Context, p spi.Messagi
 	result, err := bc.SendTyped(ctx, SendOptions{
 		To: p.To, Room: trimmed(p.Room), Marker: marker, Subject: subject, Body: p.Body,
 		Thread: p.ConversationID, Needs: p.Needs, Refs: refs, TTLSeconds: ttl,
+		Mentions: p.Mentions, Responders: p.Responders,
 		SubmissionID: p.SubmissionID,
 	})
 	if err != nil {
@@ -153,7 +155,7 @@ func (h *MultiContractSPIHandler) replyToMessage(ctx context.Context, p spi.Mess
 	}
 	parent := spiMessage(target.item.Envelope)
 	if p.To != "" && p.To != target.address {
-		if target.room != nil || bc.Identity == nil || bc.Identity.OwnerOf(target.address) != p.To {
+		if target.item.Envelope.IsBroadcast() || bc.Identity == nil || bc.Identity.OwnerOf(target.address) != p.To {
 			return empty, invalidMessage("recipient does not match the reply target")
 		}
 	}
@@ -175,6 +177,7 @@ func (h *MultiContractSPIHandler) replyToMessage(ctx context.Context, p spi.Mess
 	}
 	result, err := bc.sendReply(ctx, ReplyOptions{
 		ID: p.ReplyTo, Body: p.Body, Subject: trimmed(p.Subject), Marker: trimmed(p.Marker), Needs: p.Needs,
+		Mentions: p.Mentions, Responders: p.Responders,
 		SubmissionID: p.SubmissionID, TTLSeconds: ttl, Refs: refs,
 	}, target)
 	if err != nil {
@@ -187,7 +190,10 @@ func deliveryReceipt(result *router.SendResult) (spi.MessagingSendResult, *spi.W
 	if result == nil || result.Envelope == nil || result.Envelope.ID == "" {
 		return spi.MessagingSendResult{}, &spi.WireError{Code: spi.ErrUnavailable, Message: "no committed message identifier"}
 	}
-	out := spi.MessagingSendResult{MessageID: &result.Envelope.ID}
+	attention := envelope.AttentionFor(result.Envelope)
+	out := spi.MessagingSendResult{
+		MessageID: &result.Envelope.ID, Mentions: attention.Mentions, Responders: attention.Responders,
+	}
 	for _, receipt := range result.Receipts {
 		if receipt != nil {
 			out.Receipts = append(out.Receipts, receipt.Adapter)
@@ -216,7 +222,11 @@ func (h *MultiContractSPIHandler) readOutstanding(ctx context.Context, _ spi.Mes
 	}
 	requests := make([]spi.AgentMessage, 0, len(rows))
 	for _, row := range rows {
-		requests = append(requests, spiMessage(row.Envelope))
+		request := spiMessage(row.Envelope)
+		if len(request.Responders) > 0 {
+			request.Awaiting = row.Awaiting
+		}
+		requests = append(requests, request)
 	}
 	return spi.MessagingOutstandingResult{Requests: requests}, nil
 }

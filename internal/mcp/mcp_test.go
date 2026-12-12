@@ -68,8 +68,8 @@ func setupMCPEnv(t *testing.T) (cwd, root string, env map[string]string) {
 	_ = os.MkdirAll(root, 0o700)
 
 	cfgBytes, _ := json.Marshal(map[string]any{
-		"agent": "agent-alpha",
-		"root":  root,
+		"agent":  "agent-alpha",
+		"root":   root,
 		"routes": []string{"local"},
 		"adapters": map[string]any{
 			"local": map[string]any{"type": "local"},
@@ -84,15 +84,15 @@ func setupMCPEnv(t *testing.T) (cwd, root string, env map[string]string) {
 		t.Fatal(err)
 	}
 	env = map[string]string{
-		"HOME":                  home,
-		"XDG_CONFIG_HOME":       filepath.Join(home, ".config"),
-		"XDG_STATE_HOME":        filepath.Join(home, ".local", "state"),
-		"AGENT_BUS_CONFIG":      cfgFile,
-		"AGENT_BUS_ROOT":        root,
-		"AGENT_BUS_AGENT":       "agent-alpha",
-		"AGENT_BUS_HOST":        "claude",
-		"AGENT_BUS_SESSION_ID":  "mcp-test-session",
-		"AGENT_BUS_VERSION":     "0123456789ab",
+		"HOME":                 home,
+		"XDG_CONFIG_HOME":      filepath.Join(home, ".config"),
+		"XDG_STATE_HOME":       filepath.Join(home, ".local", "state"),
+		"AGENT_BUS_CONFIG":     cfgFile,
+		"AGENT_BUS_ROOT":       root,
+		"AGENT_BUS_AGENT":      "agent-alpha",
+		"AGENT_BUS_HOST":       "claude",
+		"AGENT_BUS_SESSION_ID": "mcp-test-session",
+		"AGENT_BUS_VERSION":    "0123456789ab",
 	}
 	return cwd, root, env
 }
@@ -131,8 +131,14 @@ func TestGoldenMCPContractAndTranscripts(t *testing.T) {
 
 	resList := srv.HandleRequest(ctx, RPCRequest{JSONRPC: "2.0", ID: 4, Method: "resources/list"}, env, nil)
 	gotRes := resList["result"].(map[string]any)["resources"].([]ResourceDef)
-	if len(gotRes) != len(vec.ResourceURIs) {
-		t.Fatalf("resource count mismatch: got %d want %d", len(gotRes), len(vec.ResourceURIs))
+	// Preserve each legacy resource and the additional native personal feed.
+	wantResources := append(slices.Clone(vec.ResourceURIs), URIInboxMentions)
+	gotResources := make([]string, 0, len(gotRes))
+	for _, resource := range gotRes {
+		gotResources = append(gotResources, resource.URI)
+	}
+	if !slices.Equal(gotResources, wantResources) {
+		t.Fatalf("resources: got %v want %v", gotResources, wantResources)
 	}
 
 	tplList := srv.HandleRequest(ctx, RPCRequest{JSONRPC: "2.0", ID: 5, Method: "resources/templates/list"}, env, nil)
