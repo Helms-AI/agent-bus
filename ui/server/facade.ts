@@ -181,6 +181,9 @@ export class BusBridgeFacade {
   private readonly details = new Reconciliation(() => this.refreshDetails(), () => {
     // Keep the previous auxiliary data and retry on the next poll.
   });
+  private readonly rooms = new Reconciliation(() => this.refreshRooms(), () => {
+    // Optional inventory failures must not delay room navigation.
+  });
 
   constructor(config: UiConfig, source: BusSource) {
     this.config = config;
@@ -205,6 +208,7 @@ export class BusBridgeFacade {
     });
     this.pollTimer = setInterval(() => {
       this.conversations.poll();
+      this.rooms.poll();
       this.details.poll();
     }, this.config.pollIntervalMs);
     await this.refreshAll();
@@ -223,6 +227,7 @@ export class BusBridgeFacade {
     this.unsubResource?.();
     this.unsubResource = null;
     this.conversations.cancelPending();
+    this.rooms.cancelPending();
     this.details.cancelPending();
     this.hub.close();
     await this.source.stop();
@@ -395,7 +400,7 @@ export class BusBridgeFacade {
 
   async refreshAll(): Promise<void> {
     if (!this.stopWiretap) this.pollWiretap();
-    await Promise.all([this.conversations.run(), this.details.run()]);
+    await Promise.all([this.conversations.run(), this.rooms.run(), this.details.run()]);
   }
 
   private async refreshConversations(): Promise<void> {
@@ -473,10 +478,8 @@ export class BusBridgeFacade {
   }
 
   private async refreshDetails(): Promise<void> {
-    const passiveArgs = this.config.mode === 'readonly' ? { no_register: true } : {};
-    const [roomsRes, recRes, protoShowRes, protoVerRes, protoStatusRes, extRes, extSupRes,
+    const [recRes, protoShowRes, protoVerRes, protoStatusRes, extRes, extSupRes,
       enrollPendRes, enrollAutoRes, svcRes, updRes] = await Promise.allSettled([
-      this.source.callTool<unknown>('room_list', passiveArgs),
       this.source.callTool<unknown>('records', { action: 'list' }),
       this.source.callTool<unknown>('protocol_show'),
       this.source.callTool<unknown>('protocol_versions'),
@@ -489,9 +492,6 @@ export class BusBridgeFacade {
       this.source.callTool<unknown>('update_status'),
     ]);
     if (this.stopped) return;
-    if (roomsRes?.status === 'fulfilled') {
-      this.mergeRooms(roomsRes.value);
-    }
     if (recRes?.status === 'fulfilled') {
       this.records = this.normalizeRecords(recRes.value);
     }
@@ -533,7 +533,18 @@ export class BusBridgeFacade {
       }
     }
 
-    // Hydrate room members for open rooms when room_list omits inline membership
+    this.schedulePublish();
+  }
+
+  private async refreshRooms(): Promise<void> {
+    const passiveArgs = this.config.mode === 'readonly' ? { no_register: true } : {};
+    const [rooms] = await Promise.allSettled([this.source.callTool<unknown>('room_list', passiveArgs)]);
+    if (this.stopped) return;
+    if (rooms.status === 'fulfilled') {
+      this.mergeRooms(rooms.value);
+      this.schedulePublish();
+    }
+    // Publish the list before a slow membership read or an optional probe.
     const roomsNeedingMembers = [...this.roomsMap.values()]
       .filter((r) => r.state === 'open')
       .slice(0, 20);
@@ -541,6 +552,7 @@ export class BusBridgeFacade {
       const memberResults = await Promise.allSettled(
         roomsNeedingMembers.map((r) => this.source.callTool<unknown>('room_members', { room: r.name })),
       );
+      if (this.stopped) return;
       for (let i = 0; i < roomsNeedingMembers.length; i += 1) {
         const room = roomsNeedingMembers[i];
         const res = memberResults[i];

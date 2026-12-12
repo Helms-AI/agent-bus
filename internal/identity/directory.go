@@ -238,7 +238,64 @@ func (n *NatsDirectory) Read(ctx context.Context, key string) (map[string]any, e
 	return m, nil
 }
 
+// MCP requests open independent directory handles for the same session.
+// Queue only the local read-modify-write. JetStream CAS still fences other
+// processes and the callback still checks the signed row and lease.
+type writeLane struct {
+	token chan struct{}
+	users int
+}
+
+type writeQueue[K comparable] struct {
+	mu    sync.Mutex
+	lanes map[K]*writeLane
+}
+
+var sessionWrites = writeQueue[string]{lanes: make(map[string]*writeLane)}
+
+func (q *writeQueue[K]) acquire(ctx context.Context, key K) (func(), error) {
+	q.mu.Lock()
+	lane := q.lanes[key]
+	if lane == nil {
+		lane = &writeLane{token: make(chan struct{}, 1)}
+		q.lanes[key] = lane
+	}
+	lane.users++
+	q.mu.Unlock()
+
+	drop := func() {
+		q.mu.Lock()
+		lane.users--
+		if lane.users == 0 {
+			delete(q.lanes, key)
+		}
+		q.mu.Unlock()
+	}
+	select {
+	case <-ctx.Done():
+		drop()
+		return nil, ctx.Err()
+	case lane.token <- struct{}{}:
+		release := func() {
+			<-lane.token
+			drop()
+		}
+		if err := ctx.Err(); err != nil {
+			release()
+			return nil, err
+		}
+		return release, nil
+	}
+}
+
 func (n *NatsDirectory) Change(ctx context.Context, key string, fn func(cur map[string]any) (map[string]any, any, error)) (any, error) {
+	if strings.HasPrefix(key, "sessions.") {
+		release, err := sessionWrites.acquire(ctx, key)
+		if err != nil {
+			return nil, err
+		}
+		defer release()
+	}
 	res, err := n.rows.Change(ctx, key, func(old any) (any, bool, any, error) {
 		cur, _ := old.(map[string]any)
 		next, res, fnErr := fn(cur)

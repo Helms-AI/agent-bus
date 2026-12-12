@@ -6,8 +6,8 @@ status: stable
 tags: [architecture, go, runtime, crypto, protobuf, mcp, plugin, supervisor, v2.5]
 generated:
   by: process:codex
-  at: "2026-12-12T20:14:00Z"
-stale_after: "2027-06-12T20:14:00Z"
+  at: "2026-12-12T20:28:00Z"
+stale_after: "2027-06-12T20:28:00Z"
 ---
 
 # Agent Bus Go v2 Runtime Architecture (`v2.11.1`)
@@ -22,6 +22,10 @@ stale_after: "2027-06-12T20:14:00Z"
 4. **Offline & legacy fallback:** Standalone `routes: ["local"]` filesystem mailboxes and `routes: ["slack"]` configurations remain fully compatible with v1.4.0 on-disk and wire formats.
 5. **Pure-Go cryptography & TLS:** Zero runtime dependencies on `node`, `bash`, or `openssl` inside the binary. Ed25519, X25519 (`crypto/ecdh`), HKDF-SHA256 (`crypto/hkdf`), AES-256-GCM (`crypto/cipher`), X.509/TLS (`crypto/x509`, ECDSA P-256), and NKeys Curve (`xkv1` / XSalsa20-Poly1305) execute natively in Go.
 6. **Canonical JSON parity:** `internal/canonical` serializes deterministic JSON with HTML escaping disabled (`<`, `>`, `&` preserved literally to match ECMAScript `JSON.stringify`), sorted keys, compact framing, and strict rejection of unsafe keys (`__proto__`, `constructor`, `prototype`).
+
+### Concurrent session writes
+
+Concurrent MCP calls can open separate directory handles for the same session. Within a process, the NATS directory serializes updates to each session key. A canceled request stops waiting, and the last caller removes the idle queue. Lease checks read the clock after acquiring the turn. Independent session keys can proceed in parallel. JetStream compare-and-swap and the existing lease and signature checks still protect updates across processes.
 
 ### Room audience and reply correlation
 

@@ -438,6 +438,7 @@ func (s *Session) upsertAndRefresh(ctx context.Context, policy CollisionPolicy, 
 	writable := true
 	var outErr error
 	committed, chErr := s.dir.Change(ctx, "sessions."+s.ID, func(cur map[string]any) (map[string]any, any, error) {
+		now := s.now()
 		var curRow *DirRow
 		if cur != nil {
 			var parsed DirRow
@@ -798,10 +799,10 @@ func (s *Session) writeLeaseRefresh(ctx context.Context, wopts leaseWriteOptions
 	}
 	s.mu.RUnlock()
 
-	now := s.now()
 	var blockedErr error
 	var nextUntil int64
 	committed, err := s.dir.Change(ctx, "sessions."+s.ID, func(cur map[string]any) (map[string]any, any, error) {
+		now := s.now()
 		data := snap
 		data.Operator = CloneOperator(snap.Operator)
 		data.Metadata = cloneStringMap(snap.Metadata)

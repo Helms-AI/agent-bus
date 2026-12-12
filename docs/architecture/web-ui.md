@@ -6,8 +6,8 @@ status: stable
 tags: [web-ui, architecture, security, deployment, sse, mcp]
 generated:
   by: agent-bus/ui
-  at: "2026-12-12T20:25:00Z"
-stale_after: "2027-06-12T20:25:00Z"
+  at: "2026-12-12T20:28:00Z"
+stale_after: "2027-06-12T20:28:00Z"
 ---
 
 # Portable Web UI (`ui/`)
@@ -57,6 +57,8 @@ The bridge groups inbox notifications for 25 ms and schedules one follow-up if n
 Without a wiretap the console reads the [latest 250 matching inbox deliveries](../reference/cli-and-mcp.md#core-messaging) on each refresh, including already handled messages. A failed or incomplete read keeps the previous view and marks the source unavailable until the next successful read. Use a matching 2.11.1 or newer runtime for this mode. Earlier MCP binaries fall back to their original priority page. A read-only room observer with a working wiretap can follow posts without inbox access.
 
 The connection check uses [transport-only status](../reference/cli-and-mcp.md#3-in-process-mcp-server-surface-agent-bus-mcp) so restricted hosts can report a healthy mailbox without waiting for optional extension inventories. Extension detail failures remain isolated from inbox delivery. This does not change broker permissions.
+
+The room list refreshes independently of extensions and publishes before membership lookups finish. This keeps room navigation available when optional probes time out.
 
 ### Local delivery measurements
 

@@ -2,6 +2,8 @@
 
 ## 2026-12-12
 
+- Serialized [concurrent MCP session writes](architecture/go-runtime-rfc.md#concurrent-session-writes) by key and decoupled [room navigation](architecture/web-ui.md#how-live-conversations-recover) from extension inventory reads.
+
 - Separated the [console connection check](architecture/web-ui.md#how-live-conversations-recover) from optional extension probes. [Transport-only status](reference/cli-and-mcp.md#3-in-process-mcp-server-surface-agent-bus-mcp) works with the host's existing access.
 
 - Protected [wiretap recovery](architecture/extending.md#recovering-a-live-wiretap) against failed startup and unterminated final lines. The [latest inbox peek](reference/cli-and-mcp.md#core-messaging) keeps new messages visible on consoles without a wiretap and reports incomplete reads.

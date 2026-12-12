@@ -241,10 +241,23 @@ func TestMCPServeSubscriptionsAndNonConsumingInbox(t *testing.T) {
 		b, _ := json.Marshal(obj)
 		_, _ = pwIn.Write(append(b, '\n'))
 	}
+	// A push may arrive before the RPC that triggered it has replied.
+	// Collect both orders instead of dropping notifications in waitResp.
+	seenURIs := map[string]bool{}
+	observe := func(m map[string]any) {
+		if m["method"] == "notifications/resources/updated" {
+			if p, _ := m["params"].(map[string]any); p != nil {
+				if u, _ := p["uri"].(string); u != "" {
+					seenURIs[u] = true
+				}
+			}
+		}
+	}
 	waitResp := func(id int) map[string]any {
 		for {
 			select {
 			case m := <-msgsCh:
+				observe(m)
 				if fID, ok := m["id"].(float64); ok && int(fID) == id {
 					return m
 				}
@@ -308,18 +321,11 @@ func TestMCPServeSubscriptionsAndNonConsumingInbox(t *testing.T) {
 	_ = bcBeta.Close()
 
 	// Collect notifications until both URIs fire
-	seenURIs := map[string]bool{}
 	deadline := time.Now().Add(4 * time.Second)
 	for time.Now().Before(deadline) && (!seenURIs[URIProtocolActive] || !seenURIs[URIInboxUnread]) {
 		select {
 		case m := <-msgsCh:
-			if m["method"] == "notifications/resources/updated" {
-				if p, _ := m["params"].(map[string]any); p != nil {
-					if u, _ := p["uri"].(string); u != "" {
-						seenURIs[u] = true
-					}
-				}
-			}
+			observe(m)
 		case <-time.After(100 * time.Millisecond):
 		}
 	}

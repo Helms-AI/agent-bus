@@ -183,6 +183,7 @@ describe('live console reconciliation', () => {
     read.mockImplementation(async (name, args) => {
       if (name === 'extension_list') await gate.promise;
       if (name === 'status' && !args?.['transport_only']) await gate.promise;
+      if (name === 'room_list') return [{ name: 'build', state: 'open', purpose: 'Build reports' }];
       if (coreDown && (name === 'status' || name === 'identity_list')) throw new Error('source offline');
       return name === 'inbox' ? [message(version)] : [];
     });
@@ -191,6 +192,7 @@ describe('live console reconciliation', () => {
     try {
       await vi.advanceTimersByTimeAsync(150);
       expect(frames.at(-1)).toContain('"id":"1"');
+      expect(frames.at(-1)).toContain('Build reports');
       version = 2;
       notify();
       await vi.advanceTimersByTimeAsync(150);
