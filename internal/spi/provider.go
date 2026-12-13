@@ -258,7 +258,7 @@ func BuildAgentMessagingDescriptor(opts AgentMessagingDescriptorOptions) Provide
 	enabled := true
 	ver := opts.Version
 	if ver == "" {
-		ver = "2.12.1"
+		ver = "2.12.2"
 	}
 	healthPath := opts.HealthPath
 	if healthPath == "" && len(opts.Args) > 0 {
@@ -338,7 +338,7 @@ func BuildContextProviderDescriptor(opts DescriptorOptions) ProviderDescriptor {
 	enabled := true
 	ver := opts.Version
 	if ver == "" {
-		ver = "2.12.1"
+		ver = "2.12.2"
 	}
 	healthPath := opts.HealthPath
 	if healthPath == "" && len(opts.Args) > 0 {
@@ -381,7 +381,7 @@ func BuildPolicyGuardDescriptor(opts DescriptorOptions) ProviderDescriptor {
 	enabled := true
 	ver := opts.Version
 	if ver == "" {
-		ver = "2.12.1"
+		ver = "2.12.2"
 	}
 	healthPath := opts.HealthPath
 	if healthPath == "" && len(opts.Args) > 0 {
@@ -424,7 +424,7 @@ func BuildDLPSanitizerDescriptor(opts DescriptorOptions) ProviderDescriptor {
 	enabled := true
 	ver := opts.Version
 	if ver == "" {
-		ver = "2.12.1"
+		ver = "2.12.2"
 	}
 	healthPath := opts.HealthPath
 	if healthPath == "" && len(opts.Args) > 0 {

@@ -1,6 +1,6 @@
 {
   "name": "@agent-bus/ui",
-  "version": "2.12.1",
+  "version": "2.12.2",
   "private": true,
   "type": "module",
   "description": "Portable Agent Bus Web UI — topology-agnostic Preact + Signals strict TypeScript client and zero-dependency Node 22 bridge",

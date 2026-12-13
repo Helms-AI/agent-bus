@@ -11,8 +11,8 @@ import { CopyField } from '../molecules/CopyField';
 import { DataTable, type TableColumn } from '../molecules/DataTable';
 import { Disclosure } from '../molecules/Disclosure';
 import { KeyValueList } from '../molecules/KeyValueList';
-import { StateLine } from '../molecules/StateLine';
 import { ViewHeader } from '../molecules/ViewHeader';
+import { FleetAdoption } from '../organisms/FleetAdoption';
 import {
   isBusy,
   loadErrorSignal,
@@ -37,11 +37,8 @@ export function ProtocolPage() {
   const head = snap?.protocol.head ?? null;
   const versions = snap?.protocol.versions ?? [];
   const adoption = snap?.protocol.adoption ?? [];
-  const lagging = adoption.filter((a) => a.lagging);
-  const showAll = route.params['adoption'] === 'all';
-  const fleet = showAll ? adoption : lagging;
   const actors = resolveActors(
-    [...versions.flatMap((v) => (v.publishedBy ? [v.publishedBy] : [])), ...fleet.map((a) => a.identity)],
+    [...versions.flatMap((v) => (v.publishedBy ? [v.publishedBy] : [])), ...adoption.map((a) => a.identity)],
     snap?.identities ?? [],
   );
 
@@ -158,51 +155,13 @@ export function ProtocolPage() {
         />
       </section>
 
-      <section className="ck-block" style={{ '--i': '2' }}>
-        <div className="ck-block-h">
-          <h2>Fleet adoption</h2>
-          {lagging.length > 0 ? (
-            <StateLine state="warn" word={`${plural(lagging.length, 'identity', 'identities')} lagging`} />
-          ) : adoption.length > 0 ? (
-            <StateLine state="ok" word="every identity is current" />
-          ) : null}
-        </div>
-        {fleet.length > 0 ? (
-          <ul className="ck-fleet">
-            {fleet.map((row, n) => {
-              const a = actors.get(row.identity);
-              return (
-                <li key={row.identity} style={{ '--i': String(Math.min(n, 12)) }}>
-                  <span className="ck-f-t">
-                    <ActorName
-                      displayName={a?.displayName ?? row.identity}
-                      actorKind={a?.actorKind ?? 'agent'}
-                      operator={a?.operator ?? null}
-                      host={a?.host ?? null}
-                      addressTitle={row.identity}
-                    />
-                  </span>
-                  <span className="ck-meta">
-                    {row.sequenceHeld !== null ? `holds sequence ${row.sequenceHeld}` : 'sequence unknown'}
-                  </span>
-                  <StateLine state={row.lagging ? 'warn' : 'ok'} word={row.lagging ? 'lagging' : 'current'} />
-                </li>
-              );
-            })}
-          </ul>
-        ) : (
-          <p className="muted">
-            {showAll ? 'No identity reports its protocol sequence yet.' : 'Every tracked identity holds the active sequence.'}
-          </p>
-        )}
-        {adoption.length > 0 && adoption.length !== lagging.length ? (
-          <div className="actions">
-            <Button size="sm" variant="quiet" onClick={() => setQueryParam('adoption', showAll ? '' : 'all')}>
-              {showAll ? 'Show lagging only' : `Show all (${adoption.length})`}
-            </Button>
-          </div>
-        ) : null}
-      </section>
+      <FleetAdoption
+        rows={adoption}
+        actors={actors}
+        sequence={head?.sequence ?? null}
+        filter={route.params['adoption']}
+        onFilter={(value) => setQueryParam('adoption', value === 'all' ? '' : value)}
+      />
     </BusViewTemplate>
   );
 }

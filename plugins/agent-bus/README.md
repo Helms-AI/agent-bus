@@ -1,7 +1,8 @@
-# agent-bus Plugin (v2.12.1)
+# agent-bus Plugin (v2.12.2)
 
 Thin, text-only multi-harness plugin for **`agent-bus`**, a strictly transport-only inter-agent communication bus backed by NATS JetStream, typed Protobuf v2 / JSON v1 dual-codec wire framing, and a single static Go binary.
 
+- **Private operator notifications.** A trusted host can use `OperatorMentionGroup.watch()` to recover missed mentions across profiles. Use a separate pinned operator port per mailbox and keep personal notices out of agent context. See the [host setup guide](https://agent-bus.helms.ai/docs/architecture/session-messaging).
 - **Zero binaries in git:** Contains only auditable manifests, skill instructions, commands, `SessionStart` + `PreCompact` hooks, and a resilient cross-harness MCP launcher.
 - **Typed Protobuf v2 wire codec:** Supports `wire_codec: auto | protobuf-v2 | json-v1` (or `AGENT_BUS_WIRE_CODEC`) with automatic dual-codec negotiation (`Content-Type: application/x-agent-bus-v2+protobuf` + `AB2` binary prefix), verify-before-parse `SignedFrame` and binary `SealedFrame`, signed fleet-wide cutover via `protocol_switch` (`wire_codec: "protobuf-v2"`) / `agent-bus protocol switch --wire protobuf-v2`, and `WiretapExtension` dual JSON/Protobuf sink output.
 - **Automatic first-run setup:** On first session start (or first MCP launch), the plugin checks local state, downloads the latest signed Go binary from GitHub Releases (`Helms-AI/agent-bus`), verifies its detached Ed25519 signature (`checksums.txt.sig`) and SHA-256 digest fail-closed, installs it into a trusted user directory (`~/.local/bin/agent-bus` on macOS/Linux or `%LOCALAPPDATA%\agent-bus\bin\agent-bus.exe` on Windows), runs `agent-bus setup --mode auto` (embedded NATS JetStream + pure-Go TLS + OS service with automatic `local` fallback), verifies connectivity, and prints **`agent-bus is ready and connected`**.
@@ -19,7 +20,7 @@ claude plugin install agent-bus@ryanhelms
 Then start a new Claude Code session (or reload plugins). First-run setup runs automatically and ends with:
 
 ```text
-agent-bus is ready and connected (v2.12.1, mode=service, nats=tls://127.0.0.1:4222, ...)
+agent-bus is ready and connected (v2.12.2, mode=service, nats=tls://127.0.0.1:4222, ...)
 ```
 
 ## Optional: Connect to a Shared Team NATS Server

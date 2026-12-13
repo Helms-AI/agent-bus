@@ -215,8 +215,9 @@ func cmdVersion(rt *Runtime, flags ParsedFlags) int {
 	return ExitOK
 }
 
-func cmdMCP(ctx context.Context, rt *Runtime, flags ParsedFlags) error {
-	runEnv := copyEnv(rt.Env)
+// bindHostSession uses only the trusted launch arguments. Neither an MCP tool
+// call nor an SPI request can select a different human mailbox.
+func bindHostSession(ctx context.Context, runEnv map[string]string, flags ParsedFlags) (context.Context, error) {
 	if cfg := flags.Str("config"); cfg != "" {
 		runEnv["AGENT_BUS_CONFIG"] = cfg
 	}
@@ -230,6 +231,11 @@ func cmdMCP(ctx context.Context, rt *Runtime, flags ParsedFlags) error {
 		runEnv["AGENT_BUS_HOST"] = host
 	}
 	if session := flags.Str("session"); session != "" {
+		// Like bus.Open, infer the harness from the original session environment.
+		// Installing a session override first suppresses harness detection.
+		if runEnv["AGENT_BUS_HOST"] == "" {
+			runEnv["AGENT_BUS_HOST"] = identity.LaunchIdentity(identity.LaunchOptions{Env: runEnv}).Host
+		}
 		runEnv["AGENT_BUS_SESSION_ID"] = session
 	}
 	if flags.Has("operator-handle") || flags.Has("operator-name") || flags.Has("operator-email") {
@@ -248,10 +254,19 @@ func cmdMCP(ctx context.Context, rt *Runtime, flags ParsedFlags) error {
 	if kind != "" || flags.Has("agent") {
 		actor, err := identity.NormalizeActorKind(kind)
 		if err != nil {
-			return err
+			return ctx, err
 		}
 		runEnv["AGENT_BUS_ACTOR_KIND"] = actor
 		ctx = bus.WithHostActor(ctx, bus.HostActor{Kind: actor, Principal: flags.Str("agent")})
+	}
+	return ctx, nil
+}
+
+func cmdMCP(ctx context.Context, rt *Runtime, flags ParsedFlags) error {
+	runEnv := copyEnv(rt.Env)
+	ctx, err := bindHostSession(ctx, runEnv, flags)
+	if err != nil {
+		return err
 	}
 	srv := mcp.NewServer(mcp.ServerOptions{
 		CWD:              rt.CWD,

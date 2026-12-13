@@ -1,7 +1,7 @@
 {
   "name": "agent-bus",
   "private": true,
-  "version": "2.12.1",
+  "version": "2.12.2",
   "type": "module",
   "description": "agent-bus: agent messaging over local files, Slack or NATS JetStream",
   "main": "./lib/index.mjs",

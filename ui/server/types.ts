@@ -158,9 +158,13 @@ export interface ProtocolVersion {
   readonly state: 'active' | 'superseded';
 }
 
+export type ProtocolAdoptionState = 'current' | 'behind' | 'unconfirmed';
+
 export interface ProtocolAdoptionRow {
   readonly identity: string;
   readonly sequenceHeld: number | null;
+  readonly state: ProtocolAdoptionState;
+  /** Compatibility flag for consoles that predate the Unconfirmed state. */
   readonly lagging: boolean;
 }
 

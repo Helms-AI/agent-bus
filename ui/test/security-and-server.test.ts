@@ -465,7 +465,7 @@ describe('server security & operator attribution', () => {
     expect(byName.get('explicit-empty')?.members).toEqual([]);
   });
 
-  it('calls protocol_status with agents=true and resolves lagging coverage from last_revision', async () => {
+  it('calls protocol_status with agents=true and distinguishes older revisions from missing receipts', async () => {
     const calls: Array<{ name: string; args: Record<string, unknown> | undefined }> = [];
     const mockSource: BusSource = {
       kind: 'mcp',
@@ -487,6 +487,7 @@ describe('server security & operator attribution', () => {
             active: { sequence: 2, revision: 'rev-2' },
             coverage: [
               { session: 'alpha-1111', agent: 'alpha', lease_active: true, status: 'loaded', last_revision: 'rev-2' },
+              { session: 'beta-2222', agent: 'beta', lease_active: true, status: 'pending', last_revision: null },
               { session: 'gamma-3333', agent: 'gamma', lease_active: true, status: 'pending', last_revision: 'rev-1' },
             ],
           };
@@ -501,8 +502,9 @@ describe('server security & operator attribution', () => {
     expect(calls.find((c) => c.name === 'protocol_status')?.args).toEqual({ agents: true });
     const adoption = facade.getSnapshot().protocol.adoption;
     expect(adoption).toEqual([
-      { identity: 'alpha-1111', sequenceHeld: 2, lagging: false },
-      { identity: 'gamma-3333', sequenceHeld: 1, lagging: true },
+      { identity: 'alpha-1111', sequenceHeld: 2, state: 'current', lagging: false },
+      { identity: 'beta-2222', sequenceHeld: null, state: 'unconfirmed', lagging: false },
+      { identity: 'gamma-3333', sequenceHeld: 1, state: 'behind', lagging: true },
     ]);
   });
 

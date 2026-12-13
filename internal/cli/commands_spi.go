@@ -18,10 +18,16 @@ func cmdSPI(ctx context.Context, rt *Runtime, rest []string, flags ParsedFlags) 
 		return ExitUsage, buserr.New("usage", "usage: agent-bus spi <exec|serve|watch-events|register|unregister|status>")
 	}
 	runEnv := copyEnv(rt.Env)
-	if cfg := flags.Str("config"); cfg != "" {
+	sub := rest[0]
+	if sub == "exec" || sub == "serve" {
+		var err error
+		ctx, err = bindHostSession(ctx, runEnv, flags)
+		if err != nil {
+			return ExitUsage, err
+		}
+	} else if cfg := flags.Str("config"); cfg != "" {
 		runEnv["AGENT_BUS_CONFIG"] = cfg
 	}
-	sub := rest[0]
 	switch sub {
 	case "exec":
 		handler := bus.NewMultiContractSPIHandler(bus.SPIProviderOptions{

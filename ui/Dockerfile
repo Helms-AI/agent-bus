@@ -1,6 +1,6 @@
 # Multi-stage portable Agent Bus Web UI image.
 # Zero runtime npm dependencies in the Node bridge; static Preact/Vite assets built cleanly in stage 1.
-ARG AGENT_BUS_IMAGE=ghcr.io/helms-ai/agent-bus:v2.12.0@sha256:652d0b6561f921268821bbfc8407da6dfc157768947746dfb14e11d5debad37b
+ARG AGENT_BUS_IMAGE=ghcr.io/helms-ai/agent-bus:v2.12.1@sha256:c36d28fc18938cb70b700e137c29adad67bedb236eb0d773566d694cd7b7a962
 FROM ${AGENT_BUS_IMAGE} AS bus
 
 FROM node:22-alpine AS builder

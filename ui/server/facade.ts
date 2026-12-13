@@ -1,5 +1,6 @@
 import { isDeepStrictEqual } from 'node:util';
 import { Reconciliation } from './reconciliation.js';
+import { adoptionRows, protocolSequence, type ProtocolObservation } from './protocol-adoption.js';
 import { readAttention, roomAudience } from './attention.js';
 import type { UiConfig } from './config.js';
 import type { BusSource } from './bus-source.js';
@@ -505,15 +506,15 @@ export class BusBridgeFacade {
     if (recRes?.status === 'fulfilled') {
       this.records = this.normalizeRecords(recRes.value);
     }
-    if (protoShowRes?.status === 'fulfilled') {
-      this.protocolHead = this.normalizeProtocolHead(protoShowRes.value);
+    const protocolStatus = protoStatusRes.status === 'fulfilled' ? protoStatusRes.value : null;
+    const active = this.normalizeProtocolHead(asObj(protocolStatus)?.['active']);
+    const shown = protoShowRes.status === 'fulfilled' ? this.normalizeProtocolHead(protoShowRes.value) : null;
+    this.protocolHead = shown && (!active || shown.sequence >= active.sequence) ? shown : active;
+    if (protoVerRes.status === 'fulfilled') {
+      this.protocolVersions = this.normalizeProtocolVersions(protoVerRes.value, this.protocolHead?.sequence ?? null);
     }
-    if (protoVerRes?.status === 'fulfilled') {
-      this.protocolVersions = this.normalizeProtocolVersions(protoVerRes.value, this.protocolHead?.sequence ?? 0);
-    }
-    if (protoStatusRes?.status === 'fulfilled') {
-      this.protocolAdoption = this.normalizeProtocolAdoption(protoStatusRes.value, this.protocolHead?.sequence ?? 0);
-    }
+    // Never compare stale observations with a newly published protocol.
+    this.protocolAdoption = this.normalizeProtocolAdoption(protocolStatus);
     let supervisorExtMap: RawObj | null = null;
     if (extSupRes?.status === 'fulfilled') {
       const parsedSup = this.normalizeSupervisorStatus(extSupRes.value);
@@ -1318,7 +1319,8 @@ export class BusBridgeFacade {
 
   private normalizeProtocolHead(raw: unknown): ProtocolHead | null {
     const obj = asObj(raw);
-    if (!obj) return null;
+    const sequence = protocolSequence(obj?.['sequence']);
+    if (!obj || sequence === null) return null;
     const bundle = asObj(obj['bundle']) ?? obj;
     const rulesObj = asObj(bundle['rules']) ?? {};
     const rules: ProtocolRuleItem[] = [];
@@ -1335,7 +1337,7 @@ export class BusBridgeFacade {
       id: asStr(bundle['id']) ?? 'agent-bus',
       title: asStr(bundle['title']) ?? 'Active protocol',
       revision: asStr(obj['revision']) ?? '',
-      sequence: asNum(obj['sequence']),
+      sequence,
       activatedAt: asStr(obj['at']),
       source: asStr(obj['source']) ?? 'builtin',
       markers: markers.length > 0 ? markers : ['PROGRESS', 'QUESTION', 'ANSWER', 'HANDOFF', 'BLOCKED', 'ACK'],
@@ -1343,13 +1345,14 @@ export class BusBridgeFacade {
     };
   }
 
-  private normalizeProtocolVersions(raw: unknown, activeSeq: number): ProtocolVersion[] {
+  private normalizeProtocolVersions(raw: unknown, activeSeq: number | null): ProtocolVersion[] {
     const list = Array.isArray(raw) ? raw : asArr(asObj(raw)?.['versions']);
     return list
       .map((item): ProtocolVersion | null => {
         const obj = asObj(item);
         if (!obj) return null;
-        const seq = asNum(obj['sequence']);
+        const seq = protocolSequence(obj['sequence']);
+        if (seq === null) return null;
         return {
           sequence: seq,
           revision: asStr(obj['revision']) ?? '',
@@ -1362,75 +1365,35 @@ export class BusBridgeFacade {
       .sort((a, b) => b.sequence - a.sequence);
   }
 
-  private normalizeProtocolAdoption(raw: unknown, headSeq: number): ProtocolAdoptionRow[] {
-    const obj = asObj(raw);
-    const revToSeq = new Map<string, number>();
-    for (const v of this.protocolVersions) {
-      if (v.revision) revToSeq.set(v.revision, v.sequence);
-    }
-    if (this.protocolHead?.revision) {
-      revToSeq.set(this.protocolHead.revision, this.protocolHead.sequence);
-    }
-
-    const receiptSeqBySession = new Map<string, number>();
-    for (const item of asArr(obj?.['agents'])) {
-      const r = asObj(item);
-      const data = asObj(r?.['data']) ?? r;
-      const sess = asStr(data?.['session'] ?? data?.['address'] ?? data?.['identity'] ?? data?.['agent']);
-      if (!sess) continue;
-      const explicitSeq = data?.['sequence'] !== undefined && data?.['sequence'] !== null ? asNum(data['sequence']) : null;
-      const rev = asStr(data?.['revision']);
-      const seq = explicitSeq ?? (rev && revToSeq.has(rev) ? revToSeq.get(rev)! : null);
-      if (seq !== null && !receiptSeqBySession.has(sess)) {
-        receiptSeqBySession.set(sess, seq);
-      }
-    }
-
-    const coverageList = asArr(obj?.['coverage']);
-    if (coverageList.length > 0) {
-      const out: ProtocolAdoptionRow[] = [];
-      for (const item of coverageList) {
-        const row = asObj(item);
+  private normalizeProtocolAdoption(raw: unknown): ProtocolAdoptionRow[] {
+    const status = asObj(raw);
+    const observations = (items: unknown): ProtocolObservation[] => {
+      const entries: ProtocolObservation[] = [];
+      for (const item of asArr(items)) {
+        const wrapper = asObj(item);
+        const row = asObj(wrapper?.['data']) ?? wrapper;
         if (!row) continue;
         const identity = asStr(row['session'] ?? row['address'] ?? row['identity'] ?? row['agent']);
         if (!identity) continue;
-        const lastRev = asStr(row['last_revision'] ?? row['revision']);
-        const seqHeld =
-          (row['sequence'] !== undefined && row['sequence'] !== null ? asNum(row['sequence']) : null) ??
-          (lastRev && revToSeq.has(lastRev) ? revToSeq.get(lastRev)! : null) ??
-          (receiptSeqBySession.get(identity) ?? null);
-        const st = asStr(row['status']);
-        const lagging =
-          st !== null
-            ? st !== 'loaded' && st !== 'delivered' && st !== 'current'
-            : headSeq > 0 && (seqHeld === null || seqHeld < headSeq);
-        out.push({ identity, sequenceHeld: seqHeld, lagging });
+        const sequence = protocolSequence(row['sequence']);
+        const status = asStr(row['status']);
+        entries.push({
+          identity,
+          sequence,
+          revision: asStr(row['last_revision'] ?? row['revision']),
+          status,
+          at: asStr(row['at']),
+          malformed: (row['sequence'] != null && sequence === null) || (row['status'] != null && status === null),
+        });
       }
-      return out;
-    }
-
-    const list = Array.isArray(raw) ? raw : asArr(obj?.['agents'] ?? obj?.['identities']);
-    const out: ProtocolAdoptionRow[] = [];
-    for (const item of list) {
-      const r = asObj(item);
-      const row = asObj(r?.['data']) ?? r;
-      if (!row) continue;
-      const identity = asStr(row['session'] ?? row['address'] ?? row['identity'] ?? row['agent']);
-      if (!identity) continue;
-      const rev = asStr(row['revision']);
-      const seqHeld =
-        row['sequence'] !== undefined && row['sequence'] !== null
-          ? asNum(row['sequence'])
-          : rev && revToSeq.has(rev)
-            ? revToSeq.get(rev)!
-            : null;
-      out.push({
-        identity,
-        sequenceHeld: seqHeld,
-        lagging: seqHeld === null ? headSeq > 0 : seqHeld < headSeq,
-      });
-    }
-    return out;
+      return entries;
+    };
+    return adoptionRows({
+      head: this.protocolHead,
+      versions: this.protocolVersions,
+      coverage: observations(status?.['coverage']),
+      receipts: observations(Array.isArray(raw) ? raw : status?.['agents'] ?? status?.['identities']),
+    });
   }
 
   private normalizeSupervisorStatus(raw: unknown): {

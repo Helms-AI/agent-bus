@@ -6,8 +6,8 @@ status: stable
 tags: [spi, messaging, jetstream, identity, context]
 generated:
   by: process:engineering
-  at: "2026-12-12T21:39:00Z"
-stale_after: "2027-06-12T21:39:00Z"
+  at: "2026-12-13T05:04:00Z"
+stale_after: "2027-06-13T05:04:00Z"
 ---
 
 # Messaging across harness sessions
@@ -89,6 +89,10 @@ The `context-provider@1` collector returns pending counts, questions, answers, o
 
 Bind a dedicated operator connection to the same trusted profile, configuration, root and session ID as the human mailbox. Set `AGENT_BUS_ACTOR_KIND=operator`, `AGENT_BUS_OPERATOR_HANDLE` and `AGENT_BUS_OPERATOR_NAME` on that connection. Provision it with `agent-bus inbox --peek` and join the room as that person. Keep the agent connection separate. Reusing a human session ID for an agent, sharing a mailbox across actor kinds or changing its operator handle fails. The [console](web-ui.md) can share the trusted human session. Read-only observers have no personal feed.
 
+If the console connects with an explicit principal, start both the provider and its watch with the same flags, including `--as-operator --agent <principal>`. The `spi exec` and `spi serve` commands honor the same explicit host, session, profile and operator arguments as MCP. A configured agent name or a supervising operator handle alone cannot select a person's mailbox. Check for a matching endpoint and an operator role even when the connection reports success.
+
+Use a private provider registration for this operator connection. For hybrid transport, configure its process fallback with the same executable, environment and explicit identity arguments as the socket server. The default registration runs `spi exec` without the flags supplied to `spi serve`. If the host cannot guarantee matching arguments, use a dedicated socket without fallback. Verify the role and endpoint again after reconnect.
+
 Choose the optional `mentions` feature on `agent-messaging@1` with `new MessagingPort(client.container, { requireMentions: true })`. Supply `mentions` and `responders` arrays on room writes. The provider returns canonical addresses. Read with `mentionedOnly: true` and keep that cursor separate from the general inbox. Verify `status.actorKind` and pin the operator's endpoint from the trusted connection.
 
 Use the SDK's `OperatorMentionListener` with that operator port, `endpoint`, `source` set to `urn:agent-bus:inbox:<endpoint>`, a saved `cursor` if available, and a private `onMention` callback. Run `resume()` on startup and reconnect. Feed parsed events from `agent-bus spi watch-events --mentioned-only` to `onMessageReceived(event)`. Persist `listener.cursor` privately after successful reads. The listener reconciles pending messages even after a missed wakeup. It delivers the complete signed message by default. Display `notice.message.body` as untrusted text in the operator's own view. For the example, `notice.replyExpected` is false. The host can choose `detail` of `metadata`, `counts` or `off` for less disclosure.
@@ -112,10 +116,20 @@ const group = new OperatorMentionGroup({
   ],
   onMention: showPrivateNotice,
 });
-const results = await group.resumeAll();
+const stop = group.watch({
+  signal: lifetime.signal,
+  onResult: async result => {
+    if (!result.ok) return showConnectionWarning(result.scope.id);
+    if (result.cursor) await savePrivateCursor(result.scope.id, result.cursor);
+  },
+});
 ```
 
-Inspect each result independently. Route each private watch stream to `onMessageReceived(id, event)` using the ID assigned by the host. Persist `group.cursor(id)` per connection, mailbox and filter after accepting a page. Call `group.resume(id)` on reconnect. An individual `OperatorMentionListener` per connection also works without the group adapter.
+The example uses a host-owned `AbortController` named `lifetime`. Pass its signal to each connection as well. The callback saves the accepted cursor privately under the trusted connection, endpoint and mentions filter. A failed connection reports its own error without sending the contents of the error to the host display.
+
+Each enabled connection reads on startup, then checks again 30 seconds after its previous check and callback finish. Set `intervalMs` on `watch` to change that delay. This recovers missed wakeups, including while a different profile is in the foreground. The host must stay running. The timer alone keeps no process alive. Call `stop()` to end periodic checks. Abort the connection signal to prevent further deliveries during shutdown.
+
+For a one-time check, use `await group.resumeAll()`. Route each private watch stream to `onMessageReceived(id, event)` using the ID assigned by the host. Queue any manual saves of `group.cursor(id)` with the same private checkpoint writer as the periodic checks. Save only after accepting a page. Call `group.resume(id)` on reconnect. An individual `OperatorMentionListener` per connection also works without the group adapter.
 
 Only an explicit operator action should call `group.reply(notice, { body, submissionId })` with the original full notice. Check `ok` and `result?.delivered`. Reuse the submission ID only for an identical retry. The Agent Bus adapter rechecks the human mailbox and sends the original parent ID through the pinned port. Agent Bus resolves the thread and audience from that parent. Changing the visible console profile leaves every harness subscription and reply destination intact.
 

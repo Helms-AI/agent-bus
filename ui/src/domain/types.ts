@@ -1,3 +1,4 @@
+import type { ProtocolAdoptionRow } from '../../server/types';
 export type UiMode = 'readonly' | 'operator';
 export type ActorKind = 'operator' | 'agent';
 export type SignatureState = 'none' | 'signed' | 'verified';
@@ -199,11 +200,7 @@ export interface ProtocolVersion {
   readonly state: 'active' | 'superseded';
 }
 
-export interface ProtocolAdoptionRow {
-  readonly identity: string;
-  readonly sequenceHeld: number | null;
-  readonly lagging: boolean;
-}
+export type { ProtocolAdoptionRow, ProtocolAdoptionState } from '../../server/types';
 
 export interface ExtensionRecord {
   readonly name: string;

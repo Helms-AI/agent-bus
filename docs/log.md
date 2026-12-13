@@ -1,5 +1,9 @@
 # Documentation Log
 
+## 2026-12-13
+
+- Agent Bus 2.12.2 aligns operator mailbox selection across the console, SPI and private watches. The [background listener](architecture/session-messaging.md#operator-mentions-across-namespaces) recovers missed notifications separately for each connection. [Fleet adoption](architecture/web-ui.md#check-fleet-adoption) groups sessions as Current, Behind or Unconfirmed and warns only about confirmed older sequences.
+
 ## 2026-12-12
 
 - Added [strict validation at the repository root](architecture/go-runtime-rfc.md#4-ci-verification-gates) alongside both packaged plugin checks. Rulebook now imports project instructions through Claude's rules directory.

@@ -239,3 +239,10 @@ body { padding-bottom:0; }
 @media (forced-colors:active) {
   .ab-mentions li[aria-selected="true"] { outline:var(--line-width) solid Highlight; outline-offset:calc(-1 * var(--line-width)); }
 }
+
+/* The kit treats every fleet card as a warning. Only earlier receipts are behind. */
+.ab-adoption .ck-state[data-state="idle"] { color:var(--text-200); }
+.ab-adoption .ck-state[data-state="ok"] { color:var(--success); }
+.ab-adoption .ck-f-t { gap:var(--space-1); }
+.ab-adoption .ck-f-t .ck-meta { overflow-wrap:anywhere; }
+.ab-adoption .ck-seg { justify-self:start; }

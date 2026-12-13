@@ -14,6 +14,8 @@ import type {
   NavTab,
   OperatorAttribution,
   PriorityClass,
+  ProtocolAdoptionRow,
+  ProtocolAdoptionState,
   RoomMember,
   RoomRecord,
   SelectionTarget,
@@ -783,6 +785,14 @@ export function plural(n: number, one: string, many: string): string {
   return `${n} ${n === 1 ? one : many}`;
 }
 
+export type AdoptionCounts = Record<ProtocolAdoptionState, number>;
+
+export function adoptionCounts(rows: readonly ProtocolAdoptionRow[]): AdoptionCounts {
+  const counts: AdoptionCounts = { current: 0, behind: 0, unconfirmed: 0 };
+  for (const row of rows) counts[row.state]++;
+  return counts;
+}
+
 /** Real counts only. Most serious first. */
 export function busAttention(snapshot: UiSnapshot | null): readonly AttentionItem[] {
   if (!snapshot) return [];
@@ -809,9 +819,9 @@ export function busAttention(snapshot: UiSnapshot | null): readonly AttentionIte
   if (requests > 0) {
     out.push({ id: 'requests', tone: 'warn', text: plural(requests, 'open request', 'open requests'), href: '#/requests' });
   }
-  const lagging = snapshot.protocol.adoption.filter((a) => a.lagging).length;
-  if (lagging > 0) {
-    out.push({ id: 'protocol', tone: 'warn', text: `${plural(lagging, 'identity lags', 'identities lag')} the protocol`, href: '#/protocol' });
+  const { behind } = adoptionCounts(snapshot.protocol.adoption);
+  if (behind > 0) {
+    out.push({ id: 'protocol', tone: 'warn', text: `${plural(behind, 'session is', 'sessions are')} behind the active protocol`, href: '#/protocol?adoption=behind' });
   }
   return out;
 }

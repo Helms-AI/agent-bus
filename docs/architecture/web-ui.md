@@ -6,8 +6,8 @@ status: stable
 tags: [web-ui, architecture, security, deployment, sse, mcp]
 generated:
   by: agent-bus/ui
-  at: "2026-12-12T23:15:31Z"
-stale_after: "2027-06-12T23:15:31Z"
+  at: "2026-12-13T05:04:00Z"
+stale_after: "2027-06-13T05:04:00Z"
 ---
 
 # Portable Web UI (`ui/`)
@@ -95,6 +95,16 @@ The bridge enforces a fail-closed, transport-only security model:
 |---|---|---|
 | **Read-only (default)** | `readonly` | Passive inspection only. Passes `AGENT_BUS_NO_REGISTER=1` and MCP `no_register: true` on `status` and `room_list` so the UI never creates a directory session entry in `identity list`. When running passively with no identity, the Mailbox section is hidden and the console lands on the first room (explaining when `AGENT_BUS_UI_WIRETAP` is needed to observe room traffic). Every `POST /api/actions/*` returns HTTP `403`. |
 | **Operator** | `operator` | Enables bounded operator actions (`send`, `reply`, `ack`, `room_create`, `room_invite`, `room_archive`, `adapter_pause`, `adapter_resume`, `extension_pause`, `extension_resume`, `extension_restart`, non-integrity `extension_unquarantine`, `protocol_reload`, `doctor`) and lazy scrubbed extension logs (`GET /api/extensions/:name/logs`) through a frozen action registry. Fails closed at startup unless operator identity is explicitly configured server-side. |
+
+### Check fleet adoption
+
+Open **Protocol** in the selected namespace. Fleet adoption compares each session’s signed protocol receipt with the active rules. The sequence describes those rules, independently of the installed software version and message delivery times.
+
+- **Current** means the session has confirmed the active sequence.
+- **Behind** means the session last confirmed an earlier sequence. Only these sessions raise a warning in Bus attention.
+- **Unconfirmed** means there is too little consistent evidence to compare the session with the active sequence. The built-in sequence 0 requires no receipt.
+
+Use the filters to inspect each group. A missing receipt alone calls for no upgrade or protocol change.
 
 ### Switch namespaces
 
@@ -185,7 +195,7 @@ Every tagged Go release (`v*`) automatically builds and publishes matching multi
 
 Deployments can track `:latest` (or pin explicit digests) using a pull-based rollout timer that verifies `GET /api/health` and rolls back to the previous image digest on any health check failure.
 
-To run the 2.12.1 console with two existing operator profiles, place their configuration under `profiles/` beside `config.json`. In this example each profile sets its own root at `/state/east` or `/state/west`. Mount the corresponding existing state directories under `/state` so the container user (UID and GID 65532) can write to them. Supply the broker credentials and trusted certificate paths referenced by each profile separately. Use only profiles that belong to the same human operator.
+To run the 2.12.2 console with two existing operator profiles, place their configuration under `profiles/` beside `config.json`. In this example each profile sets its own root at `/state/east` or `/state/west`. Mount the corresponding existing state directories under `/state` so the container user (UID and GID 65532) can write to them. Supply the broker credentials and trusted certificate paths referenced by each profile separately. Use only profiles that belong to the same human operator.
 
 ```sh
 docker run --rm --read-only --tmpfs /tmp:rw,noexec,nosuid \
@@ -194,14 +204,14 @@ docker run --rm --read-only --tmpfs /tmp:rw,noexec,nosuid \
   -e AGENT_BUS_CONFIG=/etc/agent-bus/config.json \
   -e AGENT_BUS_UI_MODE=operator -e AGENT_BUS_OPERATOR_HANDLE=alex \
   -e AGENT_BUS_UI_PROFILES=east,west -e AGENT_BUS_PROFILE=east \
-  ghcr.io/helms-ai/agent-bus-ui:v2.12.1
+  ghcr.io/helms-ai/agent-bus-ui:v2.12.2
 ```
 
 Check both connections and their mailbox addresses in `GET /api/namespaces`. The unprefixed health endpoint checks only the default profile. For private rooms, confirm each operator mailbox is a joined member. If the broker binds the login to a named principal, use its trusted operator launcher through `AGENT_BUS_BIN` to select that principal for both CLI and MCP calls.
 
 ### Local Container Build (`ui/Dockerfile`)
 
-Local builds default to the published `ghcr.io/helms-ai/agent-bus:v2.12.0` digest. The release workflow overrides `AGENT_BUS_IMAGE` with the digest of the matching runtime tag, so the 2.12.1 console image bundles the 2.12.1 binary.
+Local builds default to the published `ghcr.io/helms-ai/agent-bus:v2.12.1` digest. The release workflow overrides `AGENT_BUS_IMAGE` with the digest of the matching runtime tag, so the 2.12.2 console image bundles the 2.12.2 binary.
 
 `ui/Dockerfile` builds a multi-stage, non-root (`65532:65532`) Node 22 Alpine image bundling only the compiled ESM bridge, static Vite assets, and the digest-pinned `agent-bus` binary (`ARG AGENT_BUS_IMAGE`) with zero runtime `node_modules`:
 

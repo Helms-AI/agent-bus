@@ -90,6 +90,9 @@ export interface OperatorGroupOptions<TPort extends OperatorPort> {
 interface Session {
   readonly scope: OperatorScope;
   readonly listener: Listener;
+  readonly enabled: boolean;
+  readonly signal: AbortSignal | undefined;
+  reporting: Promise<void>;
 }
 
 interface Origin {
@@ -109,19 +112,36 @@ export type ResumeResult = Checkpoint & (
   | { readonly ok: false; readonly error: Error }
 );
 
+export interface OperatorWatchOptions {
+  readonly intervalMs?: number;
+  readonly signal?: AbortSignal;
+  readonly onResult: (result: ResumeResult) => void | Promise<void>;
+}
+
+export type StopOperatorWatch = () => void;
+
 function validId(value: string): boolean {
   return typeof value === 'string' && value.length > 0 && value.length <= 512 && !/[\p{Cc}\s]/u.test(value);
+}
+
+// A recovery timer must not keep a host alive after its watch streams close.
+function schedule(run: () => void, intervalMs: number): StopOperatorWatch {
+  const timer = setTimeout(run, intervalMs);
+  const handle: unknown = timer;
+  if (handle && typeof handle === 'object' && 'unref' in handle && typeof handle.unref === 'function') handle.unref();
+  return () => clearTimeout(timer);
 }
 
 export class OperatorMentionGroup<TPort extends OperatorPort> {
   readonly #sessions = new Map<string, Session>();
   readonly #origins = new WeakMap<FullOperatorMention, Origin>();
+  #watching = false;
 
   constructor({ Listener, connections, onMention }: OperatorGroupOptions<TPort>) {
     const ports = new Set<TPort>();
     for (const connection of connections) {
       const { id, profile, namespace } = connection.scope;
-      const { operator, endpoint, signal } = connection;
+      const { operator, endpoint, signal, detail = 'full' } = connection;
       if (![id, profile, namespace, endpoint].every(validId)) throw new TypeError('Invalid operator connection');
       if (this.#sessions.has(id) || ports.has(operator)) throw new TypeError('Duplicate connection ID or port');
       ports.add(operator);
@@ -133,8 +153,16 @@ export class OperatorMentionGroup<TPort extends OperatorPort> {
         ...connection,
         operator, endpoint, source: 'urn:agent-bus:inbox:' + endpoint,
         onMention: async notice => {
+          // The SDK checks cancellation between pages. A host can also close
+          // a connection while it is displaying an earlier item on this page.
+          signal?.throwIfAborted();
+          if (notice.detail !== detail) throw new Error('Unexpected operator notification detail');
+          if (notice.detail === 'counts') return onMention(Object.freeze({ detail: 'counts', count: 1, scope }));
+          if (notice.detail === 'metadata') {
+            const { id, from, room } = notice;
+            return onMention(Object.freeze({ detail: 'metadata', id, from, room, scope }));
+          }
           const scoped = Object.freeze({ ...notice, scope });
-          if (scoped.detail !== 'full') return onMention(scoped);
           this.#origins.set(scoped, { parent: scoped.message.id, operator, endpoint, signal });
           try {
             await onMention(scoped);
@@ -144,38 +172,106 @@ export class OperatorMentionGroup<TPort extends OperatorPort> {
           }
         },
       });
-      this.#sessions.set(id, { scope, listener });
+      this.#sessions.set(id, { scope, listener, signal, enabled: detail !== 'off', reporting: Promise.resolve() });
     }
   }
 
-  #listener(id: string): Listener {
+  #session(id: string): Session {
     const session = this.#sessions.get(id);
     if (!session) throw new TypeError('Unknown operator connection');
-    return session.listener;
+    return session;
   }
 
   cursor(id: string): string | undefined {
-    return this.#listener(id).cursor;
+    return this.#session(id).listener.cursor;
   }
 
   async onMessageReceived(id: string, event: unknown): Promise<number> {
-    return this.#listener(id).onMessageReceived(event);
+    const session = this.#session(id);
+    if (!session.enabled) return 0;
+    session.signal?.throwIfAborted();
+    return session.listener.onMessageReceived(event);
   }
 
   async resume(id: string): Promise<number> {
-    return this.#listener(id).resume();
+    const session = this.#session(id);
+    if (!session.enabled) return 0;
+    session.signal?.throwIfAborted();
+    return session.listener.resume();
+  }
+
+  async #reconcile({ scope, listener }: Session): Promise<ResumeResult> {
+    try {
+      const delivered = await this.resume(scope.id);
+      return { scope, cursor: listener.cursor, ok: true, delivered };
+    } catch {
+      // Host and provider exceptions can contain private message text.
+      const error = new Error('Operator inbox reconciliation failed');
+      return { scope, cursor: listener.cursor, ok: false, error };
+    }
   }
 
   async resumeAll(): Promise<readonly ResumeResult[]> {
-    return Promise.all(Array.from(this.#sessions.values(), async ({ scope, listener }): Promise<ResumeResult> => {
-      try {
-        const delivered = await listener.resume();
-        return { scope, cursor: listener.cursor, ok: true, delivered };
-      } catch (failure) {
-        const error = failure instanceof Error ? failure : new Error('Operator inbox unavailable');
-        return { scope, cursor: listener.cursor, ok: false, error };
-      }
-    }));
+    return Promise.all(Array.from(this.#sessions.values(), session => this.#reconcile(session)));
+  }
+
+  /** Reconcile on startup and after each interval, even without a wake hint.
+   * The host owns watch streams and persistence. Stop cancels the timers and
+   * future reports. Abort the connection signal to end a mailbox session. */
+  watch({ intervalMs = 30_000, signal, onResult }: OperatorWatchOptions): StopOperatorWatch {
+    if (!Number.isSafeInteger(intervalMs) || intervalMs < 1 || intervalMs > 2_147_483_647) {
+      throw new RangeError('Invalid operator watch interval');
+    }
+    if (typeof onResult !== 'function') throw new TypeError('Expected an operator watch result handler');
+    if (signal?.aborted) return () => {};
+    if (this.#watching) throw new Error('Operator watch already running');
+    this.#watching = true;
+    const pending = new Set<StopOperatorWatch>();
+    let stopped = false;
+    const stop = (): void => {
+      if (stopped) return;
+      stopped = true;
+      this.#watching = false;
+      signal?.removeEventListener('abort', stop);
+      for (const cancel of pending) cancel();
+      pending.clear();
+    };
+    signal?.addEventListener('abort', stop, { once: true });
+    for (const session of this.#sessions.values()) {
+      if (!session.enabled || session.signal?.aborted) continue;
+      // Each profile waits for its own read and host callback. Hints and
+      // reconnects share this listener's SDK inbox reader during the wait.
+      const run = async (): Promise<void> => {
+        const result = await this.#reconcile(session);
+        if (stopped || session.signal?.aborted) return;
+        // A stopped watch can still have a checkpoint save in progress.
+        // Order saves across restarts, skipping any cancelled while queued.
+        session.reporting = session.reporting.then(async () => {
+          if (stopped || session.signal?.aborted) return;
+          try {
+            await onResult(result);
+          } catch {
+            // Offer the current checkpoint again on the next pass. A private
+            // host error must not break other profiles or reach a shared log.
+          }
+        });
+        await session.reporting;
+        if (stopped || session.signal?.aborted) return;
+        const unschedule = schedule(() => {
+          cancel();
+          if (!stopped && !session.signal?.aborted) void run();
+        }, intervalMs);
+        const cancel = (): void => {
+          unschedule();
+          pending.delete(cancel);
+          session.signal?.removeEventListener('abort', cancel);
+        };
+        pending.add(cancel);
+        session.signal?.addEventListener('abort', cancel, { once: true });
+      };
+      void run();
+    }
+    return stop;
   }
 
   /** Call only from a human reply action. The notice and input supply no routing fields. */

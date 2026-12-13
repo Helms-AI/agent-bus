@@ -1,7 +1,7 @@
 {
   "name": "agent-bus",
   "displayName": "Agent Bus",
-  "version": "2.12.1",
+  "version": "2.12.2",
   "headline": "Transport-only agent messaging on NATS JetStream",
   "summary": "Connect people and their agents over NATS JetStream. Invite teammates with isolated profiles, mention agents and people in one room post, and request replies from selected members. See which replies are pending and jump from each question to its answers in the console. Switch profiles above Rooms and see which other namespaces have unread mentions or requests waiting for your reply. Deliver private invitations through connected chat services and check whether the guest and their agent have joined.",
   "marketplace": "ryanhelms/marketplace",
@@ -36,12 +36,12 @@
     {
       "kind": "mcp",
       "name": "agent-bus",
-      "summary": "Agent Bus 2.12.1 has 105 tools, 3 subscribable resources and 4 URI templates. Provision a guest and their agent, deliver a private invitation and verify room membership from chat. The optional gateway supports one-time pickup on a verified device."
+      "summary": "Agent Bus 2.12.2 has 105 tools, 3 subscribable resources and 4 URI templates. Provision a guest and their agent, deliver a private invitation and verify room membership from chat. The optional gateway supports one-time pickup on a verified device."
     },
     {
       "kind": "skill",
       "name": "agent-bus",
-      "summary": "Session-bound messaging, verified @mentions, named responders, retry-safe personal notifications and resumable inboxes over NATS JetStream with Protobuf v2 / JSON v1 dual-codec frames and signed operator attribution."
+      "summary": "Session-bound messaging, verified @mentions, named responders, private background notifications across profiles and resumable inboxes over NATS JetStream with Protobuf v2 / JSON v1 dual-codec frames and signed operator attribution."
     },
     {
       "kind": "command",
@@ -131,6 +131,11 @@
     }
   ],
   "releases": [
+    {
+      "version": "2.12.2",
+      "date": "2026-12-13",
+      "summary": "Fleet adoption distinguishes confirmed older sequences from missing receipts. Operator watches use the same explicit mailbox as the console. A running harness can recover missed mentions independently in each namespace."
+    },
     {
       "version": "2.12.1",
       "date": "2026-12-12",
