@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 72 72" role="img" aria-labelledby="title">
+<title id="title">Agent Bus symbol</title>
+<g fill="#347CFF">
+  <path d="M8 4H16V18H23C24.1 18 24.6 17.8 25.2 17.2L35.2 7.2C37.3 5.1 39.8 4 43 4H67V12H43C41.9 12 41.4 12.2 40.8 12.8L30.8 22.8C28.7 24.9 26.2 26 23 26H16Q12 24.45 8 26Z"/>
+  <path transform="translate(0 72) scale(1 -1)" d="M8 4H16V18H23C24.1 18 24.6 17.8 25.2 17.2L35.2 7.2C37.3 5.1 39.8 4 43 4H67V12H43C41.9 12 41.4 12.2 40.8 12.8L30.8 22.8C28.7 24.9 26.2 26 23 26H16Q12 24.45 8 26Z"/>
+  <path d="M21.7 32H57V40H21.7Q23.3 36 21.7 32Z"/>
+  <circle cx="12" cy="36" r="6.1" fill="#FF6B16"/>
+</g>
+</svg>

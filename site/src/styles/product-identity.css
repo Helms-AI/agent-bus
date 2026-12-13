@@ -1,0 +1,67 @@
+#root header:has(nav[aria-label="Primary"]) a[href="/"]:not(nav a) {
+  --product-mark: url("/identity/mark.svg");
+  --product-mark-size: 28px;
+}
+
+#root header:has(nav[aria-label="Primary"]) a[href="/"]:not(nav a)::before {
+  mask: none;
+  transform: none;
+}
+
+#root :is(.spi-hero .eyebrow, div:has(+ #hero-heading)) {
+  font: var(--weight-semibold) clamp(18px, 2vw, 28px)/1.1 var(--font-display);
+  text-transform: none;
+  letter-spacing: var(--tracking-title);
+  color: var(--text-100);
+  flex-wrap: wrap;
+}
+
+#root :is(.spi-hero .eyebrow, div:has(+ #hero-heading)) > span:first-child {
+  width: clamp(56px, 6vw, 82px);
+  aspect-ratio: 5 / 4;
+  font-size: 0;
+  background: url("/identity/logo.svg") center/contain no-repeat;
+}
+
+#root :is(.spi-hero .eyebrow, div:has(+ #hero-heading)) > b {
+  font: var(--weight-medium) var(--font-size-label)/1 var(--font-mono);
+  letter-spacing: normal;
+}
+
+#root :is(section,figure):has(> .identity-host .product-views[data-demo="true"]) {
+  padding: 0;
+  min-width: 0;
+  border: none;
+  background: none;
+  box-shadow: none;
+}
+
+#root :is(section,figure):has(> .identity-host .product-views[data-demo="true"]) > :not(.identity-host),
+#root .product-views [hidden] {
+  display: none;
+}
+
+.product-switch {
+  display: flex;
+  gap: var(--space-4);
+  justify-content: center;
+  margin-bottom: var(--space-3);
+}
+
+#root .product-switch button {
+  border: 0;
+  border-bottom: 2px solid transparent;
+  margin: 0;
+  min-height: var(--size-touch);
+  background: transparent;
+  color: var(--text-200);
+  cursor: pointer;
+  font: var(--weight-medium) var(--font-size-small)/1.25 var(--font-sans);
+  padding-inline: var(--space-2);
+}
+
+#root .product-switch button:hover { color: var(--accent-text); }
+#root .product-switch button[aria-pressed="true"] {
+  color: var(--text-100);
+  border-color: var(--signal);
+}
