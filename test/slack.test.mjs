@@ -64,7 +64,7 @@ routerConformance('slack (fake workspace)', factory);
 const inbox = (adapter, filter = {}) => adapter.history({ address: adapter.agent, ...filter });
 
 describe('slack adapter: reconnect', () => {
-  it('a dropped socket loses nothing and repeats nothing (the socket and the reconnect catch-up are the only wake-ups)', async () => {
+  it('a dropped socket loses nothing and repeats nothing (the socket and the reconnect catch-up are the only wake-ups)', async (t) => {
     const w = await workspace({ pollMs: 3_600_000, reconnectMinMs: 300, reconnectMaxMs: 300 });
     try {
       const a = w.make(AGENTS.a);
@@ -77,9 +77,21 @@ describe('slack adapter: reconnect', () => {
       await send(3);
       await eventually(() => got.length === 3);
 
+      // Hold the replacement connection until the entire offline batch is posted.
+      const resume = Promise.withResolvers();
+      const open = b._socketUrl.bind(b);
+      t.mock.method(b, '_socketUrl', async () => {
+        await resume.promise;
+        return open();
+      });
+      const lost = w.fake.events.lost;
       w.fake.dropConnections();
-      await send(4); // posted while b has no connection: Slack does not replay these events
-      assert.ok(w.fake.events.lost >= 1, 'the fake really dropped events');
+      try {
+        await send(4);
+        assert.equal(w.fake.events.lost - lost, 4);
+      } finally {
+        resume.resolve();
+      }
       await eventually(() => got.length === 7);
       await send(2);
       await eventually(() => got.length === 9);

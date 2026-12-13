@@ -11,7 +11,6 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
-	"time"
 
 	"github.com/ryanhelms/agent-bus/internal/envelope"
 	buserr "github.com/ryanhelms/agent-bus/internal/errors"
@@ -836,10 +835,15 @@ func TestAntiRewindAnchorAtomicityAndReceiptConcurrency(t *testing.T) {
 	var anchorNilCount atomic.Int32
 	stop := make(chan struct{})
 
-	// Concurrent anchor writers atomically rewriting verified.json while readers continuously parse it.
+	// Keep readers active for the entire rewrite loop, even on a slow runner.
+	const readerCount = 4
+	var ready sync.WaitGroup
+	ready.Add(readerCount)
 	wg.Add(1)
 	go func() {
 		defer wg.Done()
+		defer close(stop)
+		ready.Wait()
 		for i := 0; i < 40; i++ {
 			reg.mu.Lock()
 			reg.writeAnchor(v2)
@@ -848,18 +852,23 @@ func TestAntiRewindAnchorAtomicityAndReceiptConcurrency(t *testing.T) {
 	}()
 
 	// Concurrent anchor readers directly reading verified.json while writeAnchor rewrites it atomically.
-	for i := 0; i < 4; i++ {
+	checkAnchor := func() {
+		if a := reg.readAnchor(); a == nil || a.Sequence < 2 {
+			anchorNilCount.Add(1)
+		}
+	}
+	for range readerCount {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
+			checkAnchor()
+			ready.Done()
 			for {
 				select {
 				case <-stop:
 					return
 				default:
-					if a := reg.readAnchor(); a == nil || a.Sequence < 2 {
-						anchorNilCount.Add(1)
-					}
+					checkAnchor()
 				}
 			}
 		}()
@@ -894,8 +903,6 @@ func TestAntiRewindAnchorAtomicityAndReceiptConcurrency(t *testing.T) {
 		}()
 	}
 
-	time.Sleep(50 * time.Millisecond)
-	close(stop)
 	wg.Wait()
 
 	if n := anchorNilCount.Load(); n > 0 {

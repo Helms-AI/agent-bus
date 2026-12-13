@@ -123,14 +123,27 @@ test('a running watcher drops the old route and listens on the new one when the 
     protocol:{watch:async onChange=>{protocolChange=onChange;return {close(){}};}},
     nextAnnouncements:async()=>({messages:[],rejected:[],errors:[],next_wake:null}),
   };
-  const running=watchInbox(router,{deadline:Date.now()+1500,onBatch:()=>{},onError:e=>{throw Error(e);}});
-  await new Promise(r=>setTimeout(r,200));
-  assert.deepEqual(subs.map(s=>s.name),['old']);
-  routes=['new'];await protocolChange({revision:'r2'});
-  await new Promise(r=>setTimeout(r,200));
-  assert.equal(subs.find(s=>s.name==='old').closed,true,'stopped listening on the old route');
-  assert.equal(subs.some(s=>s.name==='new'&&!s.closed),true,'listening on the new route');
-  await running;
+  const controller = new AbortController();
+  const active = [];
+  const errors = [];
+  await watchInbox(router, {
+    signal: controller.signal,
+    deadline: Date.now() + 10_000,
+    onError: (error) => errors.push(error),
+    onReady() {
+      routes = ['new'];
+      void protocolChange({ revision: 'r2' });
+    },
+    onRead() {
+      // Capture live subscriptions before shutdown closes the remaining route.
+      active.push(subs.filter((sub) => !sub.closed).map((sub) => sub.name));
+      if (active.length === 2) controller.abort();
+    },
+  });
+  assert.deepEqual(errors, []);
+  assert.deepEqual(active, [['old'], ['new']]);
+  assert.deepEqual(subs.map((sub) => sub.name), ['old', 'new']);
+  assert.ok(subs.every((sub) => sub.closed));
 });
 
 test('over a real JetStream registry, a switch published by one device reaches another device and moves it',{skip:!process.env.AGENT_BUS_NATS_SERVER,timeout:60000},async t=>{

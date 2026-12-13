@@ -3,6 +3,7 @@ import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { setImmediate as nextTurn } from 'node:timers/promises';
 import { afterEach, beforeEach, describe, it } from 'node:test';
 
 import { jsonMessage, parseArgs, run, watchLine } from '../lib/cli.mjs';
@@ -197,7 +198,9 @@ describe('cli: watch wakes only on a new message', () => {
 });
 
 describe('cli: watch --auto-receipt', () => {
-  it('retries a failed receipt on its own deadline when the original announcement was already claimed', async () => {
+  it('retries a failed receipt on its own deadline when the original announcement was already claimed', { timeout: 10_000 }, async (t) => {
+    t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: 1000 });
+    const recovered = Promise.withResolvers();
     const config = { routes: ['fixture'], poll_ms: 30000, receipt_markers: ['QUESTION'] };
     const envelope = { id: 'receipt-fixture' };
     let reads = 0;
@@ -223,7 +226,10 @@ describe('cli: watch --auto-receipt', () => {
         if (tries === 1) {
           const previous = attempts.get(envelope.id);
           assert.ok(previous, 'temporary read failure reset the retry state');
-          if (Date.now() < previous.next) return { sent: [], failed: [] };
+          if (Date.now() < previous.next) {
+            recovered.resolve();
+            return { sent: [], failed: [] };
+          }
           tries++;
           return { sent: [envelope.id], failed: [] };
         }
@@ -231,12 +237,21 @@ describe('cli: watch --auto-receipt', () => {
       },
     };
     const stdout = [], stderr = [];
-    const code = await run(['watch', '--auto-receipt', '--timeout', '0.25'], {
+    const running = run(['watch', '--auto-receipt', '--timeout', '0.25'], {
       ctx: { router, config }, io: { out: (line) => stdout.push(line), err: (line) => stderr.push(line) },
     });
-    assert.equal(code, 0);
+    await recovered.promise;
+    await nextTurn(); // Let watchInbox arm the retry after the recovery read.
+    t.mock.timers.tick(24);
+    await nextTurn();
+    assert.equal(reads, 3);
+    assert.equal(tries, 1);
+    t.mock.timers.tick(1);
+    await nextTurn();
     assert.equal(tries, 2);
-    assert.ok(reads >= 3 && reads <= 5, `unexpected ${reads} mailbox reads`);
+    t.mock.timers.tick(225);
+    assert.equal(await running, 0);
+    assert.equal(reads, 4);
     assert.deepEqual(stdout, []);
     assert.equal(stderr.filter((line) => line.includes('receipt for')).length, 1);
   });
@@ -258,9 +273,10 @@ describe('cli: watch --auto-receipt', () => {
     const left = JSON.parse(b.run(['inbox', '--json']).out);
     assert.deepEqual(left.map((m) => m.marker).sort(), ['PROGRESS', 'QUESTION']);
     // a re-armed watcher does not send it again
-    const w2 = b.spawn(['watch', '--interval', '50', '--auto-receipt']);
-    await sleep(500);
-    await w2.stop();
+    // Start the observation window inside the child, after CLI startup.
+    const w2 = b.spawn(['watch', '--interval', '50', '--auto-receipt', '--timeout', '0.5']);
+    assert.equal(await w2.exited, 0, w2.stderr());
+    assert.deepEqual(w2.lines, []);
     assert.equal(JSON.parse(a.run(['inbox', '--all', '--json']).out).filter((m) => m.marker === 'ACK').length, 1);
   });
 
