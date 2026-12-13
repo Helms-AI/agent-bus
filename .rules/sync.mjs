@@ -3565,33 +3565,48 @@ function removeEmptyParentDirs(startDir, stopAtDirs) {
   }
 }
 
+/** @typedef {{files: string[], claudeShim?: string}} ClaudeShimManifest */
+/** @typedef {{rulesShim: boolean, rootShim: boolean, absorb?: boolean}} ClaudeShimTargets */
+
 /**
  * Reject ambiguous destinations before writing any projection. A manifest or
  * generated banner alone cannot prove that a user left an old shim intact.
  * @param {string} root
- * @param {string[]} conflicts
- * @param {boolean} checkRoot
- * @returns {void}
+ * @param {ClaudeShimManifest} previous
+ * @param {ClaudeShimTargets} targets
+ * @returns {string[]}
  */
-function checkClaudeShimMigration(root, conflicts, checkRoot) {
-  for (const parent of ['.claude', '.claude/rules']) {
-    const stat = fs.lstatSync(path.join(root, parent), { throwIfNoEntry: false });
-    if (stat && !stat.isDirectory()) {
-      conflicts.push(`${parent}: expected a directory for Claude project instructions`);
-      return;
+function claudeShimConflicts(root, previous, { rulesShim, rootShim, absorb = false }) {
+  const conflicts = [];
+  const shims = new Map();
+  const checkRules = rulesShim || previous.claudeShim === 'rules' || previous.files.includes(CLAUDE_RULE_SHIM);
+  if (checkRules) {
+    for (const parent of ['.claude', '.claude/rules']) {
+      const stat = fs.lstatSync(path.join(root, parent), { throwIfNoEntry: false });
+      if (stat && !stat.isDirectory()) {
+        return [`${parent}: expected a directory for Claude project instructions`];
+      }
     }
+    shims.set(CLAUDE_RULE_SHIM, CLAUDE_RULE_IMPORT);
   }
-  const shims = new Map([[CLAUDE_RULE_SHIM, CLAUDE_RULE_IMPORT]]);
-  if (checkRoot) shims.set('CLAUDE.md', '@AGENTS.md\n');
+  if ((rootShim || previous.files.includes('CLAUDE.md')) && (absorb || checkRules || !rootShim)) {
+    shims.set('CLAUDE.md', '@AGENTS.md\n');
+  }
   for (const [rel, expected] of shims) {
     const file = path.join(root, rel);
     const stat = fs.lstatSync(file, { throwIfNoEntry: false });
     if (!stat) continue;
-    if (!stat.isFile() || stat.nlink !== 1 || stat.size > 512 ||
-        fs.readFileSync(file, 'utf8').replace(/\r\n/g, '\n') !== expected) {
-      conflicts.push(`${rel}: Claude instruction shim conflicts with existing work`);
+    // Legacy scoped rules may be larger than an import. Bound those by Claude's file limit.
+    const legacyRule = rel === CLAUDE_RULE_SHIM && !rulesShim && previous.claudeShim !== 'rules';
+    if (stat.isFile() && stat.nlink === 1 && stat.size <= (legacyRule ? 4 * 1024 * 1024 : 512)) {
+      const content = fs.readFileSync(file, 'utf8').replace(/\r\n/g, '\n');
+      if (content === expected) continue;
+      if (legacyRule && content.startsWith('---\npaths:') &&
+          content.includes(generatedBanner(`.rules/${path.basename(rel)}`))) continue;
     }
+    conflicts.push(`${rel}: Claude instruction shim conflicts with existing work`);
   }
+  return conflicts;
 }
 
 // Compile and write (or check) all projections for a repository.
@@ -3640,16 +3655,13 @@ function applySync(repoRoot, { check = false, force = false } = {}) {
   const updated = [];
   const unchanged = [];
   const pruned = [];
-  const conflicts = [];
   const rulesShim = plan.config.claudeShim === 'rules' && plan.config.harnesses.includes('claude');
-  if (rulesShim || prevManifest.claudeShim === 'rules') {
-    checkClaudeShimMigration(root, conflicts, desiredSet.has('CLAUDE.md') || prevSet.has('CLAUDE.md'));
-    if (conflicts.length) {
-      return {
-        ok: false, inSync: false, check, errors: conflicts, warnings: plan.warnings,
-        overrides: plan.overrides, created, updated, unchanged, pruned, conflicts,
-      };
-    }
+  const conflicts = claudeShimConflicts(root, prevManifest, { rulesShim, rootShim: desiredSet.has('CLAUDE.md') });
+  if (conflicts.length) {
+    return {
+      ok: false, inSync: false, check, errors: conflicts, warnings: plan.warnings,
+      overrides: plan.overrides, created, updated, unchanged, pruned, conflicts,
+    };
   }
 
   for (const rel of desiredFiles) {
