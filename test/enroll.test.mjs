@@ -22,6 +22,7 @@ import { deepMerge } from '../lib/util.mjs';
 import { decodeGrant, decodeRequest, encodeBlob, findBlob } from '../lib/enroll-blob.mjs';
 import { BusError } from '../lib/errors.mjs';
 import { ENV_CA, VaultAdapter } from './helpers/enroll-adapters.mjs';
+import { mismatchedWords } from './helpers/fingerprint.mjs';
 
 /** A requester that cannot reach any product: every call to its adapter fails. */
 class DeadAdapter extends FakeAdapter {
@@ -894,7 +895,7 @@ describe('enrollment blob transport: the flow with no connectivity for the reque
     const w = world();
     const R = w.R('agent-n', undefined, { offline: true });
     const req = await R.enr.request({ to: 'ryan', post: false });
-    const e = await refused(w.A.enr.approve('amber anchor apple arrow aspen atlas bear birch', { request: req.blob, blob: true }), 'fingerprint_mismatch');
+    const e = await refused(w.A.enr.approve(mismatchedWords(req.words).join(' '), { request: req.blob, blob: true }), 'fingerprint_mismatch');
     assert.ok(!e.message.includes(req.words), 'the error does not hand over the right words');
     assert.equal(w.A.router.agents['agent-n'], undefined);
     assert.equal(fs.existsSync(w.A.registryPath), false, 'no registry file was written');

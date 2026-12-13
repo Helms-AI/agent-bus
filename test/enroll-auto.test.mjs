@@ -11,6 +11,7 @@ import { generateKeyPair } from '../lib/enroll-crypto.mjs';
 import { Enroller, noticeOf } from '../lib/enroll.mjs';
 import { deepMerge } from '../lib/util.mjs';
 import { BOT, WHO, cleanup, files, hubText, secretsOf, tmp, world } from './helpers/enroll-world.mjs';
+import { mismatchedWords } from './helpers/fingerprint.mjs';
 
 afterEach(cleanup);
 
@@ -84,7 +85,7 @@ describe('standing approval: the flow with no person', () => {
     // a listed approver still approves with the words
     const forRyan = await ask(R, 'ryan');
     const asRyan = new Enroller({ router: Object.assign(Object.create(Object.getPrototypeOf(w.A.router)), w.A.router, { self: 'ryan' }), store: w.A.store, registryPath: w.A.registryPath, env: w.approverEnv, now: w.now });
-    await refused(asRyan.approve('amber anchor apple arrow aspen atlas bear birch', { request: forRyan.blob, blob: true }), 'fingerprint_mismatch');
+    await refused(asRyan.approve(mismatchedWords(forRyan.words).join(' '), { request: forRyan.blob, blob: true }), 'fingerprint_mismatch');
     const res = await asRyan.approve(forRyan.words, { request: forRyan.blob, blob: true, adapters: ['vault'] });
     assert.equal(res.agent, 'agent-n');
   });

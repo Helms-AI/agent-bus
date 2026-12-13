@@ -65,7 +65,10 @@ it('reply fills in the sender, thread, subject and marker, and marks the origina
   assert.equal(again.code, 0, again.err);
   assert.match(again.out, /^replied [0-9a-f]{8} PROGRESS to agent-a/);
   assert.doesNotMatch(again.out, /marked/);
-  assert.equal(b(['reply', 'ffffffff', 'hello']).code, 2);
+  const missingPrefix = asked.id.slice(0, 7) + (asked.id[7] === 'f' ? '0' : 'f');
+  const missing = b(['reply', missingPrefix, 'hello']);
+  assert.equal(missing.code, 2);
+  assert.ok(missing.err.includes(`${missingPrefix} matches 0 messages in your inbox`), missing.err);
   assert.equal(b(['reply', asked.id]).code, 2, 'a reply needs text');
 });
 

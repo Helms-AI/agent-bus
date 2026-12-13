@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, it } from 'node:test';
+import { mismatchedWords } from './helpers/fingerprint.mjs';
 
 const BIN = path.join(import.meta.dirname, '..', 'scripts', 'agent-bus');
 const cat = (...p) => p.join('');
@@ -185,7 +186,7 @@ describe('cli: enroll over pasted text (two machines, no shared bus at all)', ()
     assert.equal(shown.code, 1);
     assert.match(shown.err, /confirm_fingerprint/);
     assert.match(shown.err, /Do not trust that line/);
-    const wrong = A.run('ryan', ['enroll', 'approve', 'amber', 'anchor', 'apple', 'arrow', 'aspen', 'atlas', 'bear', 'birch', '--in', '-'], secretEnv, fence(req.out));
+    const wrong = A.run('ryan', ['enroll', 'approve', ...mismatchedWords(words), '--in', '-'], secretEnv, fence(req.out));
     assert.equal(wrong.code, 1);
     assert.match(wrong.err, /fingerprint_mismatch/);
     assert.equal(fs.existsSync(path.join(A.home, 'registry.json')), false, 'nothing was changed by a refusal');
