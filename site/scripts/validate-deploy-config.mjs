@@ -366,7 +366,7 @@ export function validateDeployConfig({
     if (!rulesCfg || rulesCfg.__parseError) {
       warnings.push('Rulebook not initialized (.rules/config.json missing)');
     } else {
-      const expectedHub = deployCfg.rulebook?.hub || 'plugin-site-rulebook-hub';
+      const expectedHub = deployCfg.rulebook?.hub || 'rulebook-global-hub';
       const isLegacyConfig = (rulesCfg.version ?? 1) < 3 || Object.prototype.hasOwnProperty.call(rulesCfg, 'hub');
       const configuredHubs = Array.isArray(rulesCfg.hubs)
         ? rulesCfg.hubs.filter((h) => h && h.enabled !== false && h.name).map((h) => h.name)

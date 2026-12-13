@@ -27,8 +27,11 @@
     "strictLooseDocs": true
   },
   "rulebook": {
-    "hub": "plugin-site-rulebook-hub",
-    "remote": "https://github.com/ryanhelms/plugin-site-rulebook-hub.git",
+    "hub": "rulebook-global-hub",
+    "remote": "https://github.com/ryanhelms/rulebook-global-hub.git",
+    "packs": [
+      "plugin-full"
+    ],
     "checkInCi": true
   },
   "orgDeps": {

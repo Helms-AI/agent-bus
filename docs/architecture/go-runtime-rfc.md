@@ -6,8 +6,8 @@ status: stable
 tags: [architecture, go, runtime, crypto, protobuf, mcp, plugin, supervisor, v2.5]
 generated:
   by: process:codex
-  at: "2026-12-13T01:15:00Z"
-stale_after: "2027-06-13T01:15:00Z"
+  at: "2026-12-13T05:56:33Z"
+stale_after: "2027-06-13T05:56:33Z"
 ---
 
 # Agent Bus Go v2 Runtime Architecture (`v2.12.1`)
@@ -88,6 +88,8 @@ Every pull request and push to `main` passes these automated checks (`.github/wo
 4. **Full Node + Go race test suites against live `nats-server`:** `AGENT_BUS_NATS_SERVER=$(which nats-server) npm test` and `AGENT_BUS_NATS_SERVER=$(which nats-server) go test -race -count=1 ./...`.
 5. **Strict plugin validation** runs `claude plugin validate --strict .` at the repository root, then validates the staged legacy output from `vendor.json` and the thin marketplace plugin in `plugins/agent-bus` separately.
 6. **Documentation & rulebook CI gates:** `validate-deploy-config.mjs` (OKF 0.2 conformance + loose-doc hygiene), `.rules/sync.mjs --check`, and Vite static build verification of `agent-bus.helms.ai`.
+
+Both `.rules/config.json` and `site/deploy.config.json` select the public `plugin-full` pack from [ryanhelms/rulebook-global-hub](https://github.com/ryanhelms/rulebook-global-hub). Review the commit and file hashes in `.rules/hub-lock.json` when refreshing the pack. Keep local overrides under `.rules/`.
 
 Rulebook uses `"claudeShim": "rules"` in `.rules/config.json` to import `AGENTS.md` through `.claude/rules/rulebook-agent-instructions.md`. This keeps Claude's project instructions available without generating a root `CLAUDE.md` that triggers a plugin warning. Run `node .rules/sync.mjs` after editing the canonical rules. The handwritten `.claude/CLAUDE.md` stays separate from the generated files.
 

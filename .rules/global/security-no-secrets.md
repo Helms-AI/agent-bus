@@ -2,7 +2,7 @@
 description: "Keep deployment credentials in GitHub Actions"
 mode: always
 priority: 15
-overrides: "hub/plugin-site-rulebook-hub/global/security-no-secrets.md"
+overrides: "hub/rulebook-global-hub/global/security-no-secrets.md"
 ---
 
 # Secrets and Public Repository Hygiene

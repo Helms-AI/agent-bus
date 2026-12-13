@@ -22,8 +22,8 @@
   "hubs": [
     {
       "enabled": true,
-      "name": "plugin-site-rulebook-hub",
-      "remote": "https://github.com/ryanhelms/plugin-site-rulebook-hub.git",
+      "name": "rulebook-global-hub",
+      "remote": "https://github.com/ryanhelms/rulebook-global-hub.git",
       "packs": [
         "plugin-full"
       ],

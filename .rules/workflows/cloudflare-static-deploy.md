@@ -5,7 +5,7 @@ paths:
   - "**/wrangler.jsonc"
   - "**/deploy.config.json"
   - ".github/workflows/**"
-overrides: "hub/plugin-site-rulebook-hub/workflows/cloudflare-static-deploy.md"
+overrides: "hub/rulebook-global-hub/workflows/cloudflare-static-deploy.md"
 ---
 
 # Cloudflare Workers Static Assets

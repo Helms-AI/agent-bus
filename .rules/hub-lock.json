@@ -1,16 +1,16 @@
 {
   "version": 2,
   "resolvedOrder": [
-    "plugin-site-rulebook-hub"
+    "rulebook-global-hub"
   ],
-  "pulledAt": "2026-12-11T13:03:22.112Z",
+  "pulledAt": "2026-12-13T05:52:58.032Z",
   "hubs": {
-    "plugin-site-rulebook-hub": {
+    "rulebook-global-hub": {
       "direct": true,
       "via": [],
       "parents": [],
-      "remote": "https://github.com/ryanhelms/plugin-site-rulebook-hub.git",
-      "commit": "ecc757231bb7633f742aee6792bbe930285b0525",
+      "remote": "https://github.com/ryanhelms/rulebook-global-hub.git",
+      "commit": "37439d351c008444e399c5b3d436eb18e9cd713d",
       "packs": [
         "plugin-full"
       ],
@@ -20,115 +20,139 @@
     }
   },
   "files": {
-    "hub/plugin-site-rulebook-hub/global/core.md": {
-      "hub": "plugin-site-rulebook-hub",
+    "hub/rulebook-global-hub/global/core.md": {
+      "hub": "rulebook-global-hub",
       "source": "rules/global/core.md",
+      "kind": "rule",
       "sha256": "656bbaac8de60e7bdb1d2068a36e4cc29632780f55a7e7a22a15b0d6585549e9",
       "locked": false,
       "viaHubs": []
     },
-    "hub/plugin-site-rulebook-hub/global/docs-code-parity.md": {
-      "hub": "plugin-site-rulebook-hub",
+    "hub/rulebook-global-hub/global/docs-code-parity.md": {
+      "hub": "rulebook-global-hub",
       "source": "rules/global/docs-code-parity.md",
+      "kind": "rule",
       "sha256": "5f6b38db7a218b89466831304d1a38139b510c375663d4cf44132540689d376d",
       "locked": false,
       "viaHubs": []
     },
-    "hub/plugin-site-rulebook-hub/global/documentation-standard.md": {
-      "hub": "plugin-site-rulebook-hub",
+    "hub/rulebook-global-hub/global/documentation-standard.md": {
+      "hub": "rulebook-global-hub",
       "source": "rules/global/documentation-standard.md",
+      "kind": "rule",
       "sha256": "204e16eab9907bf323f80875a7dcb0bed6b3ef459bf0496d91311a2e820b3ff9",
       "locked": false,
       "viaHubs": []
     },
-    "hub/plugin-site-rulebook-hub/global/git-worktrees.md": {
-      "hub": "plugin-site-rulebook-hub",
+    "hub/rulebook-global-hub/global/git-worktrees.md": {
+      "hub": "rulebook-global-hub",
       "source": "rules/global/git-worktrees.md",
+      "kind": "rule",
       "sha256": "44fa55a237255f756a1ec76bfa54e358bd0c5a8f13dd1c3d3d4acd87d7541792",
       "locked": true,
       "viaHubs": []
     },
-    "hub/plugin-site-rulebook-hub/global/security-no-secrets.md": {
-      "hub": "plugin-site-rulebook-hub",
+    "hub/rulebook-global-hub/global/security-no-secrets.md": {
+      "hub": "rulebook-global-hub",
       "source": "rules/global/security-no-secrets.md",
-      "sha256": "02e12b2aac3d95c862d5b896b02be82c7135355bf2fa772eae8c65bdb6909526",
+      "kind": "rule",
+      "sha256": "5e6aff931b95e80021415405a1ad8d090eeb24c273b5c7bd3b775dd41a74bb76",
       "locked": false,
       "viaHubs": []
     },
-    "hub/plugin-site-rulebook-hub/global/strict-typing-and-design-patterns.md": {
-      "hub": "plugin-site-rulebook-hub",
+    "hub/rulebook-global-hub/global/strict-typing-and-design-patterns.md": {
+      "hub": "rulebook-global-hub",
       "source": "rules/global/strict-typing-and-design-patterns.md",
+      "kind": "rule",
       "sha256": "5fc5a672a468df1561d8d2cd0abfe5cb527a43bd326d02f353ffcff4e6d8ea8f",
       "locked": true,
       "viaHubs": []
     },
-    "hub/plugin-site-rulebook-hub/stacks/helms-console-ui.md": {
-      "hub": "plugin-site-rulebook-hub",
+    "hub/rulebook-global-hub/policies/git-guardrails.json": {
+      "hub": "rulebook-global-hub",
+      "source": "policies/git-guardrails.json",
+      "kind": "policy",
+      "sha256": "43f9579172c26adef70639d50c579eac8ef3de91ecba85bd3b171273d5439929",
+      "locked": true,
+      "viaHubs": []
+    },
+    "hub/rulebook-global-hub/stacks/helms-console-ui.md": {
+      "hub": "rulebook-global-hub",
       "source": "rules/stacks/helms-console-ui.md",
+      "kind": "rule",
       "sha256": "24e4cfa613273977687769549279c52d5d1361a7f955fdd63cdec2d7f4dd56d6",
       "locked": false,
       "viaHubs": []
     },
-    "hub/plugin-site-rulebook-hub/stacks/plugin-authoring.md": {
-      "hub": "plugin-site-rulebook-hub",
+    "hub/rulebook-global-hub/stacks/plugin-authoring.md": {
+      "hub": "rulebook-global-hub",
       "source": "rules/stacks/plugin-authoring.md",
+      "kind": "rule",
       "sha256": "2b86d9181680365352b8a188771385461aed77656254d955ebb892d10598b494",
       "locked": false,
       "viaHubs": []
     },
-    "hub/plugin-site-rulebook-hub/stacks/react-vite-plugin-site.md": {
-      "hub": "plugin-site-rulebook-hub",
+    "hub/rulebook-global-hub/stacks/react-vite-plugin-site.md": {
+      "hub": "rulebook-global-hub",
       "source": "rules/stacks/react-vite-plugin-site.md",
+      "kind": "rule",
       "sha256": "ed6b65ddfc07b1253832f3fe0777c866100d6d3b8204d216448a5ba52ed8d191",
       "locked": false,
       "viaHubs": []
     },
-    "hub/plugin-site-rulebook-hub/workflows/cloudflare-static-deploy.md": {
-      "hub": "plugin-site-rulebook-hub",
+    "hub/rulebook-global-hub/workflows/cloudflare-static-deploy.md": {
+      "hub": "rulebook-global-hub",
       "source": "rules/workflows/cloudflare-static-deploy.md",
-      "sha256": "401360a779d8f85ee93f291fd41275a43726418309cbd9bd728eb51c28dea0a6",
+      "kind": "rule",
+      "sha256": "80a1f3a61634ec3d1d5912fe7ec894b18ba280fd78d00f5af44294c3aedc1563",
       "locked": false,
       "viaHubs": []
     },
-    "hub/plugin-site-rulebook-hub/workflows/git-branching.md": {
-      "hub": "plugin-site-rulebook-hub",
+    "hub/rulebook-global-hub/workflows/git-branching.md": {
+      "hub": "rulebook-global-hub",
       "source": "rules/workflows/git-branching.md",
+      "kind": "rule",
       "sha256": "3c7fc994bc8e0f63c08231a9ff4beb294cd8dd7e453380a5bca3c58692076e74",
       "locked": false,
       "viaHubs": []
     },
-    "hub/plugin-site-rulebook-hub/workflows/marketplace-vendoring.md": {
-      "hub": "plugin-site-rulebook-hub",
+    "hub/rulebook-global-hub/workflows/marketplace-vendoring.md": {
+      "hub": "rulebook-global-hub",
       "source": "rules/workflows/marketplace-vendoring.md",
+      "kind": "rule",
       "sha256": "b2e7fe04a71f693c75ab9d1b2a1d7de825226a890e4d1cd432cfc6e51115e5a5",
       "locked": false,
       "viaHubs": []
     },
-    "hub/plugin-site-rulebook-hub/workflows/okf-documentation.md": {
-      "hub": "plugin-site-rulebook-hub",
+    "hub/rulebook-global-hub/workflows/okf-documentation.md": {
+      "hub": "rulebook-global-hub",
       "source": "rules/workflows/okf-documentation.md",
+      "kind": "rule",
       "sha256": "3b07a18b8575d06955eecc82ceea8bf71a8cecbe12d7d2173deaa69602b1ed49",
       "locked": false,
       "viaHubs": []
     },
-    "hub/plugin-site-rulebook-hub/workflows/pre-commit-docs-sync.md": {
-      "hub": "plugin-site-rulebook-hub",
+    "hub/rulebook-global-hub/workflows/pre-commit-docs-sync.md": {
+      "hub": "rulebook-global-hub",
       "source": "rules/workflows/pre-commit-docs-sync.md",
+      "kind": "rule",
       "sha256": "434b17e1e0339ef6e49085af67db6cb4574affc4032e608c3bf3603740855e5d",
       "locked": false,
       "viaHubs": []
     },
-    "hub/plugin-site-rulebook-hub/workflows/release-and-versioning.md": {
-      "hub": "plugin-site-rulebook-hub",
+    "hub/rulebook-global-hub/workflows/release-and-versioning.md": {
+      "hub": "rulebook-global-hub",
       "source": "rules/workflows/release-and-versioning.md",
+      "kind": "rule",
       "sha256": "694fabb0a98cbc218e0dcc913a6d8fce6d5b60cd705d14dac63e5dfce85a952f",
       "locked": false,
       "viaHubs": []
     },
-    "hub/plugin-site-rulebook-hub/workflows/rulebook-sync-ci.md": {
-      "hub": "plugin-site-rulebook-hub",
+    "hub/rulebook-global-hub/workflows/rulebook-sync-ci.md": {
+      "hub": "rulebook-global-hub",
       "source": "rules/workflows/rulebook-sync-ci.md",
-      "sha256": "10ed88dfd5b40149d305dea5e4ab0828c4b73f46f4f3f3f6a60607962fa03c57",
+      "kind": "rule",
+      "sha256": "8d2c1c8e9b729f39b0d06fa110e44930b11d55d29b446bae02717262fb3b0ed9",
       "locked": false,
       "viaHubs": []
     }

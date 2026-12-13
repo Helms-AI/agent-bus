@@ -1,0 +1,28 @@
+{
+  "version": 1,
+  "id": "git-guardrails",
+  "description": "Enforce pre-commit docs-sync and repository hygiene guardrails deterministically",
+  "locked": true,
+  "rules": [
+    {
+      "kind": "command",
+      "pattern": [
+        "git",
+        "commit",
+        "--no-verify"
+      ],
+      "decision": "forbidden",
+      "justification": "Never bypass pre-commit checks with git commit --no-verify; use DOCS_SYNC_OK=1 only for zero-doc internal refactors."
+    },
+    {
+      "kind": "command",
+      "pattern": [
+        "git",
+        "commit",
+        "-n"
+      ],
+      "decision": "forbidden",
+      "justification": "Never bypass pre-commit checks with git commit -n (--no-verify)."
+    }
+  ]
+}

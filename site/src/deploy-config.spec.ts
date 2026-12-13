@@ -1,3 +1,10 @@
+import type { RulebookSubscription } from '../scripts/configure-deploy.mjs';
+import { createHash } from 'node:crypto';
+import deploy from '../deploy.config.json';
+import project from '../../.rules/config.json';
+import lock from '../../.rules/hub-lock.json';
+import projections from '../../.rules/.manifest.json';
+import vendor from '../../vendor.json';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -7,6 +14,50 @@ import { setupGithubDeploy } from '../scripts/setup-github-deploy.mjs';
 import { parseDependabotSecretRefs, validateDeployConfig } from '../scripts/validate-deploy-config.mjs';
 
 describe('Local deployment configuration and validation', () => {
+  const hub = 'rulebook-global-hub';
+  const remote = 'https://github.com/ryanhelms/rulebook-global-hub.git';
+  const packs = ['plugin-full'];
+  const subscription: RulebookSubscription = { hub, remote, packs, checkInCi: true };
+
+  it('locks only public plugin-full sources and excludes project instructions from the plugin', () => {
+    expect(deploy.rulebook).toEqual(subscription);
+    expect(project.hubs).toEqual([{ name: hub, remote, packs, enabled: true, include: [], exclude: [] }]);
+    expect(lock.resolvedOrder).toEqual([hub]);
+    expect(Object.keys(lock.hubs)).toEqual([hub]);
+    expect(lock.hubs[hub]).toMatchObject({ remote, packs, parents: [], commit: expect.stringMatching(/^[a-f0-9]{40}$/) });
+    const rules = path.resolve(process.cwd(), '..', '.rules');
+    const files = fs.readdirSync(path.join(rules, 'hub'), { recursive: true, withFileTypes: true })
+      .filter((entry) => !entry.isDirectory())
+      .map((entry) => path.relative(rules, path.join(entry.parentPath, entry.name)).split(path.sep).join('/'));
+    expect(files).toContain(`hub/${hub}/policies/git-guardrails.json`);
+    expect(files).toContain(`hub/${hub}/global/core.md`);
+    expect(files.sort()).toEqual(Object.keys(lock.files).sort());
+    for (const [file, source] of Object.entries(lock.files)) {
+      expect(source.hub).toBe(hub);
+      expect(source.viaHubs).toEqual([]);
+      expect(source.source).toMatch(/^(rules\/(global|stacks|workflows)\/[\w-]+\.md|policies\/git-guardrails\.json)$/);
+      expect(file).toBe(`hub/${hub}/${source.source.replace(/^rules\//, '')}`);
+      expect(createHash('sha256').update(fs.readFileSync(path.join(rules, file))).digest('hex')).toBe(source.sha256);
+    }
+    const projectOnly = ['.rules', ...projections.files.map((file) => file.split('/')[0])];
+    for (const output of vendor.output) {
+      expect(projectOnly).not.toContain(path.normalize(output).split(path.sep)[0]);
+    }
+  });
+
+  it('defaults new sites to the public subscription and preserves explicit pack choices', () => {
+    const siteDir = fs.mkdtempSync(path.join(os.tmpdir(), 'site-rulebook-'));
+    try {
+      const options = { siteDir, pluginName: 'demo', repository: 'https://github.com/Helms-AI/demo', dryRun: true };
+      expect(configureDeploy(options).config.rulebook).toEqual(subscription);
+      const custom = { ...subscription, packs: ['base'], checkInCi: false };
+      fs.writeFileSync(path.join(siteDir, 'deploy.config.json'), JSON.stringify({ rulebook: custom }));
+      expect(configureDeploy(options).config.rulebook).toEqual(custom);
+    } finally {
+      fs.rmSync(siteDir, { recursive: true, force: true });
+    }
+  });
+
   it('blocks unconfigured templated placeholders unless --allow-template is set', () => {
     const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'site-unconfigured-'));
     try {
@@ -74,6 +125,7 @@ describe('Local deployment configuration and validation', () => {
       expect(res.config.cloudflare.workerName).toBe('my-cool-plugin-site');
       expect(res.config.cloudflare.customDomain).toBe('my-cool-plugin.helms.ai');
       expect(res.config).not.toHaveProperty('vault');
+      expect(res.config.rulebook).toEqual(subscription);
       expect(res.config.requiredSecrets).toEqual(['CLOUDFLARE_API_TOKEN', 'CLOUDFLARE_ACCOUNT_ID']);
 
       const dependabotRefs = parseDependabotSecretRefs(path.join(tmp, '.github', 'dependabot.yml'));

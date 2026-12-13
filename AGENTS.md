@@ -167,8 +167,8 @@ All repositories and agents MUST follow this worktree convention and cleanup lif
 # Canonical Rulebook Discipline
 
 - Treat `.rules/` and subscribed hub rules in `.rules/hub/` as the single source of truth; never hand-edit generated projections (`AGENTS.md`, `CLAUDE.md`, `.claude/rules/`, `.agents/rules/`).
-- When a rule change applies across plugin websites, update `ryanhelms/plugin-site-rulebook-hub` and pull via `node .rules/sync.mjs --pull` rather than editing `.rules/hub/` locally.
-- For repo-specific exceptions, add a local canonical rule in `.rules/` with `overrides: "hub/plugin-site-rulebook-hub/<relPath>"`.
+- When a rule change applies across repositories, update `ryanhelms/rulebook-global-hub` (or your organization's `rulebook-hub`) and pull via `node .rules/sync.mjs --pull` (or `rulebook hub sync`) rather than editing `.rules/hub/` locally.
+- For repo-specific exceptions, add a local canonical rule in `.rules/` with `overrides: "hub/<origin-hub>/<relPath>"`.
 - Run `npm run check:rules` (`node .rules/sync.mjs --check`) in CI, pre-commit, and before opening pull requests so compiled projections never drift.
 
 # Pre-Commit Docs-Sync & Hygiene Checks
@@ -187,11 +187,11 @@ For harnesses without native path or topic rule loading (such as Codex), read th
 
 | Rule | Trigger | Scope / Topic |
 | :--- | :--- | :--- |
-| `.rules/hub/plugin-site-rulebook-hub/stacks/helms-console-ui.md` | Path match | `**/*.css`, `site/src/**`, `sites/**/src/**`, `src/**` — Helms design system (@ryanhelms/tokens + @ryanhelms/ui + @ryanhelms/docs) and accessibility floor |
-| `.rules/hub/plugin-site-rulebook-hub/stacks/plugin-authoring.md` | Path match | `.claude-plugin/**`, `.codex-plugin/**`, `.antigravity-plugin/**`, `skills/**`, `vendor.json`, `scripts/**` — Multi-harness plugin structure, manifest parity, and strict validation rules |
-| `.rules/hub/plugin-site-rulebook-hub/stacks/react-vite-plugin-site.md` | Path match | `site/**`, `sites/**`, `src/**`, `index.html`, `vite.config.*`, `.npmrc`, `package.json`, `**/deploy.config.json` — React + Vite + TypeScript plugin website structure, @ryanhelms packages, local deploy config, pre-commit hooks, and version contract |
-| `.rules/hub/plugin-site-rulebook-hub/workflows/marketplace-vendoring.md` | Topic match | How plugins vendor into ryanhelms/marketplace via shared GitHub workflows |
-| `.rules/hub/plugin-site-rulebook-hub/workflows/okf-documentation.md` | Path match | `docs/**`, `**/docs/**`, `**/deploy.config.json` — OKF 0.2 authoring schema, read-only plugin mounts, and CI documentation verification |
-| `.rules/hub/plugin-site-rulebook-hub/workflows/release-and-versioning.md` | Topic match | How to bump plugin and website versions in lockstep and release cleanly |
+| `.rules/hub/rulebook-global-hub/stacks/helms-console-ui.md` | Path match | `**/*.css`, `site/src/**`, `sites/**/src/**`, `src/**` — Helms design system (@ryanhelms/tokens + @ryanhelms/ui + @ryanhelms/docs) and accessibility floor |
+| `.rules/hub/rulebook-global-hub/stacks/plugin-authoring.md` | Path match | `.claude-plugin/**`, `.codex-plugin/**`, `.antigravity-plugin/**`, `skills/**`, `vendor.json`, `scripts/**` — Multi-harness plugin structure, manifest parity, and strict validation rules |
+| `.rules/hub/rulebook-global-hub/stacks/react-vite-plugin-site.md` | Path match | `site/**`, `sites/**`, `src/**`, `index.html`, `vite.config.*`, `.npmrc`, `package.json`, `**/deploy.config.json` — React + Vite + TypeScript plugin website structure, @ryanhelms packages, local deploy config, pre-commit hooks, and version contract |
+| `.rules/hub/rulebook-global-hub/workflows/marketplace-vendoring.md` | Topic match | How plugins vendor into ryanhelms/marketplace via shared GitHub workflows |
+| `.rules/hub/rulebook-global-hub/workflows/okf-documentation.md` | Path match | `docs/**`, `**/docs/**`, `**/deploy.config.json` — OKF 0.2 authoring schema, read-only plugin mounts, and CI documentation verification |
+| `.rules/hub/rulebook-global-hub/workflows/release-and-versioning.md` | Topic match | How to bump plugin and website versions in lockstep and release cleanly |
 | `.rules/workflows/cloudflare-static-deploy.md` | Path match | `**/wrangler.jsonc`, `**/deploy.config.json`, `.github/workflows/**` — Build plugin sites without deployment credentials and release checked artifacts from main |
 <!-- rulebook:end -->
