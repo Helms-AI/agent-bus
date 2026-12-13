@@ -6,8 +6,8 @@ status: stable
 tags: [architecture, go, runtime, crypto, protobuf, mcp, plugin, supervisor, v2.5]
 generated:
   by: process:codex
-  at: "2026-12-12T23:15:31Z"
-stale_after: "2027-06-12T23:15:31Z"
+  at: "2026-12-13T01:15:00Z"
+stale_after: "2027-06-13T01:15:00Z"
 ---
 
 # Agent Bus Go v2 Runtime Architecture (`v2.12.1`)
@@ -86,8 +86,10 @@ Every pull request and push to `main` passes these automated checks (`.github/wo
 2. **Golden conformance vectors:** `node scripts/export-golden-vectors.mjs --check` guarantees Go and Node produce byte-identical canonical JSON, signatures, envelopes, and grants.
 3. **Protobuf lint & TS codegen:** `buf lint` against `proto/agentbus/v2/*.proto` and `node scripts/generate-ts-proto.mjs --check`.
 4. **Full Node + Go race test suites against live `nats-server`:** `AGENT_BUS_NATS_SERVER=$(which nats-server) npm test` and `AGENT_BUS_NATS_SERVER=$(which nats-server) go test -race -count=1 ./...`.
-5. **Strict multi-plugin validation:** `claude plugin validate --strict` on both the staged legacy root output (`vendor.json`) and `plugins/agent-bus`.
+5. **Strict plugin validation** runs `claude plugin validate --strict .` at the repository root, then validates the staged legacy output from `vendor.json` and the thin marketplace plugin in `plugins/agent-bus` separately.
 6. **Documentation & rulebook CI gates:** `validate-deploy-config.mjs` (OKF 0.2 conformance + loose-doc hygiene), `.rules/sync.mjs --check`, and Vite static build verification of `agent-bus.helms.ai`.
+
+Rulebook uses `"claudeShim": "rules"` in `.rules/config.json` to import `AGENTS.md` through `.claude/rules/rulebook-agent-instructions.md`. This keeps Claude's project instructions available without generating a root `CLAUDE.md` that triggers a plugin warning. Run `node .rules/sync.mjs` after editing the canonical rules. The handwritten `.claude/CLAUDE.md` stays separate from the generated files.
 
 ### Match the marketplace launcher to a signed release
 

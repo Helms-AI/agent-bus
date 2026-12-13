@@ -66,7 +66,9 @@ jobs:
       - name: Run full Go test suite with race detector
         run: AGENT_BUS_NATS_SERVER=$(which nats-server) go test -race -count=1 ./...
       - run: npm install -g @anthropic-ai/claude-code@2.1.339
-      - name: Validate legacy root and v2 thin marketplace plugins
+      - name: Validate Claude plugin at the repository root
+        run: claude plugin validate --strict .
+      - name: Validate staged legacy and v2 thin marketplace plugins
         run: |
           node -e '
             const fs = require("node:fs");

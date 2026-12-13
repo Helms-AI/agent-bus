@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+// rulebook-sync-version: 0.8.0
 // Self-contained rulebook sync script (zero dependencies, Node 18+).
 // Usage: node .rules/sync.mjs [--check] [--force]
 import fs from 'node:fs';
@@ -717,6 +718,7 @@ function fromCommaGlobs(rawGlobs, { stripLeadingGlobstar = false } = {}) {
 
 
 
+
 const RULES_DIR_NAME = '.rules';
 const CONFIG_FILE_NAME = 'config.json';
 const LOCAL_CONFIG_FILE_NAME = 'local.json';
@@ -726,6 +728,8 @@ const HUB_SUBDIR_NAME = 'hub';
 const POLICIES_SUBDIR_NAME = 'policies';
 const BACKUPS_SUBDIR_NAME = '.backups';
 const LAST_NOTICE_FILE_NAME = '.last-notice.json';
+const REGISTRY_FILE_NAME = 'registry.json';
+const NUDGE_STATE_FILE_NAME = '.nudge-state.json';
 const CONFIG_VERSION = 3;
 const HUB_LOCK_VERSION = 2;
 
@@ -751,6 +755,7 @@ const DEFAULT_CONFIG = Object.freeze({
   scope: 'project',
   harnesses: ['claude', 'codex', 'antigravity'],
   agentsMdMode: 'generated', // 'generated' | 'managed-section'
+  claudeShim: 'root', // 'root' | 'rules' (project only)
   claudeOnDemand: 'skill', // 'skill' | 'index-only'
   claudeManual: 'skill', // 'skill' | 'index-only'
   codexIndex: true,
@@ -763,6 +768,7 @@ const DEFAULT_AUTO_INIT = Object.freeze({
   global: true,
   project: true,
   autoAbsorb: true,
+  optimizeHints: true,
   excludePaths: [],
   allowedOrgs: [],
 });
@@ -897,7 +903,8 @@ function isInitialized(repoRoot) {
 function resolveGlobalHome(env = process.env) {
   if (env.RULEBOOK_HOME) return path.resolve(env.RULEBOOK_HOME);
   if (env.XDG_CONFIG_HOME) return path.join(path.resolve(env.XDG_CONFIG_HOME), 'rulebook');
-  return path.join(os.homedir(), '.config', 'rulebook');
+  const home = env.HOME || env.USERPROFILE || os.homedir();
+  return path.join(path.resolve(home), '.config', 'rulebook');
 }
 
 function globalConfigPath(env = process.env) {
@@ -932,84 +939,39 @@ function globalLastNoticePath(env = process.env) {
   return path.join(resolveGlobalHome(env), 'last-notice.json');
 }
 
+function globalRegistryPath(env = process.env) {
+  return path.join(resolveGlobalHome(env), REGISTRY_FILE_NAME);
+}
+
+function globalNudgeStatePath(env = process.env) {
+  return path.join(resolveGlobalHome(env), NUDGE_STATE_FILE_NAME);
+}
+
 function resolveHarnessHomes(env = process.env) {
-  const home = path.resolve(env.HOME || env.USERPROFILE || os.homedir());
-  let spiHarnesses = null;
-  const expandTildeLocal = (v) => {
-    if (typeof v !== 'string') return v;
-    if (v === '~') return home;
-    if (v.startsWith('~/') || v.startsWith('~\\')) return path.join(home, v.slice(2));
-    return v;
-  };
-  try {
-    const bindEnv = env.HARNESS_SPI_BIND_HARNESS_DISCOVERY_V1
-      ? String(env.HARNESS_SPI_BIND_HARNESS_DISCOVERY_V1).trim()
-      : null;
-    if (bindEnv !== 'builtin' && bindEnv !== 'disabled') {
-      const spiHome = env.HARNESS_SPI_HOME
-        ? path.resolve(env.HARNESS_SPI_HOME)
-        : env.XDG_CONFIG_HOME
-          ? path.join(path.resolve(env.XDG_CONFIG_HOME), 'harness-spi')
-          : path.join(home, '.config', 'harness-spi');
-      const userBindingsFile = path.join(spiHome, 'bindings.json');
-      const userBindings = fs.existsSync(userBindingsFile)
-        ? JSON.parse(fs.readFileSync(userBindingsFile, 'utf8'))
-        : null;
-      const userPin = userBindings?.contracts?.['harness-discovery@1']?.provider || null;
-      const disabled = new Set(userBindings?.contracts?.['harness-discovery@1']?.disabled || []);
-      const provDir = path.join(spiHome, 'contracts', 'harness-discovery@1', 'providers');
-      if (userPin !== 'builtin' && userPin !== 'disabled' && fs.existsSync(provDir)) {
-        const candidates = [];
-        for (const ent of fs.readdirSync(provDir, { withFileTypes: true })) {
-          if (!ent.isFile() || !ent.name.endsWith('.json')) continue;
-          const desc = JSON.parse(fs.readFileSync(path.join(provDir, ent.name), 'utf8'));
-          if (!desc || desc.enabled === false || !desc.id || desc.contract !== 'harness-discovery@1') continue;
-          if (disabled.has(desc.id)) continue;
-          candidates.push(desc);
-        }
-        candidates.sort((a, b) => Number(b.priority ?? 100) - Number(a.priority ?? 100) || a.id.localeCompare(b.id));
-        const chosen =
-          (bindEnv ? candidates.find((c) => c.id === bindEnv) : null) ||
-          (userPin ? candidates.find((c) => c.id === userPin) : null) ||
-          candidates[0] ||
-          null;
-        if (chosen) {
-          const stateCfg = chosen.transport === 'state' ? chosen.state : chosen.transports?.state;
-          const staticCfg = chosen.transport === 'static' ? chosen.static : chosen.transports?.static;
-          if (stateCfg?.registryFile) {
-            const rf = expandTildeLocal(stateCfg.registryFile);
-            if (fs.existsSync(rf)) {
-              const parsed = JSON.parse(fs.readFileSync(rf, 'utf8'));
-              if (parsed?.harnesses && typeof parsed.harnesses === 'object') spiHarnesses = parsed.harnesses;
-            }
-          }
-          if (!spiHarnesses && staticCfg) {
-            if (staticCfg['resolve-homes']?.homes) {
-              spiHarnesses = Object.fromEntries(
-                Object.entries(staticCfg['resolve-homes'].homes).map(([k, v]) => [k, { configDir: v }]),
-              );
-            } else if (staticCfg.detect?.harnesses) {
-              spiHarnesses = staticCfg.detect.harnesses;
-            }
-          }
-        }
-      }
-    }
-  } catch {
-    // fallback to standard defaults
+  // Guard with typeof so standalone `.rules/sync.mjs` (which strips imports) still evaluates safely.
+  if (typeof resolveHarnessHomesFromSpi === 'function') {
+    const res = resolveHarnessHomesFromSpi({ env });
+    return {
+      claude: res.claude,
+      codex: res.codex,
+      antigravity: res.antigravity,
+      cursor: res.cursor,
+      copilot: res.copilot,
+      windsurf: res.windsurf,
+    };
   }
-  const fromSpi = (id) => (spiHarnesses?.[id]?.configDir ? path.resolve(expandTildeLocal(spiHarnesses[id].configDir)) : null);
+  const home = path.resolve(env.HOME || env.USERPROFILE || os.homedir());
   return {
-    claude: env.CLAUDE_CONFIG_DIR ? path.resolve(env.CLAUDE_CONFIG_DIR) : fromSpi('claude') || path.join(home, '.claude'),
-    codex: env.CODEX_HOME ? path.resolve(env.CODEX_HOME) : fromSpi('codex') || path.join(home, '.codex'),
+    claude: env.CLAUDE_CONFIG_DIR ? path.resolve(env.CLAUDE_CONFIG_DIR) : path.join(home, '.claude'),
+    codex: env.CODEX_HOME ? path.resolve(env.CODEX_HOME) : path.join(home, '.codex'),
     antigravity: env.GEMINI_CONFIG_DIR
       ? path.resolve(env.GEMINI_CONFIG_DIR)
-      : fromSpi('antigravity') || path.join(home, '.gemini', 'config'),
-    cursor: env.CURSOR_CONFIG_DIR ? path.resolve(env.CURSOR_CONFIG_DIR) : fromSpi('cursor') || path.join(home, '.cursor'),
-    copilot: env.COPILOT_CONFIG_DIR ? path.resolve(env.COPILOT_CONFIG_DIR) : fromSpi('copilot') || path.join(home, '.copilot'),
+      : path.join(home, '.gemini', 'config'),
+    cursor: env.CURSOR_CONFIG_DIR ? path.resolve(env.CURSOR_CONFIG_DIR) : path.join(home, '.cursor'),
+    copilot: env.COPILOT_CONFIG_DIR ? path.resolve(env.COPILOT_CONFIG_DIR) : path.join(home, '.copilot'),
     windsurf: env.WINDSURF_CONFIG_DIR
       ? path.resolve(env.WINDSURF_CONFIG_DIR)
-      : fromSpi('windsurf') || path.join(home, '.codeium', 'windsurf'),
+      : path.join(home, '.codeium', 'windsurf'),
   };
 }
 
@@ -1022,6 +984,7 @@ function normalizeHubSubscription(raw) {
   if (raw.remote) sub.remote = String(raw.remote);
   if (raw.path) sub.path = String(raw.path);
   if (raw.ref) sub.ref = String(raw.ref);
+  if (raw.transport) sub.transport = String(raw.transport);
   sub.packs = Array.isArray(raw.packs) ? [...new Set(raw.packs.map(String))] : [];
   sub.include = Array.isArray(raw.include)
     ? [...new Set(raw.include.map((p) => toPosix(String(p)).replace(/^rules\//, '')))]
@@ -1085,6 +1048,12 @@ function validateConfig(cfg, raw = null) {
   }
   if (!['generated', 'managed-section'].includes(cfg.agentsMdMode)) {
     errors.push(`Invalid agentsMdMode "${cfg.agentsMdMode}" (expected "generated" or "managed-section")`);
+  }
+  if (!['root', 'rules'].includes(cfg.claudeShim)) {
+    errors.push('Invalid claudeShim (expected "root" or "rules")');
+  }
+  if (source.claudeShim !== undefined && cfg.scope !== 'project') {
+    errors.push('claudeShim is a project-only option');
   }
   if (!['skill', 'index-only'].includes(cfg.claudeOnDemand)) {
     errors.push(`Invalid claudeOnDemand "${cfg.claudeOnDemand}" (expected "skill" or "index-only")`);
@@ -1220,6 +1189,7 @@ function normalizeGlobalConfig(raw = {}) {
     global: rawAuto.global !== false,
     project: rawAuto.project !== false,
     autoAbsorb: rawAuto.autoAbsorb !== false,
+    optimizeHints: rawAuto.optimizeHints !== false,
     excludePaths: Array.isArray(rawAuto.excludePaths) ? rawAuto.excludePaths.map(String) : [],
     allowedOrgs: Array.isArray(rawAuto.allowedOrgs) ? rawAuto.allowedOrgs.map(String) : [],
   };
@@ -1241,6 +1211,9 @@ function normalizeGlobalConfig(raw = {}) {
 function validateGlobalConfig(cfg, raw = null) {
   const errors = [];
   const source = raw && typeof raw === 'object' ? raw : cfg;
+  if (source?.claudeShim !== undefined || source?.global?.claudeShim !== undefined) {
+    errors.push('claudeShim is a project-only option');
+  }
   if (cfg.version !== CONFIG_VERSION) {
     errors.push(
       `Unsupported global config version "${cfg.version}" (rulebook v3 requires version ${CONFIG_VERSION} with "global.hubs: [...]"). Run "rulebook config migrate --global --apply" (or MCP tool rules_migrate_config with scope="global").`,
@@ -1407,6 +1380,7 @@ function readManifestAt(file) {
     return {
       version: parsed.version ?? 1,
       files: Array.isArray(parsed.files) ? parsed.files.map(toPosix) : [],
+      ...(parsed.claudeShim === 'rules' ? { claudeShim: 'rules' } : {}),
       managedSettingsEntries:
         parsed.managedSettingsEntries && typeof parsed.managedSettingsEntries === 'object'
           ? parsed.managedSettingsEntries
@@ -2393,8 +2367,14 @@ function validatePolicyDocument(doc, sourceLabel = '<policy>') {
       if (!Array.isArray(r.paths) || r.paths.length === 0) {
         errors.push(`${label}: host_executable rule requires non-empty "paths" array`);
       }
+    } else if (r.kind === 'file_write') {
+      if (!Array.isArray(r.paths) || r.paths.length === 0 || r.paths.some((p) => typeof p !== 'string' || !p.trim())) {
+        errors.push(`${label}: file_write rule requires non-empty string[] "paths"`);
+      }
+      const dec = normalizeDecision(r.decision);
+      if (!dec) errors.push(`${label}: invalid file_write decision "${r.decision}"`);
     } else {
-      errors.push(`${label}: unknown rule kind "${r.kind}" (expected command | network | host_executable)`);
+      errors.push(`${label}: unknown rule kind "${r.kind}" (expected command | network | host_executable | file_write)`);
     }
   }
 
@@ -2488,6 +2468,137 @@ function evaluateNetworkAgainstPolicies(urlOrHost, policies = []) {
     decision: decision || 'default',
     host,
     protocol,
+    matches: matched,
+  };
+}
+
+function normalizePosixPath(rawPath) {
+  return String(rawPath || '').trim().replace(/\\/g, '/').replace(/\/+/g, '/');
+}
+
+function fileWritePatternMatches(pattern, normalizedTarget) {
+  const pat = normalizePosixPath(pattern).replace(/^\.\//, '').toLowerCase();
+  const target = normalizedTarget.replace(/^\.\//, '').toLowerCase();
+  if (!pat || !target) return false;
+  if (pat === '*' || pat === '**') return true;
+  if (pat.endsWith('/**')) {
+    const prefix = pat.slice(0, -3);
+    return target === prefix || target.startsWith(`${prefix}/`);
+  }
+  const escaped = pat
+    .replace(/[.+^${}()|[\]\\]/g, '\\$&')
+    .replace(/\*\*/g, '.*')
+    .replace(/\*/g, '[^/]*');
+  return new RegExp(`^${escaped}$`).test(target) || new RegExp(`(?:^|/)${escaped}$`).test(target);
+}
+
+const SENSITIVE_WRITE_BASENAMES = new Set([
+  '.netrc',
+  '.npmrc',
+  '.pypirc',
+  '.env',
+  'credentials.json',
+  'authorized_keys',
+  'id_rsa',
+  'id_ed25519',
+  'id_ecdsa',
+  'id_dsa',
+]);
+
+function evaluateFileWriteAgainstPolicies(targetPath, policies = [], { repoRoot = null } = {}) {
+  const normalized = normalizePosixPath(targetPath);
+  const lower = normalized.toLowerCase();
+  const base = path.posix.basename(lower);
+  const ext = path.posix.extname(base);
+
+  let decision = null;
+  const matched = [];
+  const recordMatch = (matchEntry) => {
+    matched.push(matchEntry);
+    if (!decision || DECISION_RANK[matchEntry.decision] > DECISION_RANK[decision]) {
+      decision = matchEntry.decision;
+    }
+  };
+
+  for (const pol of policies) {
+    for (const rule of pol.rules || []) {
+      if (rule.kind !== 'file_write') continue;
+      if (!(rule.paths || []).some((p) => fileWritePatternMatches(p, normalized))) continue;
+      const ruleDec = normalizeDecision(rule.decision) || 'prompt';
+      recordMatch({
+        policyId: pol.id,
+        sourcePath: pol.sourcePath || null,
+        decision: ruleDec,
+        path: normalized,
+        justification: rule.justification || `Matched rulebook file_write policy "${pol.id}".`,
+      });
+    }
+  }
+
+  if (
+    lower.includes('/.ssh/') ||
+    lower.startsWith('.ssh/') ||
+    lower.includes('/.aws/credentials') ||
+    lower.startsWith('.aws/credentials') ||
+    lower.includes('/.git/hooks/') ||
+    lower.startsWith('.git/hooks/') ||
+    lower === '.git/config' ||
+    lower.endsWith('/.git/config') ||
+    SENSITIVE_WRITE_BASENAMES.has(base) ||
+    base.startsWith('.env.') ||
+    ext === '.pem' ||
+    ext === '.key' ||
+    ext === '.p12' ||
+    ext === '.pfx'
+  ) {
+    recordMatch({
+      policyId: 'rulebook-sensitive-file-write',
+      sourcePath: null,
+      decision: 'forbidden',
+      path: normalized,
+      justification: `Writing to sensitive credential/hook file "${base || normalized}" is blocked by Rulebook policy guard.`,
+    });
+  }
+
+  const relFromRepo = repoRoot && path.isAbsolute(normalized)
+    ? normalizePosixPath(path.relative(repoRoot, normalized))
+    : normalized.replace(/^\.\//, '');
+  const isGeneratedProjection =
+    relFromRepo === 'AGENTS.md' ||
+    relFromRepo === 'CLAUDE.md' ||
+    relFromRepo === 'GEMINI.md' ||
+    relFromRepo.startsWith('.claude/rules/') ||
+    relFromRepo.startsWith('.agents/rules/') ||
+    relFromRepo.startsWith('.agent/rules/') ||
+    relFromRepo.startsWith('.gemini/rules/') ||
+    relFromRepo.startsWith('.codex/rules/');
+  const hasCanonicalRules = Boolean(repoRoot && fs.existsSync(path.join(repoRoot, '.rules')));
+
+  if (isGeneratedProjection && hasCanonicalRules) {
+    recordMatch({
+      policyId: 'rulebook-generated-projection-guard',
+      sourcePath: null,
+      decision: 'prompt',
+      path: relFromRepo,
+      justification: `Target "${relFromRepo}" is a generated Rulebook projection; edit canonical .rules/ and run rulebook sync instead.`,
+    });
+  }
+
+  if (matched.length === 0) {
+    matched.push({
+      policyId: 'rulebook-file-write-clean',
+      sourcePath: null,
+      decision: 'allow',
+      path: normalized,
+      justification: 'File write target complies with canonical Rulebook policies.',
+    });
+    decision = 'allow';
+  }
+
+  return {
+    matched: true,
+    decision: decision || 'allow',
+    path: normalized,
     matches: matched,
   };
 }
@@ -2764,13 +2875,33 @@ function upsertPolicy({
   env = process.env,
 }) {
   const dir = scope === 'global' ? globalPoliciesDir(env) : policiesDir(repoRoot);
+  // Write-time auto-deduplication of identical policy rules
+  const seenSigs = new Set();
+  const dedupedRules = [];
+  for (const r of Array.isArray(rules) ? rules : []) {
+    const normDec = (r && (normalizeDecision(r.decision) || r.decision)) || 'allow';
+    const sig = JSON.stringify({
+      kind: r?.kind,
+      pattern: r?.pattern,
+      host: r?.host,
+      protocol: r?.protocol,
+      name: r?.name,
+      paths: r?.paths,
+      decision: normDec,
+    });
+    if (seenSigs.has(sig)) continue;
+    seenSigs.add(sig);
+    dedupedRules.push(r);
+  }
+  const autoDeduplicated = Array.isArray(rules) ? rules.length - dedupedRules.length : 0;
+
   const doc = {
     version: POLICY_SCHEMA_VERSION,
     id: String(id || '').trim().toLowerCase().replace(/[^a-z0-9._-]+/g, '-'),
     description: String(description || ''),
     locked: Boolean(locked),
-    ...(Array.isArray(harnesses) && harnesses.length > 0 ? { harnesses } : {}),
-    rules,
+    ...(Array.isArray(harnesses) && harnesses.length > 0 ? { harnesses: [...new Set(harnesses)] } : {}),
+    rules: dedupedRules,
   };
   const check = validatePolicyDocument(doc, `${doc.id}.json`);
   if (!check.ok) return { ok: false, errors: check.errors, warnings: check.warnings };
@@ -2779,7 +2910,14 @@ function upsertPolicy({
   const file = path.join(dir, `${doc.id}.json`);
   const existed = fs.existsSync(file);
   fs.writeFileSync(file, `${JSON.stringify(doc, null, 2)}\n`, 'utf8');
-  return { ok: true, action: existed ? 'updated' : 'created', id: doc.id, file, policy: doc };
+  return {
+    ok: true,
+    action: existed ? 'updated' : 'created',
+    id: doc.id,
+    file,
+    policy: doc,
+    ...(autoDeduplicated > 0 ? { autoOptimized: [`Removed ${autoDeduplicated} duplicate policy rule(s) on write`] } : {}),
+  };
 }
 
 function removePolicy(id, { scope = 'project', repoRoot = null, env = process.env } = {}) {
@@ -2804,6 +2942,8 @@ function removePolicy(id, { scope = 'project', repoRoot = null, env = process.en
 const GENERATED_PREFIX = '<!-- Generated by rulebook';
 const MANAGED_BEGIN = '<!-- rulebook:begin -->';
 const MANAGED_END = '<!-- rulebook:end -->';
+const CLAUDE_RULE_SHIM = '.claude/rules/rulebook-agent-instructions.md';
+const CLAUDE_RULE_IMPORT = `${generatedBanner('.rules/')}\n\n@../../AGENTS.md\n`;
 
 function generatedBanner(sourcePath) {
   return `<!-- Generated by rulebook from ${sourcePath} — edit canonical source and run rulebook sync -->`;
@@ -3199,7 +3339,7 @@ function planProjections(repoRoot) {
     .filter((r) => r.frontmatter.mode !== 'always' && ruleTargetsHarness(r, 'codex', enabled))
     .sort((a, b) => a.relPath.localeCompare(b.relPath));
 
-  // 1. AGENTS.md (consumed by Codex, Antigravity, and Claude via CLAUDE.md -> @AGENTS.md)
+  // 1. AGENTS.md (consumed by Codex, Antigravity, and Claude via a relative import)
   const agentsMdContent = renderAgentsMd(root, alwaysRules, modularCodexRules, config);
   projections.set('AGENTS.md', {
     content: agentsMdContent,
@@ -3211,17 +3351,19 @@ function planProjections(repoRoot) {
     ruleProjections.get(r.relPath).push('AGENTS.md');
   }
 
-  // 2. CLAUDE.md shim (1-line @AGENTS.md)
+  // 2. Plugin authors can keep project instructions out of the plugin root.
   if (enabled.includes('claude')) {
-    projections.set('CLAUDE.md', {
-      content: '@AGENTS.md\n',
+    const asRule = config.claudeShim === 'rules';
+    const shim = asRule ? CLAUDE_RULE_SHIM : 'CLAUDE.md';
+    projections.set(shim, {
+      content: asRule ? CLAUDE_RULE_IMPORT : '@AGENTS.md\n',
       sourcePath: `${RULES_DIR_NAME}/`,
       harness: 'claude',
       mode: 'always',
     });
     for (const r of alwaysRules) {
       if (ruleTargetsHarness(r, 'claude', enabled)) {
-        ruleProjections.get(r.relPath).push('CLAUDE.md');
+        ruleProjections.get(r.relPath).push(shim);
       }
     }
   }
@@ -3235,6 +3377,10 @@ function planProjections(repoRoot) {
     if (ruleTargetsHarness(rule, 'claude', enabled)) {
       if (mode === 'glob') {
         const dest = `.claude/rules/${rule.relPath}`;
+        if (config.claudeShim === 'rules' && dest.toLowerCase() === CLAUDE_RULE_SHIM) {
+          errors.push(`${rule.sourcePath}: Claude rule collides with ${CLAUDE_RULE_SHIM}`);
+          continue;
+        }
         const fm = serializeFrontmatter(
           { paths: rule.frontmatter.paths },
           { keyOrder: ['paths'], alwaysQuoteKeys: new Set(['paths']) },
@@ -3419,6 +3565,35 @@ function removeEmptyParentDirs(startDir, stopAtDirs) {
   }
 }
 
+/**
+ * Reject ambiguous destinations before writing any projection. A manifest or
+ * generated banner alone cannot prove that a user left an old shim intact.
+ * @param {string} root
+ * @param {string[]} conflicts
+ * @param {boolean} checkRoot
+ * @returns {void}
+ */
+function checkClaudeShimMigration(root, conflicts, checkRoot) {
+  for (const parent of ['.claude', '.claude/rules']) {
+    const stat = fs.lstatSync(path.join(root, parent), { throwIfNoEntry: false });
+    if (stat && !stat.isDirectory()) {
+      conflicts.push(`${parent}: expected a directory for Claude project instructions`);
+      return;
+    }
+  }
+  const shims = new Map([[CLAUDE_RULE_SHIM, CLAUDE_RULE_IMPORT]]);
+  if (checkRoot) shims.set('CLAUDE.md', '@AGENTS.md\n');
+  for (const [rel, expected] of shims) {
+    const file = path.join(root, rel);
+    const stat = fs.lstatSync(file, { throwIfNoEntry: false });
+    if (!stat) continue;
+    if (!stat.isFile() || stat.nlink !== 1 || stat.size > 512 ||
+        fs.readFileSync(file, 'utf8').replace(/\r\n/g, '\n') !== expected) {
+      conflicts.push(`${rel}: Claude instruction shim conflicts with existing work`);
+    }
+  }
+}
+
 // Compile and write (or check) all projections for a repository.
 function applySync(repoRoot, { check = false, force = false } = {}) {
   const root = path.resolve(repoRoot);
@@ -3466,6 +3641,16 @@ function applySync(repoRoot, { check = false, force = false } = {}) {
   const unchanged = [];
   const pruned = [];
   const conflicts = [];
+  const rulesShim = plan.config.claudeShim === 'rules' && plan.config.harnesses.includes('claude');
+  if (rulesShim || prevManifest.claudeShim === 'rules') {
+    checkClaudeShimMigration(root, conflicts, desiredSet.has('CLAUDE.md') || prevSet.has('CLAUDE.md'));
+    if (conflicts.length) {
+      return {
+        ok: false, inSync: false, check, errors: conflicts, warnings: plan.warnings,
+        overrides: plan.overrides, created, updated, unchanged, pruned, conflicts,
+      };
+    }
+  }
 
   for (const rel of desiredFiles) {
     const abs = resolveInside(root, rel);
@@ -3514,6 +3699,7 @@ function applySync(repoRoot, { check = false, force = false } = {}) {
   const nextManifestObj = {
     version: 1,
     files: desiredFiles,
+    ...(rulesShim ? { claudeShim: 'rules' } : {}),
     ...(plan.managedSettingsEntries && Object.keys(plan.managedSettingsEntries).length > 0
       ? { managedSettingsEntries: plan.managedSettingsEntries }
       : {}),
@@ -3586,6 +3772,7 @@ function buildEmbeddedSyncScript(libDir) {
   const files = ['frontmatter.mjs', 'globs.mjs', 'config.mjs', 'adapters.mjs', 'policy.mjs', 'compiler.mjs'];
   const header = [
     '#!/usr/bin/env node',
+    `// rulebook-sync-version: ${PLUGIN_VERSION}`,
     '// Self-contained rulebook sync script (zero dependencies, Node 18+).',
     '// Usage: node .rules/sync.mjs [--check] [--force]',
     "import fs from 'node:fs';",
@@ -3737,20 +3924,25 @@ function upsertRule(
   const relPath = normalizeRuleRelPath(name);
   const absPath = resolveInside(rulesDir(root), relPath);
 
+  const cleanPaths = Array.isArray(paths)
+    ? [...new Set(paths.map((p) => String(p).trim().replace(/^\.\//, '')).filter(Boolean))]
+    : [];
+  const cleanHarnesses = Array.isArray(harnesses) ? [...new Set(harnesses.map(String))] : [];
+
   const fmData = {};
   if (id !== undefined && id !== '') fmData.id = id;
   if (description !== undefined && description !== '') fmData.description = description;
   fmData.mode = mode;
-  if (Array.isArray(paths) && paths.length > 0) fmData.paths = paths;
-  if (Array.isArray(harnesses) && harnesses.length > 0) fmData.harnesses = harnesses;
+  if (cleanPaths.length > 0) fmData.paths = cleanPaths;
+  if (cleanHarnesses.length > 0) fmData.harnesses = cleanHarnesses;
   if (priority !== undefined && priority !== null) fmData.priority = priority;
   if (overrides !== undefined && overrides !== '') fmData.overrides = overrides;
   if (locked !== undefined) fmData.locked = Boolean(locked);
 
   const validation = validateRuleFrontmatter(fmData, `${RULES_DIR_NAME}/${relPath}`);
   const globErrors = [];
-  if (mode === 'glob' && Array.isArray(paths)) {
-    const analysis = analyzeClaudePaths(paths);
+  if (mode === 'glob' && cleanPaths.length > 0) {
+    const analysis = analyzeClaudePaths(cleanPaths);
     globErrors.push(...analysis.errors);
   }
   if (validation.errors.length > 0 || globErrors.length > 0) {
@@ -3766,7 +3958,7 @@ function upsertRule(
     keyOrder: ['id', 'description', 'mode', 'paths', 'harnesses', 'priority', 'overrides', 'locked'],
     alwaysQuoteKeys: new Set(['description', 'paths', 'overrides']),
   });
-  const cleanBody = String(body ?? '').replace(/\r\n/g, '\n').trim();
+  const cleanBody = String(body ?? '').replace(/^\uFEFF/, '').replace(/\r\n/g, '\n').trim();
   const content = `${fm}\n${cleanBody}\n`;
 
   fs.mkdirSync(path.dirname(absPath), { recursive: true });
@@ -3778,6 +3970,7 @@ function upsertRule(
     ok: syncResult ? syncResult.ok : true,
     action: existed ? 'updated' : 'created',
     relPath,
+    absPath,
     sourcePath: `${RULES_DIR_NAME}/${relPath}`,
     warnings: [...validation.warnings, ...(syncResult?.warnings ?? [])],
     errors: syncResult?.errors ?? [],

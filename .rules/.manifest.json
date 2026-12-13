@@ -13,9 +13,10 @@
     ".claude/rules/hub/plugin-site-rulebook-hub/stacks/react-vite-plugin-site.md",
     ".claude/rules/hub/plugin-site-rulebook-hub/workflows/cloudflare-static-deploy.md",
     ".claude/rules/hub/plugin-site-rulebook-hub/workflows/okf-documentation.md",
+    ".claude/rules/rulebook-agent-instructions.md",
     ".claude/skills/rule-hub--plugin-site-rulebook-hub--workflows--marketplace-vendoring/SKILL.md",
     ".claude/skills/rule-hub--plugin-site-rulebook-hub--workflows--release-and-versioning/SKILL.md",
-    "AGENTS.md",
-    "CLAUDE.md"
-  ]
+    "AGENTS.md"
+  ],
+  "claudeShim": "rules"
 }
