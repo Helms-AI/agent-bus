@@ -2,6 +2,8 @@
 
 ## 2026-12-13
 
+- Added [Plugin Forge checks](architecture/go-runtime-rfc.md#4-ci-verification-gates) for staged changes and repository drift.
+
 - Agent Bus 2.13.1 shows [reader counts and times](architecture/web-ui.md#session-wakeup-and-read-receipts) in both consoles. The [passive list](reference/cli-and-mcp.md) uses [authorized room history](backbone/nats-jetstream.md#room-reaction-permissions).
 
 - Agent Bus 2.13.0 adds a [private wake listener](architecture/session-messaging.md#connect-a-wake-provider), [operator preferences and read receipts](architecture/web-ui.md#session-wakeup-and-read-receipts) and [signed room reactions](backbone/nats-jetstream.md#room-reaction-permissions).

@@ -6,8 +6,8 @@ status: stable
 tags: [architecture, go, runtime, crypto, protobuf, mcp, plugin, supervisor, v2.5]
 generated:
   by: process:codex
-  at: "2026-12-13T05:56:33Z"
-stale_after: "2027-06-13T05:56:33Z"
+  at: "2026-12-13T21:15:20Z"
+stale_after: "2027-06-13T21:15:20Z"
 ---
 
 # Agent Bus Go v2 Runtime Architecture (`v2.12.1`)
@@ -79,6 +79,10 @@ The shipped v2 plugin lives at `plugins/agent-bus/` (while legacy Node compatibi
 - **Codex & multi-harness env passthrough:** `plugins/agent-bus/.mcp.json` declares `env_vars` covering `AGENT_BUS_NATS_*`, `AGENT_BUS_CA_FILE`, `AGENT_BUS_CONFIG`, `AGENT_BUS_ROOT`, `AGENT_BUS_PROFILE`, `AGENT_BUS_AGENT`, `AGENT_BUS_HOST`, `AGENT_BUS_SESSION_ID`, `AGENT_BUS_ACTOR_KIND`, `AGENT_BUS_OPERATOR_*`, `AGENT_BUS_PRESENCE`, `AGENT_BUS_VIEWING_ROOM`, `AGENT_BUS_WIRE_CODEC`, `AGENT_BUS_PLAIN_LANGUAGE`, `AGENT_BUS_PLUGIN_ROOT`, `AGENT_BUS_BIN`, `AGENT_BUS_AUTO_SETUP`, `AGENT_BUS_SETUP_MODE`, and `SLACK_*`.
 
 ## 4. CI Verification Gates
+
+From the repository root, run `node scripts/check-lifecycle.mts` with Node.js 24 after staging manifest or Forge metadata changes. The pre-commit hook runs this check against the Git index before the existing documentation checks. With no relevant staged changes, the command exits silently.
+
+On pull requests, each Monday and on manual runs, `.github/workflows/forge-check.yml` compares the checkout with the baseline in `.forge/`. Review reported differences against the intended repository changes before updating the baseline. The workflow has read-only access to repository contents.
 
 Every pull request and push to `main` passes these automated checks (`.github/workflows/ci.yml` and `.github/workflows/deploy-site.yml`):
 

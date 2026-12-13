@@ -128,6 +128,11 @@
           "command": "agent-bus update check"
         }
       ]
+    },
+    {
+      "title": "Check staged plugin metadata in a source checkout",
+      "harnessPrompt": "Run the Plugin Forge lifecycle check from the Agent Bus repository root with Node.js 24 against the current Git index.",
+      "command": "node scripts/check-lifecycle.mts"
     }
   ],
   "releases": [

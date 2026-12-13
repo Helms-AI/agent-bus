@@ -3,6 +3,10 @@ set -eu
 
 REPO_ROOT="$(git rev-parse --show-toplevel)"
 
+if [ -f "$REPO_ROOT/scripts/check-lifecycle.mts" ]; then
+  node "$REPO_ROOT/scripts/check-lifecycle.mts"
+fi
+
 if [ -f "$REPO_ROOT/scripts/check-docs-precommit.mjs" ]; then
   node "$REPO_ROOT/scripts/check-docs-precommit.mjs"
 elif [ -f "$REPO_ROOT/site/scripts/check-docs-precommit.mjs" ]; then
