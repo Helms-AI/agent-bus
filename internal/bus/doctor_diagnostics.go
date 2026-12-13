@@ -18,12 +18,12 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/ryanhelms/agent-bus/internal/adapters"
-	"github.com/ryanhelms/agent-bus/internal/config"
-	"github.com/ryanhelms/agent-bus/internal/enroll"
-	"github.com/ryanhelms/agent-bus/internal/secrets"
-	"github.com/ryanhelms/agent-bus/internal/spi"
-	"github.com/ryanhelms/agent-bus/internal/version"
+	"github.com/Helms-AI/agent-bus/internal/adapters"
+	"github.com/Helms-AI/agent-bus/internal/config"
+	"github.com/Helms-AI/agent-bus/internal/enroll"
+	"github.com/Helms-AI/agent-bus/internal/secrets"
+	"github.com/Helms-AI/agent-bus/internal/spi"
+	"github.com/Helms-AI/agent-bus/internal/version"
 )
 
 // HarnessInfo summarizes whether an AI coding harness is installed on the host

@@ -9,9 +9,9 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/ryanhelms/agent-bus/internal/config"
-	"github.com/ryanhelms/agent-bus/internal/natsutil"
-	"github.com/ryanhelms/agent-bus/internal/tlsutil"
+	"github.com/Helms-AI/agent-bus/internal/config"
+	"github.com/Helms-AI/agent-bus/internal/natsutil"
+	"github.com/Helms-AI/agent-bus/internal/tlsutil"
 )
 
 func TestIsolatedPoolCredentialScope(t *testing.T) {

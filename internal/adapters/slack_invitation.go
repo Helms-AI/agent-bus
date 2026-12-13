@@ -6,8 +6,8 @@ import (
 	"regexp"
 	"time"
 
-	buserr "github.com/ryanhelms/agent-bus/internal/errors"
-	"github.com/ryanhelms/agent-bus/internal/invitation"
+	buserr "github.com/Helms-AI/agent-bus/internal/errors"
+	"github.com/Helms-AI/agent-bus/internal/invitation"
 )
 
 var slackDirectID = regexp.MustCompile(`^D[A-Z0-9]{6,20}$`)

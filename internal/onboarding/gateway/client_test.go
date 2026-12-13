@@ -15,8 +15,8 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"github.com/ryanhelms/agent-bus/internal/invitation"
-	"github.com/ryanhelms/agent-bus/internal/tlsutil"
+	"github.com/Helms-AI/agent-bus/internal/invitation"
+	"github.com/Helms-AI/agent-bus/internal/tlsutil"
 )
 
 // Use the shipped client against the shipped handler. Only the private

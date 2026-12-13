@@ -11,10 +11,10 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/ryanhelms/agent-bus/internal/canonical"
-	"github.com/ryanhelms/agent-bus/internal/errors"
-	"github.com/ryanhelms/agent-bus/internal/natsutil"
-	"github.com/ryanhelms/agent-bus/internal/state"
+	"github.com/Helms-AI/agent-bus/internal/canonical"
+	"github.com/Helms-AI/agent-bus/internal/errors"
+	"github.com/Helms-AI/agent-bus/internal/natsutil"
+	"github.com/Helms-AI/agent-bus/internal/state"
 )
 
 // Directory abstracts CAS storage for session registrations & identity records.

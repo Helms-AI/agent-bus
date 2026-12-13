@@ -7,9 +7,9 @@ import (
 
 	"github.com/nats-io/nkeys"
 
-	"github.com/ryanhelms/agent-bus/internal/crypto"
-	buserr "github.com/ryanhelms/agent-bus/internal/errors"
-	agentbusv2 "github.com/ryanhelms/agent-bus/internal/gen/agentbus/v2"
+	"github.com/Helms-AI/agent-bus/internal/crypto"
+	buserr "github.com/Helms-AI/agent-bus/internal/errors"
+	agentbusv2 "github.com/Helms-AI/agent-bus/internal/gen/agentbus/v2"
 )
 
 const (

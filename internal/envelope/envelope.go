@@ -18,10 +18,10 @@ import (
 
 	"golang.org/x/text/unicode/norm"
 
-	"github.com/ryanhelms/agent-bus/internal/canonical"
-	"github.com/ryanhelms/agent-bus/internal/crypto"
-	"github.com/ryanhelms/agent-bus/internal/errors"
-	"github.com/ryanhelms/agent-bus/internal/markers"
+	"github.com/Helms-AI/agent-bus/internal/canonical"
+	"github.com/Helms-AI/agent-bus/internal/crypto"
+	"github.com/Helms-AI/agent-bus/internal/errors"
+	"github.com/Helms-AI/agent-bus/internal/markers"
 )
 
 const (

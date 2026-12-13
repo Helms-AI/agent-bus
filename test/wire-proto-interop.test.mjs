@@ -582,7 +582,7 @@ import (
 	"io"
 	"os"
 
-	v2 "github.com/ryanhelms/agent-bus/internal/gen/agentbus/v2"
+	v2 "github.com/Helms-AI/agent-bus/internal/gen/agentbus/v2"
 )
 
 type Input struct {

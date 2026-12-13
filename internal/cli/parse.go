@@ -9,11 +9,11 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/ryanhelms/agent-bus/internal/bus"
-	buserr "github.com/ryanhelms/agent-bus/internal/errors"
-	"github.com/ryanhelms/agent-bus/internal/identity"
-	"github.com/ryanhelms/agent-bus/internal/mcp"
-	"github.com/ryanhelms/agent-bus/internal/secrets"
+	"github.com/Helms-AI/agent-bus/internal/bus"
+	buserr "github.com/Helms-AI/agent-bus/internal/errors"
+	"github.com/Helms-AI/agent-bus/internal/identity"
+	"github.com/Helms-AI/agent-bus/internal/mcp"
+	"github.com/Helms-AI/agent-bus/internal/secrets"
 )
 
 // Exit codes aligned with Node v1.4.0 CLI contract.

@@ -1,5 +1,5 @@
 {
-  "$comment": "Read by ryanhelms/marketplace's vendor workflow: test here, then copy the output paths to the marketplace's plugins/agent-bus/. keepVersion: the launcher in .mcp.json pins this version and a digest of the runtime, so plugin.json keeps its version. test/ is not shipped.",
+  "$comment": "Read by Helms-AI/marketplace's vendor workflow: test here, then copy the output paths to the marketplace's plugins/agent-bus/. keepVersion: the launcher in .mcp.json pins this version and a digest of the runtime, so plugin.json keeps its version. test/ is not shipped.",
   "enabled": true,
   "keepVersion": true,
   "test": "node scripts/build-mcp-manifest.mjs --check && npm test",

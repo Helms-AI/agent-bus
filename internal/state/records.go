@@ -14,9 +14,9 @@ import (
 	"sync"
 	"time"
 
-	"github.com/ryanhelms/agent-bus/internal/envelope"
-	"github.com/ryanhelms/agent-bus/internal/errors"
-	"github.com/ryanhelms/agent-bus/internal/markers"
+	"github.com/Helms-AI/agent-bus/internal/envelope"
+	"github.com/Helms-AI/agent-bus/internal/errors"
+	"github.com/Helms-AI/agent-bus/internal/markers"
 )
 
 const (

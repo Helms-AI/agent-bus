@@ -8,7 +8,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/ryanhelms/agent-bus/internal/extensions"
+	"github.com/Helms-AI/agent-bus/internal/extensions"
 )
 
 func TestPackWithoutBus(t *testing.T) {

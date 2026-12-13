@@ -3,8 +3,8 @@ package mcp
 import (
 	"context"
 
-	"github.com/ryanhelms/agent-bus/internal/bus"
-	"github.com/ryanhelms/agent-bus/internal/envelope"
+	"github.com/Helms-AI/agent-bus/internal/bus"
+	"github.com/Helms-AI/agent-bus/internal/envelope"
 )
 
 func registerGuestStatus(reg *ToolRegistry, opts ServerOptions) {

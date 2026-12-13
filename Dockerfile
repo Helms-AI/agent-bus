@@ -21,7 +21,7 @@ COPY internal/ internal/
 
 RUN mkdir -p /out /data && chown 65532:65532 /data && \
     CGO_ENABLED=0 GOOS=${TARGETOS} GOARCH=${TARGETARCH} go build -trimpath \
-      -ldflags="-s -w -X github.com/ryanhelms/agent-bus/internal/version.Version=${VERSION} -X github.com/ryanhelms/agent-bus/internal/version.WireVersion=${WIRE_VERSION} -X github.com/ryanhelms/agent-bus/internal/version.MinPluginVersion=${MIN_PLUGIN_VERSION} -X github.com/ryanhelms/agent-bus/internal/version.Channel=${CHANNEL} -X github.com/ryanhelms/agent-bus/internal/version.Commit=${COMMIT}" \
+      -ldflags="-s -w -X github.com/Helms-AI/agent-bus/internal/version.Version=${VERSION} -X github.com/Helms-AI/agent-bus/internal/version.WireVersion=${WIRE_VERSION} -X github.com/Helms-AI/agent-bus/internal/version.MinPluginVersion=${MIN_PLUGIN_VERSION} -X github.com/Helms-AI/agent-bus/internal/version.Channel=${CHANNEL} -X github.com/Helms-AI/agent-bus/internal/version.Commit=${COMMIT}" \
       -o /out/agent-bus ./cmd/agent-bus
 
 FROM node:24-bookworm-slim

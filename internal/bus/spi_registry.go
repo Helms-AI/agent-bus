@@ -1,6 +1,6 @@
 package bus
 
-import "github.com/ryanhelms/agent-bus/internal/spi"
+import "github.com/Helms-AI/agent-bus/internal/spi"
 
 // UnregisterDefaultSPIProviders removes only Agent Bus provider descriptors.
 func UnregisterDefaultSPIProviders(env map[string]string) (spi.Removal, error) {

@@ -6,8 +6,8 @@ import (
 	"path/filepath"
 	"sync"
 
-	"github.com/ryanhelms/agent-bus/internal/envelope"
-	"github.com/ryanhelms/agent-bus/internal/errors"
+	"github.com/Helms-AI/agent-bus/internal/envelope"
+	"github.com/Helms-AI/agent-bus/internal/errors"
 )
 
 // Runtime encapsulates session-level protocol loading, reload synchronization, and send/receive verification.

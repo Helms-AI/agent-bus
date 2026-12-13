@@ -23,4 +23,4 @@ paths:
   - Every internal relative Markdown link must resolve inside `docs/`, and any `sources[].id` citation must have a matching `docs/sources/<id>.md`.
 - **Read-only mounts (`deploy.config.json` `docs.mounts`):**
   - Mount OKF knowledge bases with `kind: "okf"`, runtime reference trees with `kind: "markdown-tree"`, and shipped skills/commands/agents with `kind: "plugin-components"`.
-- **CI gate:** Run `npm run validate:deploy` (which runs `@ryanhelms/docs/check` — OKF `checkBundle()` with 0 errors + `vendor.json`-aware loose-doc check) and `npm run build` before committing.
+- **CI gate:** Run `npm run validate:deploy` (which runs `@helms-ai/docs/check` — OKF `checkBundle()` with 0 errors + `vendor.json`-aware loose-doc check) and `npm run build` before committing.

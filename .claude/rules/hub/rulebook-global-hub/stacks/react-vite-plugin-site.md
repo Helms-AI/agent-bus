@@ -13,9 +13,9 @@ paths:
 
 # React + Vite Plugin Website Standards
 
-- Depend on `@ryanhelms/tokens`, `@ryanhelms/ui`, and `@ryanhelms/docs` from GitHub Packages (`https://npm.pkg.github.com`) by default; ship `.npmrc` with `@ryanhelms:registry=https://npm.pkg.github.com` and `//npm.pkg.github.com/:_authToken=${NODE_AUTH_TOKEN}`.
-- Keep all `@ryanhelms/*` org dependencies synchronized automatically via the repo-local `.github/workflows/sync-ryanhelms-deps.yml` and local `scripts/sync-ryanhelms-deps.mjs` (triggered by `repository_dispatch: ryanhelms-package-published`, daily schedule, and Dependabot).
-- Compose plugin sites with `<PluginSiteTemplate />` from `@ryanhelms/ui` and `<DocsBrowser />` + `pluginDocs()` from `@ryanhelms/docs`, exposing a persistent **Documentation** (`/docs`) header link and SPA fallback (`wrangler.jsonc` `not_found_handling: "single-page-application"`).
+- Depend on `@helms-ai/tokens`, `@helms-ai/ui`, and `@helms-ai/docs` from GitHub Packages (`https://npm.pkg.github.com`) by default; ship `.npmrc` with `@helms-ai:registry=https://npm.pkg.github.com` and `//npm.pkg.github.com/:_authToken=${NODE_AUTH_TOKEN}`.
+- Keep all `@helms-ai/*` org dependencies synchronized automatically via the repo-local `.github/workflows/sync-ryanhelms-deps.yml` and local `scripts/sync-ryanhelms-deps.mjs` (triggered by `repository_dispatch: ryanhelms-package-published`, daily schedule, or manual dispatch).
+- Compose plugin sites with `<PluginSiteTemplate />` from `@helms-ai/ui` and `<DocsBrowser />` + `pluginDocs()` from `@helms-ai/docs`, exposing a persistent **Documentation** (`/docs`) header link and SPA fallback (`wrangler.jsonc` `not_found_handling: "single-page-application"`).
 - Drive plugin copy, install commands, capabilities, and release notes from `plugin.site.json`, and keep all repo-specific deployment and `docs` mount parameters in `deploy.config.json`.
 - Name site Vitest test files `*.spec.ts(x)` (never `*.test.ts(x)`) so `claude plugin test .` stays isolated from Vite/jsdom tests.
 - Ship `scripts/check-rules.mjs`, `scripts/check-docs-precommit.mjs`, `.githooks/pre-commit`, and `"hooks:install"` so rulebook sync and pre-commit docs checks work identically in standalone and nested `site/` layouts.

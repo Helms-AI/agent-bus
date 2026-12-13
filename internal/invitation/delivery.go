@@ -11,8 +11,8 @@ import (
 	"sync"
 	"time"
 
-	buserr "github.com/ryanhelms/agent-bus/internal/errors"
-	"github.com/ryanhelms/agent-bus/internal/secrets"
+	buserr "github.com/Helms-AI/agent-bus/internal/errors"
+	"github.com/Helms-AI/agent-bus/internal/secrets"
 )
 
 // Carrier sends only the reviewed invitation text to a single destination.

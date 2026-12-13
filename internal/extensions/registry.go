@@ -5,9 +5,9 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/ryanhelms/agent-bus/internal/adapters"
-	"github.com/ryanhelms/agent-bus/internal/envelope"
-	buserr "github.com/ryanhelms/agent-bus/internal/errors"
+	"github.com/Helms-AI/agent-bus/internal/adapters"
+	"github.com/Helms-AI/agent-bus/internal/envelope"
+	buserr "github.com/Helms-AI/agent-bus/internal/errors"
 )
 
 // FactoryDeps supplies optional host/environment dependencies when instantiating extensions from config.

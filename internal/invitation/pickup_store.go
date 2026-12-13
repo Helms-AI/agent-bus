@@ -14,11 +14,11 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/ryanhelms/agent-bus/internal/config"
-	buserr "github.com/ryanhelms/agent-bus/internal/errors"
-	"github.com/ryanhelms/agent-bus/internal/identity"
-	"github.com/ryanhelms/agent-bus/internal/natsutil"
-	"github.com/ryanhelms/agent-bus/internal/secrets"
+	"github.com/Helms-AI/agent-bus/internal/config"
+	buserr "github.com/Helms-AI/agent-bus/internal/errors"
+	"github.com/Helms-AI/agent-bus/internal/identity"
+	"github.com/Helms-AI/agent-bus/internal/natsutil"
+	"github.com/Helms-AI/agent-bus/internal/secrets"
 )
 
 const maxPickupSize = 512

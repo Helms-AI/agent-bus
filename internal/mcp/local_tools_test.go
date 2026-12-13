@@ -11,10 +11,10 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/ryanhelms/agent-bus/internal/config"
-	"github.com/ryanhelms/agent-bus/internal/identity"
-	"github.com/ryanhelms/agent-bus/internal/spi"
-	"github.com/ryanhelms/agent-bus/internal/version"
+	"github.com/Helms-AI/agent-bus/internal/config"
+	"github.com/Helms-AI/agent-bus/internal/identity"
+	"github.com/Helms-AI/agent-bus/internal/spi"
+	"github.com/Helms-AI/agent-bus/internal/version"
 )
 
 // Send JSON-RPC fixtures through the public schema and decode the wire result.

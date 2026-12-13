@@ -8,7 +8,7 @@ import (
 	"strings"
 	"time"
 
-	buserr "github.com/ryanhelms/agent-bus/internal/errors"
+	buserr "github.com/Helms-AI/agent-bus/internal/errors"
 )
 
 // RuntimeCapability describes one runtime driver or interpreter detected on this supervisor node.

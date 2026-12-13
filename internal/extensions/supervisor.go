@@ -18,13 +18,13 @@ import (
 
 	"github.com/nats-io/nats.go"
 
-	buserr "github.com/ryanhelms/agent-bus/internal/errors"
-	"github.com/ryanhelms/agent-bus/internal/events"
-	"github.com/ryanhelms/agent-bus/internal/identity"
-	"github.com/ryanhelms/agent-bus/internal/natsutil"
-	"github.com/ryanhelms/agent-bus/internal/protocol"
-	"github.com/ryanhelms/agent-bus/internal/secrets"
-	"github.com/ryanhelms/agent-bus/internal/version"
+	buserr "github.com/Helms-AI/agent-bus/internal/errors"
+	"github.com/Helms-AI/agent-bus/internal/events"
+	"github.com/Helms-AI/agent-bus/internal/identity"
+	"github.com/Helms-AI/agent-bus/internal/natsutil"
+	"github.com/Helms-AI/agent-bus/internal/protocol"
+	"github.com/Helms-AI/agent-bus/internal/secrets"
+	"github.com/Helms-AI/agent-bus/internal/version"
 )
 
 // FSMState represents an extension's observed lifecycle state inside ExtensionSupervisor.

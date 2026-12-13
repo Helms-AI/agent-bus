@@ -7,12 +7,12 @@ import (
 	"regexp"
 	"strings"
 
-	"github.com/ryanhelms/agent-bus/internal/canonical"
-	"github.com/ryanhelms/agent-bus/internal/config"
-	"github.com/ryanhelms/agent-bus/internal/envelope"
-	buserr "github.com/ryanhelms/agent-bus/internal/errors"
-	"github.com/ryanhelms/agent-bus/internal/identity"
-	"github.com/ryanhelms/agent-bus/internal/natsutil"
+	"github.com/Helms-AI/agent-bus/internal/canonical"
+	"github.com/Helms-AI/agent-bus/internal/config"
+	"github.com/Helms-AI/agent-bus/internal/envelope"
+	buserr "github.com/Helms-AI/agent-bus/internal/errors"
+	"github.com/Helms-AI/agent-bus/internal/identity"
+	"github.com/Helms-AI/agent-bus/internal/natsutil"
 )
 
 // Connection keeps provisioning explicitly false even for clients that default to creating

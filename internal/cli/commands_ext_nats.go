@@ -11,13 +11,13 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/ryanhelms/agent-bus/internal/authority"
-	"github.com/ryanhelms/agent-bus/internal/bus"
-	"github.com/ryanhelms/agent-bus/internal/config"
-	buserr "github.com/ryanhelms/agent-bus/internal/errors"
-	"github.com/ryanhelms/agent-bus/internal/extensions"
-	"github.com/ryanhelms/agent-bus/internal/natsutil"
-	"github.com/ryanhelms/agent-bus/internal/secrets"
+	"github.com/Helms-AI/agent-bus/internal/authority"
+	"github.com/Helms-AI/agent-bus/internal/bus"
+	"github.com/Helms-AI/agent-bus/internal/config"
+	buserr "github.com/Helms-AI/agent-bus/internal/errors"
+	"github.com/Helms-AI/agent-bus/internal/extensions"
+	"github.com/Helms-AI/agent-bus/internal/natsutil"
+	"github.com/Helms-AI/agent-bus/internal/secrets"
 )
 
 func cmdExtension(ctx context.Context, rt *Runtime, rest []string, flags ParsedFlags) (int, error) {

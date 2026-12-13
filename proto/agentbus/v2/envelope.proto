@@ -2,7 +2,7 @@ syntax = "proto3";
 
 package agentbus.v2;
 
-option go_package = "github.com/ryanhelms/agent-bus/internal/gen/agentbus/v2;agentbusv2";
+option go_package = "github.com/Helms-AI/agent-bus/internal/gen/agentbus/v2;agentbusv2";
 
 // Needs describes the reply obligation requested by an envelope sender.
 enum Needs {

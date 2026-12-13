@@ -3,8 +3,8 @@ package bus
 import (
 	"testing"
 
-	"github.com/ryanhelms/agent-bus/internal/adapters"
-	"github.com/ryanhelms/agent-bus/internal/router"
+	"github.com/Helms-AI/agent-bus/internal/adapters"
+	"github.com/Helms-AI/agent-bus/internal/router"
 )
 
 func TestRecoveredMentionsRequireFreshAdmission(t *testing.T) {

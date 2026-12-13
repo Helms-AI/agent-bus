@@ -11,8 +11,8 @@ import (
 
 	"github.com/nats-io/nats.go"
 
-	buserr "github.com/ryanhelms/agent-bus/internal/errors"
-	"github.com/ryanhelms/agent-bus/internal/natsutil"
+	buserr "github.com/Helms-AI/agent-bus/internal/errors"
+	"github.com/Helms-AI/agent-bus/internal/natsutil"
 )
 
 const DefaultNatsProtocolBucket = "AGENT_BUS_PROTOCOL"

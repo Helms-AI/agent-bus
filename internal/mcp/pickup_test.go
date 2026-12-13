@@ -19,11 +19,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Helms-AI/agent-bus/internal/cli"
+	"github.com/Helms-AI/agent-bus/internal/invitation"
+	"github.com/Helms-AI/agent-bus/internal/natsutil"
+	"github.com/Helms-AI/agent-bus/internal/tlsutil"
 	natsserver "github.com/nats-io/nats-server/v2/server"
-	"github.com/ryanhelms/agent-bus/internal/cli"
-	"github.com/ryanhelms/agent-bus/internal/invitation"
-	"github.com/ryanhelms/agent-bus/internal/natsutil"
-	"github.com/ryanhelms/agent-bus/internal/tlsutil"
 )
 
 func TestPickupWithChatAndCLIThenVerifyMailbox(t *testing.T) {

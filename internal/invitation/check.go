@@ -10,11 +10,11 @@ import (
 	"regexp"
 	"slices"
 
-	"github.com/ryanhelms/agent-bus/internal/canonical"
-	"github.com/ryanhelms/agent-bus/internal/config"
-	"github.com/ryanhelms/agent-bus/internal/envelope"
-	buserr "github.com/ryanhelms/agent-bus/internal/errors"
-	"github.com/ryanhelms/agent-bus/internal/natsutil"
+	"github.com/Helms-AI/agent-bus/internal/canonical"
+	"github.com/Helms-AI/agent-bus/internal/config"
+	"github.com/Helms-AI/agent-bus/internal/envelope"
+	buserr "github.com/Helms-AI/agent-bus/internal/errors"
+	"github.com/Helms-AI/agent-bus/internal/natsutil"
 )
 
 // CheckOptions names an isolated profile and the independently confirmed

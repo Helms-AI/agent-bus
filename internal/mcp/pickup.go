@@ -3,9 +3,9 @@ package mcp
 import (
 	"context"
 
-	"github.com/ryanhelms/agent-bus/internal/config"
-	buserr "github.com/ryanhelms/agent-bus/internal/errors"
-	"github.com/ryanhelms/agent-bus/internal/invitation"
+	"github.com/Helms-AI/agent-bus/internal/config"
+	buserr "github.com/Helms-AI/agent-bus/internal/errors"
+	"github.com/Helms-AI/agent-bus/internal/invitation"
 )
 
 type pickupInput struct {

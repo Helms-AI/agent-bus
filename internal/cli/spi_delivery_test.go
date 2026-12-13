@@ -14,7 +14,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/ryanhelms/agent-bus/internal/spi"
+	"github.com/Helms-AI/agent-bus/internal/spi"
 )
 
 // The hybrid descriptor launches this test binary as a fresh spi exec

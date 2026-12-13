@@ -10,8 +10,8 @@ import (
 	"strings"
 	"time"
 
+	buserr "github.com/Helms-AI/agent-bus/internal/errors"
 	"github.com/nats-io/nats.go"
-	buserr "github.com/ryanhelms/agent-bus/internal/errors"
 )
 
 var inviteHostLabel = regexp.MustCompile(`^[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?$`)

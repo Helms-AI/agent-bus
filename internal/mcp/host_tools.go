@@ -7,9 +7,9 @@ import (
 	"path/filepath"
 	"slices"
 
-	buserr "github.com/ryanhelms/agent-bus/internal/errors"
-	"github.com/ryanhelms/agent-bus/internal/invitation"
-	"github.com/ryanhelms/agent-bus/internal/onboarding/host"
+	buserr "github.com/Helms-AI/agent-bus/internal/errors"
+	"github.com/Helms-AI/agent-bus/internal/invitation"
+	"github.com/Helms-AI/agent-bus/internal/onboarding/host"
 )
 
 type provisionInput struct {

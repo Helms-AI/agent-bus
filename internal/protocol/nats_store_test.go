@@ -10,8 +10,8 @@ import (
 
 	natsserver "github.com/nats-io/nats-server/v2/server"
 
-	buserr "github.com/ryanhelms/agent-bus/internal/errors"
-	"github.com/ryanhelms/agent-bus/internal/natsutil"
+	buserr "github.com/Helms-AI/agent-bus/internal/errors"
+	"github.com/Helms-AI/agent-bus/internal/natsutil"
 )
 
 func startProtocolTestNats(t *testing.T) (string, func()) {

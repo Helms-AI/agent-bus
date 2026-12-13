@@ -3,8 +3,8 @@ package cli
 import (
 	"context"
 
-	"github.com/ryanhelms/agent-bus/internal/onboarding/gateway"
-	"github.com/ryanhelms/agent-bus/internal/onboarding/host"
+	"github.com/Helms-AI/agent-bus/internal/onboarding/gateway"
+	"github.com/Helms-AI/agent-bus/internal/onboarding/host"
 )
 
 func cmdHost(ctx context.Context, rt *Runtime, args []string) error {

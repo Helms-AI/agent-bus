@@ -13,8 +13,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/ryanhelms/agent-bus/internal/cli"
-	"github.com/ryanhelms/agent-bus/internal/onboarding/host"
+	"github.com/Helms-AI/agent-bus/internal/cli"
+	"github.com/Helms-AI/agent-bus/internal/onboarding/host"
 )
 
 // The host starts the same executable for authority and local CLI sessions.

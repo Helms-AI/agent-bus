@@ -64,7 +64,7 @@ export function resolveVersionMeta(siteRoot = process.cwd(), env = process.env) 
   const commit = (env.VITE_GIT_SHA || env.GITHUB_SHA || tryGit('git rev-parse --short HEAD', siteRoot) || 'dev').slice(0, 7);
   const builtAt = env.VITE_BUILD_DATE || tryGit('git log -1 --format=%cI', siteRoot) || new Date().toISOString();
   const tag = env.VITE_RELEASE_TAG || `v${version}`;
-  const marketplace = siteConfig?.marketplace || 'ryanhelms/marketplace';
+  const marketplace = siteConfig?.marketplace || 'Helms-AI/marketplace';
 
   return {
     name,

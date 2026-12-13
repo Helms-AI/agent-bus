@@ -8,7 +8,7 @@ import (
 	"os"
 	"path/filepath"
 
-	buserr "github.com/ryanhelms/agent-bus/internal/errors"
+	buserr "github.com/Helms-AI/agent-bus/internal/errors"
 )
 
 // InitOptions selects the user-local configuration and initial storage location.

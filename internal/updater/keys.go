@@ -9,8 +9,8 @@ import (
 	"encoding/hex"
 	"strings"
 
-	"github.com/ryanhelms/agent-bus/internal/crypto"
-	buserr "github.com/ryanhelms/agent-bus/internal/errors"
+	"github.com/Helms-AI/agent-bus/internal/crypto"
+	buserr "github.com/Helms-AI/agent-bus/internal/errors"
 )
 
 // DefaultReleasePublicKeyPEM embeds the canonical release verification public key (SPKI PEM).

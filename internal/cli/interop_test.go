@@ -14,9 +14,9 @@ import (
 	"time"
 
 	natsserver "github.com/nats-io/nats-server/v2/server"
-	"github.com/ryanhelms/agent-bus/internal/authority"
-	"github.com/ryanhelms/agent-bus/internal/identity"
-	"github.com/ryanhelms/agent-bus/internal/natsutil"
+	"github.com/Helms-AI/agent-bus/internal/authority"
+	"github.com/Helms-AI/agent-bus/internal/identity"
+	"github.com/Helms-AI/agent-bus/internal/natsutil"
 )
 
 func repoRootDir(t *testing.T) string {

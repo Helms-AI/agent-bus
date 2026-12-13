@@ -6,8 +6,8 @@ import (
 	"slices"
 	"sync"
 
-	buserr "github.com/ryanhelms/agent-bus/internal/errors"
-	"github.com/ryanhelms/agent-bus/internal/natsutil"
+	buserr "github.com/Helms-AI/agent-bus/internal/errors"
+	"github.com/Helms-AI/agent-bus/internal/natsutil"
 )
 
 // GuestLookup scopes a stored credential to a single isolated connection pool.

@@ -8,7 +8,7 @@ import (
 	"slices"
 	"testing"
 
-	buserr "github.com/ryanhelms/agent-bus/internal/errors"
+	buserr "github.com/Helms-AI/agent-bus/internal/errors"
 )
 
 func writeJSON(t *testing.T, p string, content string) string {

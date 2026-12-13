@@ -22,12 +22,12 @@ import (
 	"strings"
 	"time"
 
-	"github.com/ryanhelms/agent-bus/internal/bus"
-	"github.com/ryanhelms/agent-bus/internal/cli"
-	"github.com/ryanhelms/agent-bus/internal/config"
-	buserr "github.com/ryanhelms/agent-bus/internal/errors"
-	"github.com/ryanhelms/agent-bus/internal/secrets"
-	"github.com/ryanhelms/agent-bus/internal/version"
+	"github.com/Helms-AI/agent-bus/internal/bus"
+	"github.com/Helms-AI/agent-bus/internal/cli"
+	"github.com/Helms-AI/agent-bus/internal/config"
+	buserr "github.com/Helms-AI/agent-bus/internal/errors"
+	"github.com/Helms-AI/agent-bus/internal/secrets"
+	"github.com/Helms-AI/agent-bus/internal/version"
 )
 
 const (

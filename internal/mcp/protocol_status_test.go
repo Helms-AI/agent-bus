@@ -5,8 +5,8 @@ import (
 	"encoding/json"
 	"testing"
 
-	"github.com/ryanhelms/agent-bus/internal/bus"
-	"github.com/ryanhelms/agent-bus/internal/protocol"
+	"github.com/Helms-AI/agent-bus/internal/bus"
+	"github.com/Helms-AI/agent-bus/internal/protocol"
 )
 
 func TestProtocolStatusSelectsHighestSequenceReceiptPerSession(t *testing.T) {

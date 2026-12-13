@@ -13,9 +13,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/ryanhelms/agent-bus/internal/bus"
-	"github.com/ryanhelms/agent-bus/internal/cli"
-	"github.com/ryanhelms/agent-bus/internal/service"
+	"github.com/Helms-AI/agent-bus/internal/bus"
+	"github.com/Helms-AI/agent-bus/internal/cli"
+	"github.com/Helms-AI/agent-bus/internal/service"
 )
 
 func reserveFreeTCPPort(t *testing.T) int {

@@ -15,11 +15,11 @@ import (
 	"sync"
 	"time"
 
-	"github.com/ryanhelms/agent-bus/internal/envelope"
-	buserr "github.com/ryanhelms/agent-bus/internal/errors"
-	agentbusv2 "github.com/ryanhelms/agent-bus/internal/gen/agentbus/v2"
-	"github.com/ryanhelms/agent-bus/internal/secrets"
-	"github.com/ryanhelms/agent-bus/internal/wire"
+	"github.com/Helms-AI/agent-bus/internal/envelope"
+	buserr "github.com/Helms-AI/agent-bus/internal/errors"
+	agentbusv2 "github.com/Helms-AI/agent-bus/internal/gen/agentbus/v2"
+	"github.com/Helms-AI/agent-bus/internal/secrets"
+	"github.com/Helms-AI/agent-bus/internal/wire"
 )
 
 const (

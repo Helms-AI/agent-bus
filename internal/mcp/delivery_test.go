@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/ryanhelms/agent-bus/internal/invitation"
+	"github.com/Helms-AI/agent-bus/internal/invitation"
 )
 
 type sampleMessenger struct {

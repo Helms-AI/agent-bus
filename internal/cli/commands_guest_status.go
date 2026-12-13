@@ -5,9 +5,9 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/ryanhelms/agent-bus/internal/bus"
-	buserr "github.com/ryanhelms/agent-bus/internal/errors"
-	"github.com/ryanhelms/agent-bus/internal/identity"
+	"github.com/Helms-AI/agent-bus/internal/bus"
+	buserr "github.com/Helms-AI/agent-bus/internal/errors"
+	"github.com/Helms-AI/agent-bus/internal/identity"
 )
 
 func cmdGuestStatus(ctx context.Context, rt *Runtime, flags ParsedFlags) error {

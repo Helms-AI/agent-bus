@@ -4,8 +4,8 @@ import (
 	"context"
 	"time"
 
-	"github.com/ryanhelms/agent-bus/internal/enroll"
-	buserr "github.com/ryanhelms/agent-bus/internal/errors"
+	"github.com/Helms-AI/agent-bus/internal/enroll"
+	buserr "github.com/Helms-AI/agent-bus/internal/errors"
 )
 
 type ruleTemplateInput struct {

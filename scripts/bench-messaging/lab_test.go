@@ -17,7 +17,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/ryanhelms/agent-bus/internal/natsutil"
+	"github.com/Helms-AI/agent-bus/internal/natsutil"
 )
 
 // Reuse the broker's Alpine shell for clients. Mount only the freshly

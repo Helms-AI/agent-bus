@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/ryanhelms/agent-bus/internal/enroll"
+	"github.com/Helms-AI/agent-bus/internal/enroll"
 )
 
 func TestOperatorHandoffIsStaticAndReadOnly(t *testing.T) {

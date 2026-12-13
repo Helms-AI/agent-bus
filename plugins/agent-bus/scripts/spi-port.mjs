@@ -799,7 +799,7 @@ export function registerAgentBusSpiProviders({ env = process.env, pluginRoot, tr
         exec: messagingExec,
       }),
       health: { mode: "file-exists", path: healthPath },
-      metadata: { registeredBy: `ryanhelms/agent-bus@${version}` },
+      metadata: { registeredBy: `Helms-AI/agent-bus@${version}` },
     },
     {
       contract: CONTRACT_CONTEXT_PROVIDER,
@@ -813,7 +813,7 @@ export function registerAgentBusSpiProviders({ env = process.env, pluginRoot, tr
       transport: "exec",
       exec: { ...launch, timeoutMs: 3000 },
       health: { mode: "file-exists", path: healthPath },
-      metadata: { registeredBy: `ryanhelms/agent-bus@${version}` },
+      metadata: { registeredBy: `Helms-AI/agent-bus@${version}` },
     },
     {
       contract: CONTRACT_POLICY_GUARD,
@@ -827,7 +827,7 @@ export function registerAgentBusSpiProviders({ env = process.env, pluginRoot, tr
       transport: "exec",
       exec: { ...launch, timeoutMs: 2500 },
       health: { mode: "file-exists", path: healthPath },
-      metadata: { registeredBy: `ryanhelms/agent-bus@${version}` },
+      metadata: { registeredBy: `Helms-AI/agent-bus@${version}` },
     },
     {
       contract: CONTRACT_DLP_SANITIZER,
@@ -841,7 +841,7 @@ export function registerAgentBusSpiProviders({ env = process.env, pluginRoot, tr
       transport: "exec",
       exec: { ...launch, timeoutMs: 2500 },
       health: { mode: "file-exists", path: healthPath },
-      metadata: { registeredBy: `ryanhelms/agent-bus@${version}` },
+      metadata: { registeredBy: `Helms-AI/agent-bus@${version}` },
     },
   ];
   const files = [];

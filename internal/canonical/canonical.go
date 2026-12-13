@@ -13,7 +13,7 @@ import (
 	"strings"
 	"unicode/utf16"
 
-	buserr "github.com/ryanhelms/agent-bus/internal/errors"
+	buserr "github.com/Helms-AI/agent-bus/internal/errors"
 )
 
 // Undefined sentinel represents a JavaScript `undefined` field/element when passed explicitly.

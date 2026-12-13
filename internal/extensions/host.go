@@ -13,17 +13,17 @@ import (
 
 	"github.com/nats-io/nats.go"
 
-	"github.com/ryanhelms/agent-bus/internal/adapters"
-	"github.com/ryanhelms/agent-bus/internal/envelope"
-	buserr "github.com/ryanhelms/agent-bus/internal/errors"
-	"github.com/ryanhelms/agent-bus/internal/events"
-	agentbusv2 "github.com/ryanhelms/agent-bus/internal/gen/agentbus/v2"
-	"github.com/ryanhelms/agent-bus/internal/identity"
-	"github.com/ryanhelms/agent-bus/internal/interceptors"
-	"github.com/ryanhelms/agent-bus/internal/natsutil"
-	"github.com/ryanhelms/agent-bus/internal/protocol"
-	"github.com/ryanhelms/agent-bus/internal/secrets"
-	"github.com/ryanhelms/agent-bus/internal/wire"
+	"github.com/Helms-AI/agent-bus/internal/adapters"
+	"github.com/Helms-AI/agent-bus/internal/envelope"
+	buserr "github.com/Helms-AI/agent-bus/internal/errors"
+	"github.com/Helms-AI/agent-bus/internal/events"
+	agentbusv2 "github.com/Helms-AI/agent-bus/internal/gen/agentbus/v2"
+	"github.com/Helms-AI/agent-bus/internal/identity"
+	"github.com/Helms-AI/agent-bus/internal/interceptors"
+	"github.com/Helms-AI/agent-bus/internal/natsutil"
+	"github.com/Helms-AI/agent-bus/internal/protocol"
+	"github.com/Helms-AI/agent-bus/internal/secrets"
+	"github.com/Helms-AI/agent-bus/internal/wire"
 )
 
 const (

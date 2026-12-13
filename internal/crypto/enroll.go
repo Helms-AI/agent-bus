@@ -15,8 +15,8 @@ import (
 	"encoding/pem"
 	"strings"
 
+	buserr "github.com/Helms-AI/agent-bus/internal/errors"
 	"github.com/nats-io/nkeys"
-	buserr "github.com/ryanhelms/agent-bus/internal/errors"
 )
 
 const (

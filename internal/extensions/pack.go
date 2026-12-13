@@ -15,7 +15,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	buserr "github.com/ryanhelms/agent-bus/internal/errors"
+	buserr "github.com/Helms-AI/agent-bus/internal/errors"
 )
 
 // PackOptions selects a single-file extension source and a new release directory.

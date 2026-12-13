@@ -15,7 +15,7 @@ Thin, text-only multi-harness plugin for **`agent-bus`**, a strictly transport-o
 ## Install for Claude Code
 
 ```sh
-claude plugin marketplace add ryanhelms/marketplace
+claude plugin marketplace add Helms-AI/marketplace
 claude plugin install agent-bus@ryanhelms
 ```
 

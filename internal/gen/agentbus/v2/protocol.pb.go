@@ -693,8 +693,8 @@ const file_agentbus_v2_protocol_proto_rawDesc = "" +
 	"created_at\x18\t \x01(\tR\tcreatedAt\x12\x1d\n" +
 	"\n" +
 	"updated_at\x18\n" +
-	" \x01(\tR\tupdatedAtB\xb1\x01\n" +
-	"\x0fcom.agentbus.v2B\rProtocolProtoP\x01ZBgithub.com/ryanhelms/agent-bus/internal/gen/agentbus/v2;agentbusv2\xa2\x02\x03AXX\xaa\x02\vAgentbus.V2\xca\x02\vAgentbus\\V2\xe2\x02\x17Agentbus\\V2\\GPBMetadata\xea\x02\fAgentbus::V2b\x06proto3"
+	" \x01(\tR\tupdatedAtB\xb0\x01\n" +
+	"\x0fcom.agentbus.v2B\rProtocolProtoP\x01ZAgithub.com/Helms-AI/agent-bus/internal/gen/agentbus/v2;agentbusv2\xa2\x02\x03AXX\xaa\x02\vAgentbus.V2\xca\x02\vAgentbus\\V2\xe2\x02\x17Agentbus\\V2\\GPBMetadata\xea\x02\fAgentbus::V2b\x06proto3"
 
 var (
 	file_agentbus_v2_protocol_proto_rawDescOnce sync.Once

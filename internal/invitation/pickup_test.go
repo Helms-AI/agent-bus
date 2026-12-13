@@ -19,7 +19,7 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"github.com/ryanhelms/agent-bus/internal/tlsutil"
+	"github.com/Helms-AI/agent-bus/internal/tlsutil"
 )
 
 type pickupFixture struct {

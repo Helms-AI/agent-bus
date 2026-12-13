@@ -10,9 +10,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/ryanhelms/agent-bus/internal/envelope"
-	"github.com/ryanhelms/agent-bus/internal/router"
-	"github.com/ryanhelms/agent-bus/internal/spi"
+	"github.com/Helms-AI/agent-bus/internal/envelope"
+	"github.com/Helms-AI/agent-bus/internal/router"
+	"github.com/Helms-AI/agent-bus/internal/spi"
 )
 
 // A checkpoint only selects positions. It grants no access and never advances

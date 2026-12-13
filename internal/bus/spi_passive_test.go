@@ -3,7 +3,7 @@ package bus
 import (
 	"testing"
 
-	"github.com/ryanhelms/agent-bus/internal/spi"
+	"github.com/Helms-AI/agent-bus/internal/spi"
 )
 
 func TestPassiveSessionRefusesMessagingWrites(t *testing.T) {

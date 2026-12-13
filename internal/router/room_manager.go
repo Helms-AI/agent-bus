@@ -11,12 +11,12 @@ import (
 	"strings"
 	"time"
 
-	"github.com/ryanhelms/agent-bus/internal/adapters"
-	"github.com/ryanhelms/agent-bus/internal/envelope"
-	"github.com/ryanhelms/agent-bus/internal/errors"
-	"github.com/ryanhelms/agent-bus/internal/identity"
-	"github.com/ryanhelms/agent-bus/internal/secrets"
-	"github.com/ryanhelms/agent-bus/internal/state"
+	"github.com/Helms-AI/agent-bus/internal/adapters"
+	"github.com/Helms-AI/agent-bus/internal/envelope"
+	"github.com/Helms-AI/agent-bus/internal/errors"
+	"github.com/Helms-AI/agent-bus/internal/identity"
+	"github.com/Helms-AI/agent-bus/internal/secrets"
+	"github.com/Helms-AI/agent-bus/internal/state"
 )
 
 // RoomConfig mirrors `config.rooms` policy rules.

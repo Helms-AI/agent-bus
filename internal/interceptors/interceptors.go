@@ -9,7 +9,7 @@ import (
 	"sort"
 	"sync"
 
-	"github.com/ryanhelms/agent-bus/internal/errors"
+	"github.com/Helms-AI/agent-bus/internal/errors"
 )
 
 // Slot defines a single named stage in an InterceptorPipeline.

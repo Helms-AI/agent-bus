@@ -13,9 +13,9 @@ import (
 	"sync"
 	"time"
 
-	"github.com/ryanhelms/agent-bus/internal/crypto"
-	"github.com/ryanhelms/agent-bus/internal/errors"
-	"github.com/ryanhelms/agent-bus/internal/natsutil"
+	"github.com/Helms-AI/agent-bus/internal/crypto"
+	"github.com/Helms-AI/agent-bus/internal/errors"
+	"github.com/Helms-AI/agent-bus/internal/natsutil"
 )
 
 // ActivationRecord represents a verified protocol state in the chain (or genesis sequence 0).

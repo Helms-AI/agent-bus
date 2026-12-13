@@ -13,9 +13,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/ryanhelms/agent-bus/internal/identity"
-	"github.com/ryanhelms/agent-bus/internal/plainenglish"
-	"github.com/ryanhelms/agent-bus/internal/spi"
+	"github.com/Helms-AI/agent-bus/internal/identity"
+	"github.com/Helms-AI/agent-bus/internal/plainenglish"
+	"github.com/Helms-AI/agent-bus/internal/spi"
 )
 
 func TestAgentMessagingProvider110Operations(t *testing.T) {

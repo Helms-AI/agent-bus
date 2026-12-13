@@ -212,7 +212,7 @@
   },
   "room_refs": {
     "valid_refs": [
-      "https://github.com/ryanhelms/agent-bus/issues/1",
+      "https://github.com/Helms-AI/agent-bus/issues/1",
       "git:branch/agent/alpha"
     ],
     "invalid_space_error_code": "bad_room_refs"

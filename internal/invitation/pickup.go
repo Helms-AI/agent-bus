@@ -12,8 +12,8 @@ import (
 	"strconv"
 	"time"
 
-	buserr "github.com/ryanhelms/agent-bus/internal/errors"
-	"github.com/ryanhelms/agent-bus/internal/natsutil"
+	buserr "github.com/Helms-AI/agent-bus/internal/errors"
+	"github.com/Helms-AI/agent-bus/internal/natsutil"
 )
 
 // PickupResult is safe for chat. The credential is never part of any result.

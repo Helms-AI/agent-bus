@@ -1,4 +1,4 @@
-module github.com/ryanhelms/agent-bus
+module github.com/Helms-AI/agent-bus
 
 go 1.27.3
 

@@ -12,7 +12,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/ryanhelms/agent-bus/internal/spi"
+	"github.com/Helms-AI/agent-bus/internal/spi"
 )
 
 // ConfigDirSpec describes where a harness stores plugin/session configuration on disk.

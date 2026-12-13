@@ -5,7 +5,7 @@ import (
 	"strings"
 	"unicode/utf16"
 
-	"github.com/ryanhelms/agent-bus/internal/markers"
+	"github.com/Helms-AI/agent-bus/internal/markers"
 )
 
 var (

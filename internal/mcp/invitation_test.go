@@ -12,9 +12,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/ryanhelms/agent-bus/internal/config"
-	"github.com/ryanhelms/agent-bus/internal/invitation"
-	"github.com/ryanhelms/agent-bus/internal/tlsutil"
+	"github.com/Helms-AI/agent-bus/internal/config"
+	"github.com/Helms-AI/agent-bus/internal/invitation"
+	"github.com/Helms-AI/agent-bus/internal/tlsutil"
 )
 
 const testInviteURL = "tls://broker.example.test:4222"

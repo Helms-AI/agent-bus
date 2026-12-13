@@ -14,11 +14,11 @@ import (
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
 
-	"github.com/ryanhelms/agent-bus/internal/adapters"
-	"github.com/ryanhelms/agent-bus/internal/envelope"
-	buserr "github.com/ryanhelms/agent-bus/internal/errors"
-	agentbusv2 "github.com/ryanhelms/agent-bus/internal/gen/agentbus/v2"
-	"github.com/ryanhelms/agent-bus/internal/natsutil"
+	"github.com/Helms-AI/agent-bus/internal/adapters"
+	"github.com/Helms-AI/agent-bus/internal/envelope"
+	buserr "github.com/Helms-AI/agent-bus/internal/errors"
+	agentbusv2 "github.com/Helms-AI/agent-bus/internal/gen/agentbus/v2"
+	"github.com/Helms-AI/agent-bus/internal/natsutil"
 )
 
 // MagicV2 is the 4-byte wire framing prefix identifying Protobuf v2 payloads (`AB2\x00`).

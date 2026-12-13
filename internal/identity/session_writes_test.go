@@ -6,7 +6,7 @@ import (
 	"testing"
 	"testing/synctest"
 
-	"github.com/ryanhelms/agent-bus/internal/state"
+	"github.com/Helms-AI/agent-bus/internal/state"
 )
 
 func TestSessionWritesAcrossDirectoryHandles(t *testing.T) {

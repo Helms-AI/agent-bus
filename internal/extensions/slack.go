@@ -7,10 +7,10 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/ryanhelms/agent-bus/internal/adapters"
-	buserr "github.com/ryanhelms/agent-bus/internal/errors"
-	"github.com/ryanhelms/agent-bus/internal/markers"
-	"github.com/ryanhelms/agent-bus/internal/secrets"
+	"github.com/Helms-AI/agent-bus/internal/adapters"
+	buserr "github.com/Helms-AI/agent-bus/internal/errors"
+	"github.com/Helms-AI/agent-bus/internal/markers"
+	"github.com/Helms-AI/agent-bus/internal/secrets"
 )
 
 const defaultMaxSlackAdapters = 64

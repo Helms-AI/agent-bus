@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/ryanhelms/agent-bus/internal/mcp"
+	"github.com/Helms-AI/agent-bus/internal/mcp"
 )
 
 type launchIdentity struct {

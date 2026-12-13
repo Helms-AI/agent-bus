@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/ryanhelms/agent-bus/internal/canonical"
+	"github.com/Helms-AI/agent-bus/internal/canonical"
 )
 
 type secretsVectorFile struct {

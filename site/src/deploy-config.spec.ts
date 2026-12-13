@@ -71,7 +71,7 @@ describe('Local deployment configuration and validation', () => {
             configured: false,
             pluginName: '__PLUGIN_NAME__',
             repository: 'https://github.com/Helms-AI/__PLUGIN_NAME__',
-            marketplace: 'ryanhelms/marketplace',
+            marketplace: 'Helms-AI/marketplace',
             cloudflare: { workerName: '__WORKER_NAME__', customDomain: '' },
           },
           null,

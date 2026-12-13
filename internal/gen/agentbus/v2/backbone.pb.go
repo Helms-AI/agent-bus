@@ -1091,8 +1091,8 @@ const file_agentbus_v2_backbone_proto_rawDesc = "" +
 	"\x10protocol_barrier\x18\x0f \x01(\v2!.agentbus.v2.ProtocolBarrierEventH\x00R\x0fprotocolBarrier\x125\n" +
 	"\abinding\x18\x10 \x01(\v2\x19.agentbus.v2.BindingEventH\x00R\abinding\x125\n" +
 	"\aruntime\x18\x11 \x01(\v2\x19.agentbus.v2.RuntimeEventH\x00R\aruntimeB\x06\n" +
-	"\x04bodyB\xb1\x01\n" +
-	"\x0fcom.agentbus.v2B\rBackboneProtoP\x01ZBgithub.com/ryanhelms/agent-bus/internal/gen/agentbus/v2;agentbusv2\xa2\x02\x03AXX\xaa\x02\vAgentbus.V2\xca\x02\vAgentbus\\V2\xe2\x02\x17Agentbus\\V2\\GPBMetadata\xea\x02\fAgentbus::V2b\x06proto3"
+	"\x04bodyB\xb0\x01\n" +
+	"\x0fcom.agentbus.v2B\rBackboneProtoP\x01ZAgithub.com/Helms-AI/agent-bus/internal/gen/agentbus/v2;agentbusv2\xa2\x02\x03AXX\xaa\x02\vAgentbus.V2\xca\x02\vAgentbus\\V2\xe2\x02\x17Agentbus\\V2\\GPBMetadata\xea\x02\fAgentbus::V2b\x06proto3"
 
 var (
 	file_agentbus_v2_backbone_proto_rawDescOnce sync.Once

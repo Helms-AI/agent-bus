@@ -7,11 +7,11 @@ import (
 	"testing/synctest"
 	"time"
 
-	"github.com/ryanhelms/agent-bus/internal/adapters"
-	buserr "github.com/ryanhelms/agent-bus/internal/errors"
-	"github.com/ryanhelms/agent-bus/internal/router"
-	"github.com/ryanhelms/agent-bus/internal/spi"
-	"github.com/ryanhelms/agent-bus/internal/state"
+	"github.com/Helms-AI/agent-bus/internal/adapters"
+	buserr "github.com/Helms-AI/agent-bus/internal/errors"
+	"github.com/Helms-AI/agent-bus/internal/router"
+	"github.com/Helms-AI/agent-bus/internal/spi"
+	"github.com/Helms-AI/agent-bus/internal/state"
 )
 
 type slowWatchRoute struct {

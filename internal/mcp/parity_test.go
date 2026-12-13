@@ -13,7 +13,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/ryanhelms/agent-bus/internal/invitation"
+	"github.com/Helms-AI/agent-bus/internal/invitation"
 )
 
 // Discover accepted commands from dispatch, including aliases absent from --help.

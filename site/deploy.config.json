@@ -2,7 +2,7 @@
   "configured": true,
   "pluginName": "agent-bus",
   "repository": "https://github.com/Helms-AI/agent-bus",
-  "marketplace": "ryanhelms/marketplace",
+  "marketplace": "Helms-AI/marketplace",
   "marketplaceAlias": "ryanhelms",
   "sitePath": "site",
   "pluginPath": "plugins/agent-bus",

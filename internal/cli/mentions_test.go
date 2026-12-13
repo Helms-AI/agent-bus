@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/ryanhelms/agent-bus/internal/envelope"
+	"github.com/Helms-AI/agent-bus/internal/envelope"
 )
 
 type cliRoomPost struct {

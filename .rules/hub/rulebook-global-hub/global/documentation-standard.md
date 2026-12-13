@@ -6,7 +6,7 @@ priority: 25
 
 # Canonical Documentation Standard (OKF 0.2)
 
-- Store all repository documentation as a conformant **OKF 0.2** bundle under `docs/` (validated in CI via `@ryanhelms/okf` and `@ryanhelms/docs/check`).
+- Store all repository documentation as a conformant **OKF 0.2** bundle under `docs/` (validated in CI via `@helms-ai/okf` and `@helms-ai/docs/check`).
 - **Never** create loose `<NAME>.md` documentation files at the repository root or in ad-hoc folders (`DESIGN.md`, `PROTOCOL.md`, `NOTES.md`, `design/*.md`, etc.).
 - **Exemptions that MUST stay in place (never removed or converted into `docs/`):**
   - Standard root files: `README.md`, `CHANGELOG.md`, `AGENTS.md`, `CLAUDE.md`, `LICENSE`.

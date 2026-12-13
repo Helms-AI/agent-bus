@@ -3,14 +3,14 @@
   "resolvedOrder": [
     "rulebook-global-hub"
   ],
-  "pulledAt": "2026-12-13T05:52:58.032Z",
+  "pulledAt": "2026-12-13T22:04:23.645Z",
   "hubs": {
     "rulebook-global-hub": {
       "direct": true,
       "via": [],
       "parents": [],
       "remote": "https://github.com/ryanhelms/rulebook-global-hub.git",
-      "commit": "37439d351c008444e399c5b3d436eb18e9cd713d",
+      "commit": "a50b98f755b84f06fc0ddc003cee8418ab152670",
       "packs": [
         "plugin-full"
       ],
@@ -40,7 +40,7 @@
       "hub": "rulebook-global-hub",
       "source": "rules/global/documentation-standard.md",
       "kind": "rule",
-      "sha256": "204e16eab9907bf323f80875a7dcb0bed6b3ef459bf0496d91311a2e820b3ff9",
+      "sha256": "f28cc701052b1b8a1918e4715871cc821aee5ce100891b13b878e4c56d5cf8f5",
       "locked": false,
       "viaHubs": []
     },
@@ -64,7 +64,7 @@
       "hub": "rulebook-global-hub",
       "source": "rules/global/strict-typing-and-design-patterns.md",
       "kind": "rule",
-      "sha256": "5fc5a672a468df1561d8d2cd0abfe5cb527a43bd326d02f353ffcff4e6d8ea8f",
+      "sha256": "58d3ca4f959ff87377c7ccb3c7b426be30f2eb29628d448b3f22519e423d1ee6",
       "locked": true,
       "viaHubs": []
     },
@@ -80,7 +80,7 @@
       "hub": "rulebook-global-hub",
       "source": "rules/stacks/helms-console-ui.md",
       "kind": "rule",
-      "sha256": "24e4cfa613273977687769549279c52d5d1361a7f955fdd63cdec2d7f4dd56d6",
+      "sha256": "60e47c338b9b211ab8ec14e97d9530dc8ba161c271b255b132c4bdb4d5834fb6",
       "locked": false,
       "viaHubs": []
     },
@@ -88,7 +88,7 @@
       "hub": "rulebook-global-hub",
       "source": "rules/stacks/plugin-authoring.md",
       "kind": "rule",
-      "sha256": "2b86d9181680365352b8a188771385461aed77656254d955ebb892d10598b494",
+      "sha256": "48ec725c7ded4281a94fdb025c69f10444c0eb5f7d8808c31f6a038d6d551788",
       "locked": false,
       "viaHubs": []
     },
@@ -96,7 +96,7 @@
       "hub": "rulebook-global-hub",
       "source": "rules/stacks/react-vite-plugin-site.md",
       "kind": "rule",
-      "sha256": "ed6b65ddfc07b1253832f3fe0777c866100d6d3b8204d216448a5ba52ed8d191",
+      "sha256": "93118af5611faa9f8c526eaf80390674abf90ebfee0343e5edcc31bd73798a03",
       "locked": false,
       "viaHubs": []
     },
@@ -120,7 +120,7 @@
       "hub": "rulebook-global-hub",
       "source": "rules/workflows/marketplace-vendoring.md",
       "kind": "rule",
-      "sha256": "b2e7fe04a71f693c75ab9d1b2a1d7de825226a890e4d1cd432cfc6e51115e5a5",
+      "sha256": "696c9a322d3d67f8c261f1e2cef2640c9400339b48399de7ce46cf1d5718e99d",
       "locked": false,
       "viaHubs": []
     },
@@ -128,7 +128,7 @@
       "hub": "rulebook-global-hub",
       "source": "rules/workflows/okf-documentation.md",
       "kind": "rule",
-      "sha256": "3b07a18b8575d06955eecc82ceea8bf71a8cecbe12d7d2173deaa69602b1ed49",
+      "sha256": "5e9c439f9093959dce52897f5cc419fd67e0dab5e8623ac8c4aaeea03a376ca9",
       "locked": false,
       "viaHubs": []
     },
@@ -136,7 +136,7 @@
       "hub": "rulebook-global-hub",
       "source": "rules/workflows/pre-commit-docs-sync.md",
       "kind": "rule",
-      "sha256": "434b17e1e0339ef6e49085af67db6cb4574affc4032e608c3bf3603740855e5d",
+      "sha256": "76fbae0dd867268030f75e70dd4baaae63f8864d40d92b8f5fbe1fa86107d8cc",
       "locked": false,
       "viaHubs": []
     },
@@ -144,7 +144,7 @@
       "hub": "rulebook-global-hub",
       "source": "rules/workflows/release-and-versioning.md",
       "kind": "rule",
-      "sha256": "694fabb0a98cbc218e0dcc913a6d8fce6d5b60cd705d14dac63e5dfce85a952f",
+      "sha256": "f00fe12ef88819170887fc1474d4e0c9c986cb0bf9a232e0cb1363b7b7acd88b",
       "locked": false,
       "viaHubs": []
     },
@@ -152,7 +152,7 @@
       "hub": "rulebook-global-hub",
       "source": "rules/workflows/rulebook-sync-ci.md",
       "kind": "rule",
-      "sha256": "8d2c1c8e9b729f39b0d06fa110e44930b11d55d29b446bae02717262fb3b0ed9",
+      "sha256": "9bde9bdf8911c67402f9de7acd9462b7cdfb816f8a365ad9917216fbab3207c9",
       "locked": false,
       "viaHubs": []
     }

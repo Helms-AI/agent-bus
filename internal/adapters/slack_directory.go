@@ -11,8 +11,8 @@ import (
 	"time"
 	"unicode"
 
-	buserr "github.com/ryanhelms/agent-bus/internal/errors"
-	"github.com/ryanhelms/agent-bus/internal/invitation"
+	buserr "github.com/Helms-AI/agent-bus/internal/errors"
+	"github.com/Helms-AI/agent-bus/internal/invitation"
 	"golang.org/x/text/unicode/norm"
 )
 

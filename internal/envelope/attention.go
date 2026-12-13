@@ -5,7 +5,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/ryanhelms/agent-bus/internal/errors"
+	"github.com/Helms-AI/agent-bus/internal/errors"
 )
 
 // Attention is a signed room post's personal notification and answer lists.

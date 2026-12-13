@@ -12,7 +12,7 @@ import (
 
 	natsserver "github.com/nats-io/nats-server/v2/server"
 
-	"github.com/ryanhelms/agent-bus/internal/natsutil"
+	"github.com/Helms-AI/agent-bus/internal/natsutil"
 )
 
 func waitUntil(t *testing.T, timeout time.Duration, cond func() bool, desc string) {

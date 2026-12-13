@@ -17,14 +17,14 @@ import (
 
 	kservice "github.com/kardianos/service"
 
-	"github.com/ryanhelms/agent-bus/internal/bus"
-	"github.com/ryanhelms/agent-bus/internal/cli"
-	"github.com/ryanhelms/agent-bus/internal/config"
-	buserr "github.com/ryanhelms/agent-bus/internal/errors"
-	"github.com/ryanhelms/agent-bus/internal/identity"
-	"github.com/ryanhelms/agent-bus/internal/natsutil"
-	"github.com/ryanhelms/agent-bus/internal/tlsutil"
-	"github.com/ryanhelms/agent-bus/internal/version"
+	"github.com/Helms-AI/agent-bus/internal/bus"
+	"github.com/Helms-AI/agent-bus/internal/cli"
+	"github.com/Helms-AI/agent-bus/internal/config"
+	buserr "github.com/Helms-AI/agent-bus/internal/errors"
+	"github.com/Helms-AI/agent-bus/internal/identity"
+	"github.com/Helms-AI/agent-bus/internal/natsutil"
+	"github.com/Helms-AI/agent-bus/internal/tlsutil"
+	"github.com/Helms-AI/agent-bus/internal/version"
 )
 
 // OnboardingRecord persists the user's completed first-run setup mode under `<root>/onboarding.json`.

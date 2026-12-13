@@ -3,7 +3,7 @@ package natsutil
 import (
 	"testing"
 
-	buserr "github.com/ryanhelms/agent-bus/internal/errors"
+	buserr "github.com/Helms-AI/agent-bus/internal/errors"
 )
 
 func TestGuestConnectionRejectsUnpinnedEndpoints(t *testing.T) {

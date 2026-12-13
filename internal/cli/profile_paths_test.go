@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/ryanhelms/agent-bus/internal/config"
+	"github.com/Helms-AI/agent-bus/internal/config"
 )
 
 func profileFixture(t *testing.T, path, doc string) {

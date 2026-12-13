@@ -11,8 +11,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/ryanhelms/agent-bus/internal/config"
-	"github.com/ryanhelms/agent-bus/internal/tlsutil"
+	"github.com/Helms-AI/agent-bus/internal/config"
+	"github.com/Helms-AI/agent-bus/internal/tlsutil"
 )
 
 func guestFixture(t *testing.T) (map[string]string, Document, GuestOptions) {

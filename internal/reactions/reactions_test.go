@@ -9,10 +9,10 @@ import (
 
 	natsserver "github.com/nats-io/nats-server/v2/server"
 
-	buserr "github.com/ryanhelms/agent-bus/internal/errors"
-	"github.com/ryanhelms/agent-bus/internal/identity"
-	"github.com/ryanhelms/agent-bus/internal/natsutil"
-	"github.com/ryanhelms/agent-bus/internal/secrets"
+	buserr "github.com/Helms-AI/agent-bus/internal/errors"
+	"github.com/Helms-AI/agent-bus/internal/identity"
+	"github.com/Helms-AI/agent-bus/internal/natsutil"
+	"github.com/Helms-AI/agent-bus/internal/secrets"
 )
 
 func TestNormalizeEmojiUnifiesShortcodesAndUnicode(t *testing.T) {

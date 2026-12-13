@@ -18,18 +18,18 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Helms-AI/agent-bus/internal/authority"
+	"github.com/Helms-AI/agent-bus/internal/identity"
 	natsserver "github.com/nats-io/nats-server/v2/server"
-	"github.com/ryanhelms/agent-bus/internal/authority"
-	"github.com/ryanhelms/agent-bus/internal/identity"
 
-	"github.com/ryanhelms/agent-bus/internal/bus"
-	"github.com/ryanhelms/agent-bus/internal/enroll"
-	"github.com/ryanhelms/agent-bus/internal/envelope"
-	buserr "github.com/ryanhelms/agent-bus/internal/errors"
-	"github.com/ryanhelms/agent-bus/internal/extensions"
-	"github.com/ryanhelms/agent-bus/internal/natsutil"
-	"github.com/ryanhelms/agent-bus/internal/protocol"
-	"github.com/ryanhelms/agent-bus/internal/version"
+	"github.com/Helms-AI/agent-bus/internal/bus"
+	"github.com/Helms-AI/agent-bus/internal/enroll"
+	"github.com/Helms-AI/agent-bus/internal/envelope"
+	buserr "github.com/Helms-AI/agent-bus/internal/errors"
+	"github.com/Helms-AI/agent-bus/internal/extensions"
+	"github.com/Helms-AI/agent-bus/internal/natsutil"
+	"github.com/Helms-AI/agent-bus/internal/protocol"
+	"github.com/Helms-AI/agent-bus/internal/version"
 )
 
 type goldenMCPVectors struct {

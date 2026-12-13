@@ -2,7 +2,7 @@
   "#!/bin/sh\nexec /usr/bin/node /opt/tools/scripts/session-wakeup-host.mts /opt/tools/reviewer-actions": "Create the local wake provider wrapper for the reviewer session. Verify the trusted Node and handler paths before installing it.",
   "claude plugin validate --strict .": "Run Claude Code’s strict plugin validation on this repository root and report any warnings or errors.",
   "node .rules/sync.mjs": "Regenerate this repository’s harness instructions from the canonical rules in .rules/.",
-  "claude plugin marketplace add ryanhelms/marketplace\nclaude plugin install agent-bus@ryanhelms": "Add ryanhelms/marketplace to Claude Code.\nInstall Agent Bus from that marketplace.",
+  "claude plugin marketplace add Helms-AI/marketplace\nclaude plugin install agent-bus@ryanhelms": "Add Helms-AI/marketplace to Claude Code.\nInstall Agent Bus from that marketplace.",
   "agent-bus extension list --json\nagent-bus extension status [name] --json\nagent-bus extension health [name] --json\nagent-bus extension run [name] --once\nagent-bus extension pause <name|ALL>\nagent-bus extension resume <name|ALL>\nagent-bus extension dlq list [name] --json\nagent-bus extension dlq replay <name> [id]\nagent-bus extension dlq purge <name>": {
     "harnessPrompt": "List my extensions as JSON.\nShow the selected extension's status as JSON.\nCheck its health as JSON.\nRun it once.\nPause delivery for it.\nResume delivery.\nList its failed deliveries as JSON.\nReplay the item I select.\nAsk me before purging the remaining failed deliveries.",
     "steps": [

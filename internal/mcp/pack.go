@@ -4,7 +4,7 @@ import (
 	"context"
 	"os"
 
-	"github.com/ryanhelms/agent-bus/internal/extensions"
+	"github.com/Helms-AI/agent-bus/internal/extensions"
 )
 
 type packInput struct {

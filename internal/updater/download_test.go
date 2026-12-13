@@ -12,7 +12,7 @@ import (
 	"testing/synctest"
 	"time"
 
-	buserr "github.com/ryanhelms/agent-bus/internal/errors"
+	buserr "github.com/Helms-AI/agent-bus/internal/errors"
 )
 
 // Serve the release fixture in memory and delay only the archive body, after

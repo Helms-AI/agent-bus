@@ -10,13 +10,13 @@ import (
 	"strings"
 	"syscall"
 
-	"github.com/ryanhelms/agent-bus/internal/bus"
-	"github.com/ryanhelms/agent-bus/internal/config"
-	buserr "github.com/ryanhelms/agent-bus/internal/errors"
-	"github.com/ryanhelms/agent-bus/internal/identity"
-	"github.com/ryanhelms/agent-bus/internal/mcp"
-	"github.com/ryanhelms/agent-bus/internal/state"
-	"github.com/ryanhelms/agent-bus/internal/version"
+	"github.com/Helms-AI/agent-bus/internal/bus"
+	"github.com/Helms-AI/agent-bus/internal/config"
+	buserr "github.com/Helms-AI/agent-bus/internal/errors"
+	"github.com/Helms-AI/agent-bus/internal/identity"
+	"github.com/Helms-AI/agent-bus/internal/mcp"
+	"github.com/Helms-AI/agent-bus/internal/state"
+	"github.com/Helms-AI/agent-bus/internal/version"
 )
 
 const usageText = `agent-bus — single-binary transport runtime

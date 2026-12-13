@@ -16,9 +16,9 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/ryanhelms/agent-bus/internal/canonical"
-	"github.com/ryanhelms/agent-bus/internal/invitation"
-	"github.com/ryanhelms/agent-bus/internal/natsutil"
+	"github.com/Helms-AI/agent-bus/internal/canonical"
+	"github.com/Helms-AI/agent-bus/internal/invitation"
+	"github.com/Helms-AI/agent-bus/internal/natsutil"
 )
 
 // Config is the credential-free, operator-owned host descriptor.

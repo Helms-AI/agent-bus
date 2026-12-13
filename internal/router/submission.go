@@ -4,9 +4,9 @@ import (
 	"encoding/json"
 	"slices"
 
-	"github.com/ryanhelms/agent-bus/internal/canonical"
-	"github.com/ryanhelms/agent-bus/internal/crypto"
-	"github.com/ryanhelms/agent-bus/internal/envelope"
+	"github.com/Helms-AI/agent-bus/internal/canonical"
+	"github.com/Helms-AI/agent-bus/internal/crypto"
+	"github.com/Helms-AI/agent-bus/internal/envelope"
 )
 
 // A named JSON document gives the outbox the same canonical input before

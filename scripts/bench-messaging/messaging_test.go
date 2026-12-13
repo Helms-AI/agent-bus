@@ -13,8 +13,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/ryanhelms/agent-bus/internal/reactions"
-	"github.com/ryanhelms/agent-bus/internal/spi"
+	"github.com/Helms-AI/agent-bus/internal/reactions"
+	"github.com/Helms-AI/agent-bus/internal/spi"
 )
 
 var samples = flag.Int("samples", 20, "number of timed request/reply pairs, excluding warm-up")

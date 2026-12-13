@@ -12,10 +12,10 @@ import (
 
 	"github.com/nats-io/nats.go"
 
-	"github.com/ryanhelms/agent-bus/internal/authority"
-	"github.com/ryanhelms/agent-bus/internal/identity"
-	"github.com/ryanhelms/agent-bus/internal/natsutil"
-	"github.com/ryanhelms/agent-bus/internal/protocol"
+	"github.com/Helms-AI/agent-bus/internal/authority"
+	"github.com/Helms-AI/agent-bus/internal/identity"
+	"github.com/Helms-AI/agent-bus/internal/natsutil"
+	"github.com/Helms-AI/agent-bus/internal/protocol"
 )
 
 func TestBusOpenWiresBeforeActivateProtocolBarrierForNatsAndSkipsLocal(t *testing.T) {

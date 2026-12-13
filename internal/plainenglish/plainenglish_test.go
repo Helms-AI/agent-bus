@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/ryanhelms/agent-bus/internal/spi"
+	"github.com/Helms-AI/agent-bus/internal/spi"
 )
 
 func voiceDescriptor(t *testing.T, id, endpoint, mode string, priority int, features []string) spi.ProviderDescriptor {

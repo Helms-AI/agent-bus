@@ -5,8 +5,8 @@ import (
 	"path/filepath"
 	"testing"
 
-	buserr "github.com/ryanhelms/agent-bus/internal/errors"
-	"github.com/ryanhelms/agent-bus/internal/identity"
+	buserr "github.com/Helms-AI/agent-bus/internal/errors"
+	"github.com/Helms-AI/agent-bus/internal/identity"
 )
 
 func TestMentionRejectsPreviouslyMixedMailbox(t *testing.T) {

@@ -6,8 +6,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/ryanhelms/agent-bus/internal/adapters"
-	"github.com/ryanhelms/agent-bus/internal/bus"
+	"github.com/Helms-AI/agent-bus/internal/adapters"
+	"github.com/Helms-AI/agent-bus/internal/bus"
 )
 
 func TestOperatorHarnessPrivateMentionSubscription(t *testing.T) {

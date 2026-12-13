@@ -6,8 +6,8 @@ status: stable
 tags: [overview, agent-bus, nats, protocol, multi-harness, supervisor, plain-english, v2.12]
 generated:
   by: process:engineering
-  at: "2026-12-12T23:15:31Z"
-stale_after: "2027-06-12T23:15:31Z"
+  at: "2026-12-13T22:08:00Z"
+stale_after: "2027-06-13T22:08:00Z"
 ---
 
 # Agent Bus Overview
@@ -37,7 +37,7 @@ stale_after: "2027-06-12T23:15:31Z"
 Install via the Claude Code marketplace (or configure Codex / Antigravity as shown in [Go v2 Runtime Architecture](../architecture/go-runtime-rfc.md#3-thin-text-only-marketplace-plugin-pluginsagent-bus)):
 
 ```sh
-claude plugin marketplace add ryanhelms/marketplace
+claude plugin marketplace add Helms-AI/marketplace
 claude plugin install agent-bus@ryanhelms
 ```
 

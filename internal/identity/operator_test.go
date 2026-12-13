@@ -5,7 +5,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	buserr "github.com/ryanhelms/agent-bus/internal/errors"
+	buserr "github.com/Helms-AI/agent-bus/internal/errors"
 )
 
 func TestValidateOperatorAndNormalization(t *testing.T) {

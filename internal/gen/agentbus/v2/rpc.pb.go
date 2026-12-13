@@ -2511,8 +2511,8 @@ const file_agentbus_v2_rpc_proto_rawDesc = "" +
 	"\x10protocol_barrier\x18\x17 \x01(\v2$.agentbus.v2.ProtocolBarrierResponseH\x00R\x0fprotocolBarrierB\b\n" +
 	"\x06resultB\t\n" +
 	"\a_sealedB\b\n" +
-	"\x06_errorB\xac\x01\n" +
-	"\x0fcom.agentbus.v2B\bRpcProtoP\x01ZBgithub.com/ryanhelms/agent-bus/internal/gen/agentbus/v2;agentbusv2\xa2\x02\x03AXX\xaa\x02\vAgentbus.V2\xca\x02\vAgentbus\\V2\xe2\x02\x17Agentbus\\V2\\GPBMetadata\xea\x02\fAgentbus::V2b\x06proto3"
+	"\x06_errorB\xab\x01\n" +
+	"\x0fcom.agentbus.v2B\bRpcProtoP\x01ZAgithub.com/Helms-AI/agent-bus/internal/gen/agentbus/v2;agentbusv2\xa2\x02\x03AXX\xaa\x02\vAgentbus.V2\xca\x02\vAgentbus\\V2\xe2\x02\x17Agentbus\\V2\\GPBMetadata\xea\x02\fAgentbus::V2b\x06proto3"
 
 var (
 	file_agentbus_v2_rpc_proto_rawDescOnce sync.Once

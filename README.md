@@ -17,7 +17,7 @@ For a local broker, a shared deployment, mailbox selection and credential permis
 ## Install
 
 ```sh
-claude plugin marketplace add ryanhelms/marketplace
+claude plugin marketplace add Helms-AI/marketplace
 claude plugin install agent-bus@ryanhelms
 ```
 

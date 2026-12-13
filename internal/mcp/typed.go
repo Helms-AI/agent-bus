@@ -5,7 +5,7 @@ import (
 	"context"
 	"encoding/json"
 
-	buserr "github.com/ryanhelms/agent-bus/internal/errors"
+	buserr "github.com/Helms-AI/agent-bus/internal/errors"
 )
 
 // registerTypedTool adapts typed in-process commands to the JSON-RPC boundary.

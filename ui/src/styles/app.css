@@ -2,7 +2,7 @@
    Everything comes from the Helms design system: the tokens from @helms-ai/tokens and the
    atoms, molecules, organisms and the console kit (ck-) from @helms-ai/ui. Order matters:
    fonts, tokens, the ui base, then the layers, then the console kit, then the few parts that
-   belong to Agent Bus alone (console.css, ab-). Change shared parts in ryanhelms/ui, not here. */
+   belong to Agent Bus alone (console.css, ab-). Change shared parts in Helms-AI/ui, not here. */
 @import "@helms-ai/ui/css/fonts.css";
 @import "@fontsource-variable/ibm-plex-sans/index.css";
 @import "@helms-ai/tokens/helms/index.css";

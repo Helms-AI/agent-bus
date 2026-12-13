@@ -14,8 +14,8 @@ import (
 	"regexp"
 	"strings"
 
-	"github.com/ryanhelms/agent-bus/internal/canonical"
-	buserr "github.com/ryanhelms/agent-bus/internal/errors"
+	"github.com/Helms-AI/agent-bus/internal/canonical"
+	buserr "github.com/Helms-AI/agent-bus/internal/errors"
 )
 
 var (

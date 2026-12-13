@@ -16,8 +16,8 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/ryanhelms/agent-bus/internal/invitation"
-	"github.com/ryanhelms/agent-bus/internal/onboarding/host"
+	"github.com/Helms-AI/agent-bus/internal/invitation"
+	"github.com/Helms-AI/agent-bus/internal/onboarding/host"
 )
 
 type service struct {

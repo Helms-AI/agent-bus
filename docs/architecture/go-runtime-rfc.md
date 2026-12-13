@@ -6,13 +6,13 @@ status: stable
 tags: [architecture, go, runtime, crypto, protobuf, mcp, plugin, supervisor, v2.5]
 generated:
   by: process:codex
-  at: "2026-12-13T21:15:20Z"
-stale_after: "2027-06-13T21:15:20Z"
+  at: "2026-12-13T22:08:00Z"
+stale_after: "2027-06-13T22:08:00Z"
 ---
 
 # Agent Bus Go v2 Runtime Architecture (`v2.12.1`)
 
-`agent-bus` ships as a **single static Go binary** (`github.com/ryanhelms/agent-bus`) paired with a thin, text-only multi-harness plugin under `plugins/agent-bus/` and a default polyglot OCI container image (`Go + Node 24 + Python 3`, non-root `65532:65532`). It maintains 100% cryptographic and wire interoperability with Node v1.4.0 (`wire_version: "1.4.0"`) while adding typed Protobuf v2 wire framing (`wire_versions: ["1.4.0", "2.0.0"]`), embedded NATS JetStream with pure-Go TLS, in-process MCP (`105` tools + `3` subscribable resources + `4` resource templates), durable Slack-style emoji reactions (`ABREACT_<ns>` KV + local fallback), a live language-agnostic `ExtensionSupervisor` backed by 6 JetStream buckets (`ABEXT_REGISTRY/BLOBS/STATE/LEASES/CHECKPOINT/DLQ_<ns>`) and Control Bus RPCs, signed binary auto-updates, and Ed25519-authenticated human operator attribution (`v2.3.0`).
+`agent-bus` ships as a **single static Go binary** (`github.com/Helms-AI/agent-bus`) paired with a thin, text-only multi-harness plugin under `plugins/agent-bus/` and a default polyglot OCI container image (`Go + Node 24 + Python 3`, non-root `65532:65532`). It maintains 100% cryptographic and wire interoperability with Node v1.4.0 (`wire_version: "1.4.0"`) while adding typed Protobuf v2 wire framing (`wire_versions: ["1.4.0", "2.0.0"]`), embedded NATS JetStream with pure-Go TLS, in-process MCP (`105` tools + `3` subscribable resources + `4` resource templates), durable Slack-style emoji reactions (`ABREACT_<ns>` KV + local fallback), a live language-agnostic `ExtensionSupervisor` backed by 6 JetStream buckets (`ABEXT_REGISTRY/BLOBS/STATE/LEASES/CHECKPOINT/DLQ_<ns>`) and Control Bus RPCs, signed binary auto-updates, and Ed25519-authenticated human operator attribution (`v2.3.0`).
 
 ## 1. Core Architectural Invariants
 
@@ -33,7 +33,7 @@ A post goes to the room only when `to` equals `room`. A direct reply stays bound
 
 The signed `urn:agent-bus:attention:v1?` reference carries up to 12 verified member addresses and a subset of expected responders. It changes neither membership nor command authority. The outbox retains the selected recipients across retries. The router reconciles each expected address with authenticated answers on the original message and thread. A single pending set drives inbox triage, requests and deadlines.
 
-## 2. Go Module & Package Layout (`github.com/ryanhelms/agent-bus`)
+## 2. Go Module & Package Layout (`github.com/Helms-AI/agent-bus`)
 
 | Package | Architectural Role | Responsibility |
 | --- | --- | --- |

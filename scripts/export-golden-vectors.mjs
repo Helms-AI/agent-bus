@@ -1049,7 +1049,7 @@ function buildNatsSchemasAndGrantsVectors() {
     created_at: '2026-12-10T01:00:00.000Z',
     archived_at: null,
     address: 'nats:bus/work-proj-101',
-    refs: ['https://github.com/ryanhelms/agent-bus/issues/1', 'git:branch/agent/alpha'],
+    refs: ['https://github.com/Helms-AI/agent-bus/issues/1', 'git:branch/agent/alpha'],
   };
 
   const sampleEnvelope = createEnvelope({
@@ -1357,7 +1357,7 @@ function buildInboxRoomsMetaVectors() {
   const markerFilteredIds = items.filter((i) => priority.matches(i, { markers: ['INVITE', 'PROGRESS'] })).map((i) => i.envelope.id);
   const waitMetaRows = priority.order(items).map((i) => waitMetadata(i));
 
-  const validRefs = validateRefs(['https://github.com/ryanhelms/agent-bus/issues/1', 'git:branch/agent/alpha']);
+  const validRefs = validateRefs(['https://github.com/Helms-AI/agent-bus/issues/1', 'git:branch/agent/alpha']);
   let invalidRefsErr = null;
   try {
     validateRefs(['has space'], { code: 'bad_room_refs' });

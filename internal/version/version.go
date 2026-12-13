@@ -9,7 +9,7 @@ import (
 	"strings"
 )
 
-// Build-time variables optionally overridden via -ldflags "-X github.com/ryanhelms/agent-bus/internal/version.Version=...".
+// Build-time variables optionally overridden via -ldflags "-X github.com/Helms-AI/agent-bus/internal/version.Version=...".
 var (
 	Version          = "2.13.1"
 	WireVersion      = "1.4.0"

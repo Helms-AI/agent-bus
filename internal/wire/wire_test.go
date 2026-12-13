@@ -11,11 +11,11 @@ import (
 
 	"google.golang.org/protobuf/proto"
 
-	"github.com/ryanhelms/agent-bus/internal/adapters"
-	"github.com/ryanhelms/agent-bus/internal/crypto"
-	"github.com/ryanhelms/agent-bus/internal/envelope"
-	agentbusv2 "github.com/ryanhelms/agent-bus/internal/gen/agentbus/v2"
-	"github.com/ryanhelms/agent-bus/internal/natsutil"
+	"github.com/Helms-AI/agent-bus/internal/adapters"
+	"github.com/Helms-AI/agent-bus/internal/crypto"
+	"github.com/Helms-AI/agent-bus/internal/envelope"
+	agentbusv2 "github.com/Helms-AI/agent-bus/internal/gen/agentbus/v2"
+	"github.com/Helms-AI/agent-bus/internal/natsutil"
 )
 
 func strPtr(s string) *string    { return &s }

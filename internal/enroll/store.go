@@ -15,7 +15,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	buserr "github.com/ryanhelms/agent-bus/internal/errors"
+	buserr "github.com/Helms-AI/agent-bus/internal/errors"
 )
 
 const (

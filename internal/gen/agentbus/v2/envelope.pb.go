@@ -808,8 +808,8 @@ const file_agentbus_v2_envelope_proto_rawDesc = "" +
 	"\rWireCodecKind\x12\x1f\n" +
 	"\x1bWIRE_CODEC_KIND_UNSPECIFIED\x10\x00\x12\x1b\n" +
 	"\x17WIRE_CODEC_KIND_JSON_V1\x10\x01\x12\x1f\n" +
-	"\x1bWIRE_CODEC_KIND_PROTOBUF_V2\x10\x02B\xb1\x01\n" +
-	"\x0fcom.agentbus.v2B\rEnvelopeProtoP\x01ZBgithub.com/ryanhelms/agent-bus/internal/gen/agentbus/v2;agentbusv2\xa2\x02\x03AXX\xaa\x02\vAgentbus.V2\xca\x02\vAgentbus\\V2\xe2\x02\x17Agentbus\\V2\\GPBMetadata\xea\x02\fAgentbus::V2b\x06proto3"
+	"\x1bWIRE_CODEC_KIND_PROTOBUF_V2\x10\x02B\xb0\x01\n" +
+	"\x0fcom.agentbus.v2B\rEnvelopeProtoP\x01ZAgithub.com/Helms-AI/agent-bus/internal/gen/agentbus/v2;agentbusv2\xa2\x02\x03AXX\xaa\x02\vAgentbus.V2\xca\x02\vAgentbus\\V2\xe2\x02\x17Agentbus\\V2\\GPBMetadata\xea\x02\fAgentbus::V2b\x06proto3"
 
 var (
 	file_agentbus_v2_envelope_proto_rawDescOnce sync.Once

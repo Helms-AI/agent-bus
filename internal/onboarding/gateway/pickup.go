@@ -12,7 +12,7 @@ import (
 	"path/filepath"
 	"time"
 
-	"github.com/ryanhelms/agent-bus/internal/natsutil"
+	"github.com/Helms-AI/agent-bus/internal/natsutil"
 )
 
 type verifyPeer func(context.Context, netip.Addr) (binding, error)

@@ -4,9 +4,9 @@ import (
 	"context"
 	"os"
 
-	"github.com/ryanhelms/agent-bus/internal/cli"
-	"github.com/ryanhelms/agent-bus/internal/service"
-	"github.com/ryanhelms/agent-bus/internal/updater"
+	"github.com/Helms-AI/agent-bus/internal/cli"
+	"github.com/Helms-AI/agent-bus/internal/service"
+	"github.com/Helms-AI/agent-bus/internal/updater"
 )
 
 func main() {

@@ -7,7 +7,7 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/ryanhelms/agent-bus/internal/spi"
+	"github.com/Helms-AI/agent-bus/internal/spi"
 )
 
 // The operator console can opt into an explicit principal. A personal watch

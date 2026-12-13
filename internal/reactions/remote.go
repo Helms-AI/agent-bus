@@ -5,7 +5,7 @@ import (
 	"encoding/json"
 	"strings"
 
-	buserr "github.com/ryanhelms/agent-bus/internal/errors"
+	buserr "github.com/Helms-AI/agent-bus/internal/errors"
 )
 
 // RoomRequest has no actor or attribution fields. Only the authority can

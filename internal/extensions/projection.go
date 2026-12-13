@@ -3,7 +3,7 @@ package extensions
 import (
 	"encoding/json"
 
-	buserr "github.com/ryanhelms/agent-bus/internal/errors"
+	buserr "github.com/Helms-AI/agent-bus/internal/errors"
 )
 
 // EventProjection selects the event fields a subprocess tap receives.

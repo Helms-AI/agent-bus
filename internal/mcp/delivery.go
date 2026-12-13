@@ -3,8 +3,8 @@ package mcp
 import (
 	"context"
 
-	"github.com/ryanhelms/agent-bus/internal/adapters"
-	"github.com/ryanhelms/agent-bus/internal/invitation"
+	"github.com/Helms-AI/agent-bus/internal/adapters"
+	"github.com/Helms-AI/agent-bus/internal/invitation"
 )
 
 // The host supplies additional carriers at construction. The tool schema can

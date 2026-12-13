@@ -7,7 +7,7 @@ import (
 	"strings"
 	"sync"
 
-	buserr "github.com/ryanhelms/agent-bus/internal/errors"
+	buserr "github.com/Helms-AI/agent-bus/internal/errors"
 )
 
 // FakeOptions configures NewFakeExtension.

@@ -1,6 +1,6 @@
 package identity
 
-import "github.com/ryanhelms/agent-bus/internal/errors"
+import "github.com/Helms-AI/agent-bus/internal/errors"
 
 // An operator's handle belongs to the human session only. An attributed agent
 // can still share a mailbox with other agents under the configured policy.

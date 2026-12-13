@@ -24,11 +24,11 @@ builds:
       - arm64
     ldflags:
       - -s -w
-      - -X github.com/ryanhelms/agent-bus/internal/version.Version={{ .Version }}
-      - -X github.com/ryanhelms/agent-bus/internal/version.Commit={{ .Commit }}
-      - -X github.com/ryanhelms/agent-bus/internal/version.Channel={{ if index .Env "AGENT_BUS_CHANNEL" }}{{ index .Env "AGENT_BUS_CHANNEL" }}{{ else }}stable{{ end }}
-      - -X github.com/ryanhelms/agent-bus/internal/version.WireVersion={{ if index .Env "AGENT_BUS_WIRE_VERSION" }}{{ index .Env "AGENT_BUS_WIRE_VERSION" }}{{ else }}1.4.0{{ end }}
-      - -X github.com/ryanhelms/agent-bus/internal/version.MinPluginVersion={{ if index .Env "AGENT_BUS_MIN_PLUGIN_VERSION" }}{{ index .Env "AGENT_BUS_MIN_PLUGIN_VERSION" }}{{ else }}2.0.0{{ end }}
+      - -X github.com/Helms-AI/agent-bus/internal/version.Version={{ .Version }}
+      - -X github.com/Helms-AI/agent-bus/internal/version.Commit={{ .Commit }}
+      - -X github.com/Helms-AI/agent-bus/internal/version.Channel={{ if index .Env "AGENT_BUS_CHANNEL" }}{{ index .Env "AGENT_BUS_CHANNEL" }}{{ else }}stable{{ end }}
+      - -X github.com/Helms-AI/agent-bus/internal/version.WireVersion={{ if index .Env "AGENT_BUS_WIRE_VERSION" }}{{ index .Env "AGENT_BUS_WIRE_VERSION" }}{{ else }}1.4.0{{ end }}
+      - -X github.com/Helms-AI/agent-bus/internal/version.MinPluginVersion={{ if index .Env "AGENT_BUS_MIN_PLUGIN_VERSION" }}{{ index .Env "AGENT_BUS_MIN_PLUGIN_VERSION" }}{{ else }}2.0.0{{ end }}
 
 archives:
   - id: agent-bus

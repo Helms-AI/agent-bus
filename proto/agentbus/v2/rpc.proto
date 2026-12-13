@@ -5,7 +5,7 @@ package agentbus.v2;
 import "agentbus/v2/backbone.proto";
 import "agentbus/v2/envelope.proto";
 
-option go_package = "github.com/ryanhelms/agent-bus/internal/gen/agentbus/v2;agentbusv2";
+option go_package = "github.com/Helms-AI/agent-bus/internal/gen/agentbus/v2;agentbusv2";
 
 // BusError is the typed wire error returned by Authority RPCs and MCP boundaries.
 message BusError {

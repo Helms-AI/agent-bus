@@ -10,7 +10,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/ryanhelms/agent-bus/internal/secrets"
+	"github.com/Helms-AI/agent-bus/internal/secrets"
 )
 
 // PolicyGuardConsumer applies the built-in scanner and the configured DLP stages.

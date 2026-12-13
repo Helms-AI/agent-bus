@@ -9,8 +9,8 @@ import (
 	"slices"
 	"strings"
 
-	buserr "github.com/ryanhelms/agent-bus/internal/errors"
-	"github.com/ryanhelms/agent-bus/internal/protocol"
+	buserr "github.com/Helms-AI/agent-bus/internal/errors"
+	"github.com/Helms-AI/agent-bus/internal/protocol"
 )
 
 func init() {

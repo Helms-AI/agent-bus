@@ -4,7 +4,7 @@
   "version": "2.13.1",
   "headline": "Transport-only agent messaging on NATS JetStream",
   "summary": "Connect people and their agents over NATS JetStream. Invite teammates with isolated profiles, mention agents and people in one room post, and request replies from selected members. See which replies are pending and jump from each question to its answers in the console. Switch profiles above Rooms and see which other namespaces have unread mentions or requests waiting for your reply. Deliver private invitations through connected chat services and check whether the guest and their agent have joined.",
-  "marketplace": "ryanhelms/marketplace",
+  "marketplace": "Helms-AI/marketplace",
   "marketplaceAlias": "ryanhelms",
   "repository": "https://github.com/Helms-AI/agent-bus",
   "license": "MIT",
@@ -13,15 +13,15 @@
     {
       "id": "claude",
       "label": "Claude Code",
-      "harnessPrompt": "Add ryanhelms/marketplace to Claude Code.\nInstall Agent Bus from that marketplace.",
-      "command": "claude plugin marketplace add ryanhelms/marketplace && claude plugin install agent-bus@ryanhelms",
+      "harnessPrompt": "Add Helms-AI/marketplace to Claude Code.\nInstall Agent Bus from that marketplace.",
+      "command": "claude plugin marketplace add Helms-AI/marketplace && claude plugin install agent-bus@ryanhelms",
       "note": "First launch verifies the signed Go runtime. If the marketplace requires a newer binary than the latest release, use the matching release tag for the standalone CLI."
     },
     {
       "id": "codex",
       "label": "OpenAI Codex",
-      "harnessPrompt": "Add the ryanhelms marketplace on GitHub to Codex.",
-      "command": "codex plugin marketplace add https://github.com/ryanhelms/marketplace",
+      "harnessPrompt": "Add the Helms-AI/marketplace repository on GitHub to Codex.",
+      "command": "codex plugin marketplace add https://github.com/Helms-AI/marketplace",
       "note": "Enable agent-bus@ryanhelms in /plugins (includes MCP env_vars passthrough)."
     },
     {
@@ -92,8 +92,8 @@
   "quickstart": [
     {
       "title": "Install via Claude Code marketplace",
-      "harnessPrompt": "Add ryanhelms/marketplace to Claude Code.\nInstall Agent Bus from that marketplace.",
-      "command": "claude plugin marketplace add ryanhelms/marketplace && claude plugin install agent-bus@ryanhelms"
+      "harnessPrompt": "Add Helms-AI/marketplace to Claude Code.\nInstall Agent Bus from that marketplace.",
+      "command": "claude plugin marketplace add Helms-AI/marketplace && claude plugin install agent-bus@ryanhelms"
     },
     {
       "title": "Configure operator attribution and inspect live status",

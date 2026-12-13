@@ -22,8 +22,8 @@ import (
 	"testing"
 	"time"
 
-	buserr "github.com/ryanhelms/agent-bus/internal/errors"
-	"github.com/ryanhelms/agent-bus/internal/version"
+	buserr "github.com/Helms-AI/agent-bus/internal/errors"
+	"github.com/Helms-AI/agent-bus/internal/version"
 )
 
 func buildFakeBinaryTarGz(t *testing.T, ver, goos string, healthy bool) []byte {

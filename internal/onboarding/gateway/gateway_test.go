@@ -17,7 +17,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/ryanhelms/agent-bus/internal/onboarding/host"
+	"github.com/Helms-AI/agent-bus/internal/onboarding/host"
 )
 
 func sample() binding {

@@ -5,7 +5,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"github.com/ryanhelms/agent-bus/internal/envelope"
+	"github.com/Helms-AI/agent-bus/internal/envelope"
 )
 
 // Only standalone handles in prose are actionable. Never infer a reply

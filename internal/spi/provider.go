@@ -319,7 +319,7 @@ func BuildAgentMessagingDescriptor(opts AgentMessagingDescriptorOptions) Provide
 		},
 		Health: health,
 		Metadata: &ProviderMetadata{
-			RegisteredBy: "ryanhelms/agent-bus@" + ver,
+			RegisteredBy: "Helms-AI/agent-bus@" + ver,
 			RegisteredAt: time.Now().UTC().Format(time.RFC3339Nano),
 		},
 	}
@@ -370,7 +370,7 @@ func BuildContextProviderDescriptor(opts DescriptorOptions) ProviderDescriptor {
 		},
 		Health: health,
 		Metadata: &ProviderMetadata{
-			RegisteredBy: "ryanhelms/agent-bus@" + ver,
+			RegisteredBy: "Helms-AI/agent-bus@" + ver,
 			RegisteredAt: time.Now().UTC().Format(time.RFC3339Nano),
 		},
 	}
@@ -413,7 +413,7 @@ func BuildPolicyGuardDescriptor(opts DescriptorOptions) ProviderDescriptor {
 		},
 		Health: health,
 		Metadata: &ProviderMetadata{
-			RegisteredBy: "ryanhelms/agent-bus@" + ver,
+			RegisteredBy: "Helms-AI/agent-bus@" + ver,
 			RegisteredAt: time.Now().UTC().Format(time.RFC3339Nano),
 		},
 	}
@@ -456,7 +456,7 @@ func BuildDLPSanitizerDescriptor(opts DescriptorOptions) ProviderDescriptor {
 		},
 		Health: health,
 		Metadata: &ProviderMetadata{
-			RegisteredBy: "ryanhelms/agent-bus@" + ver,
+			RegisteredBy: "Helms-AI/agent-bus@" + ver,
 			RegisteredAt: time.Now().UTC().Format(time.RFC3339Nano),
 		},
 	}

@@ -5,7 +5,7 @@ package adapters
 import (
 	"context"
 
-	"github.com/ryanhelms/agent-bus/internal/envelope"
+	"github.com/Helms-AI/agent-bus/internal/envelope"
 )
 
 // Capabilities declares feature support for an Adapter implementation.
