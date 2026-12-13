@@ -912,7 +912,7 @@ func RegisterDefaultTools(reg *ToolRegistry, opts ServerOptions) {
 			if l, ok := strictSafeInt(args["limit"]); ok {
 				limit = l
 			}
-			_, rows, err := bc.Inbox(ctx, bus.InboxOptions{
+			batch, rows, err := bc.Inbox(ctx, bus.InboxOptions{
 				Thread:         strVal(args["thread"]),
 				Room:           strVal(args["room"]),
 				Markers:        markersList,
@@ -926,6 +926,9 @@ func RegisterDefaultTools(reg *ToolRegistry, opts ServerOptions) {
 				Peek:           boolArg(args["peek"]),
 				Limit:          limit,
 			})
+			if err == nil && !latest && !boolArg(args["peek"]) && !boolArg(args["all"]) && !boolArg(args["metadata_only"]) {
+				bc.RecordReads(ctx, batch.Messages)
+			}
 			return rows, false, err
 		},
 	})

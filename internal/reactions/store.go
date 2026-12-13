@@ -345,9 +345,9 @@ func (s *NatsReactionStore) Get(_ context.Context, targetID string) (*ReactionSu
 	return &sum, nil
 }
 
-func (s *NatsReactionStore) List(_ context.Context, filter ListFilter) ([]ReactionSummary, error) {
+func (s *NatsReactionStore) List(ctx context.Context, filter ListFilter) ([]ReactionSummary, error) {
 	if filter.TargetID != "" {
-		sum, err := s.Get(context.Background(), filter.TargetID)
+		sum, err := s.Get(ctx, filter.TargetID)
 		if err != nil {
 			return nil, err
 		}
@@ -363,7 +363,7 @@ func (s *NatsReactionStore) List(_ context.Context, filter ListFilter) ([]Reacti
 		}
 		return nil, err
 	}
-	keys, err := kv.Keys()
+	keys, err := s.js.ListKVKeys(ctx, s.bucket, "")
 	if err != nil {
 		if stderrors.Is(err, nats.ErrNoKeysFound) {
 			return []ReactionSummary{}, nil
@@ -372,6 +372,9 @@ func (s *NatsReactionStore) List(_ context.Context, filter ListFilter) ([]Reacti
 	}
 	out := make([]ReactionSummary, 0, len(keys))
 	for _, k := range keys {
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
 		ent, gErr := kv.Get(k)
 		if gErr != nil || ent == nil {
 			continue

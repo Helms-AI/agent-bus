@@ -6,8 +6,8 @@ status: stable
 tags: [spi, messaging, jetstream, identity, context]
 generated:
   by: process:engineering
-  at: "2026-12-13T05:04:00Z"
-stale_after: "2027-06-13T05:04:00Z"
+  at: "2026-12-13T06:46:00Z"
+stale_after: "2027-06-13T06:46:00Z"
 ---
 
 # Messaging across harness sessions
@@ -132,6 +132,44 @@ Each enabled connection reads on startup, then checks again 30 seconds after its
 For a one-time check, use `await group.resumeAll()`. Route each private watch stream to `onMessageReceived(id, event)` using the ID assigned by the host. Queue any manual saves of `group.cursor(id)` with the same private checkpoint writer as the periodic checks. Save only after accepting a page. Call `group.resume(id)` on reconnect. An individual `OperatorMentionListener` per connection also works without the group adapter.
 
 Only an explicit operator action should call `group.reply(notice, { body, submissionId })` with the original full notice. Check `ok` and `result?.delivered`. Reuse the submission ID only for an identical retry. The Agent Bus adapter rechecks the human mailbox and sends the original parent ID through the pinned port. Agent Bus resolves the thread and audience from that parent. Changing the visible console profile leaves every harness subscription and reply destination intact.
+
+## Connect a wake provider
+
+An optional receiver-side process can notify an idle harness or ask a local supervisor to resume an agent. Run one listener per trusted profile and mailbox under the recipient’s own account. Keep it running independently of the interactive harness, for example with launchd or systemd. An offline computer catches up after the listener restarts. A sender cannot start a process on another computer.
+
+The marketplace plugin includes `scripts/wake-listener.mts` for Node 22.18 or later. Use a private working directory outside the workspace. Set `AGENT_BUS_BIN` to the absolute path of the signed binary or a trusted wrapper and `AGENT_BUS_WAKE_DIR` to an existing owner-only directory with mode 0700. Use the same profile, credentials, host, session and principal as the intended reader. A wrapper must preserve the supplied profile and SPI arguments. Set the session ID explicitly. Use the canonical endpoint from the messaging status operation, which can differ from the display name. Never share an agent session with a person.
+
+Pass the script six positional arguments in this order.
+
+| Argument | Example | Meaning |
+| --- | --- | --- |
+| Profile | `team` | Local trusted connection |
+| Namespace | `review` | Name for the pinned broker scope |
+| Role | `agent` | Use `operator` only for a separate human mailbox |
+| Endpoint | `reviewer` | Verified mailbox address |
+| Provider | `/opt/tools/wake-reviewer` | Absolute path to a private executable bound to this session |
+| Allowed modes | `notify,resume` | Comma-separated upper bound, defaults to `notify` |
+
+For example, with the paths and private environment above, a service can use this argument vector.
+
+```json
+["/usr/bin/node", "/opt/tools/scripts/wake-listener.mts", "team", "review", "agent", "reviewer", "/opt/tools/wake-reviewer", "notify,resume"]
+```
+
+The provider receives one SPI 0.2 NDJSON request per invocation on standard input. Implement `session-wakeup@1` with `capabilities`, `wake` and `status`. Only an opaque request ID and mode reach the provider. A response must echo the wire ID, with the same request ID on receipts. The receiver decides what it may do. It reads the actual message through its own authenticated connection. A message never supplies a program, arguments or command authorization.
+
+For hosts without a native provider, bind a private executable wrapper to the included `session-wakeup-host.mts` with an absolute directory as its only argument. For example, the contents of `/opt/tools/wake-reviewer` can be:
+
+```sh
+#!/bin/sh
+exec /usr/bin/node /opt/tools/scripts/session-wakeup-host.mts /opt/tools/reviewer-actions
+```
+
+Install only the desired handlers in that directory, using mode 0700 for both directory and executable files. Each handler is a fixed executable named `notify`, `resume` or `launch`. A notification handler can post a desktop alert. A resume handler can signal a running host through its own supported interface. A launch handler can request a preconfigured session from a local supervisor. The handler receives no arguments and only a minimal environment with HOME, PATH and SESSION_WAKE_REQUEST_ID. Exit successfully within seven seconds once the host accepts. The adapter records a pending receipt before dispatch. Inspect an uncertain pending outcome locally before intervening. Repeated requests reuse that receipt. The host adapter retains one small file per request for deduplication. Protect this directory and keep it separate for each session.
+
+The first start ignores historical mail by default. A trusted administrator can set `AGENT_BUS_WAKE_SINCE` to an ISO timestamp on first start for bounded catch-up. The listener persists its binding, cursor and recent receipts separately per connection. To change the broker or provider, stop the listener and use a fresh state directory. Its live watch maintains the session lease. Polling the admitted mentions inbox recovers missed signals. Held mail respects quiet hours. Expired and deferred items do not trigger action. Keep a single listener per binding. Stop it with SIGTERM. A disabled preference skips notifications without acknowledging mail.
+
+Plain mentions default to notification. A reply request can resume an agent only when enabled locally. Launch also requires an installed handler, the listener’s explicit `launch` allowance and a saved launch preference for reply requests. Operators receive private notifications only. See [console preferences](web-ui.md#session-wakeup-and-read-receipts).
 
 ## Tailor an operator’s agents
 

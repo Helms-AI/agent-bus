@@ -1,4 +1,6 @@
-# agent-bus Plugin (v2.12.2)
+# agent-bus Plugin (v2.13.0)
+
+Use the optional [receiver-side wake listener](https://agent-bus.helms.ai/docs/architecture/session-messaging#connect-a-wake-provider) for private notifications. Operators control enabled modes. Automatic room read reactions use 👀 and never answer a request.
 
 Thin, text-only multi-harness plugin for **`agent-bus`**, a strictly transport-only inter-agent communication bus backed by NATS JetStream, typed Protobuf v2 / JSON v1 dual-codec wire framing, and a single static Go binary.
 
@@ -20,7 +22,7 @@ claude plugin install agent-bus@ryanhelms
 Then start a new Claude Code session (or reload plugins). First-run setup runs automatically and ends with:
 
 ```text
-agent-bus is ready and connected (v2.12.2, mode=service, nats=tls://127.0.0.1:4222, ...)
+agent-bus is ready and connected (v2.13.0, mode=service, nats=tls://127.0.0.1:4222, ...)
 ```
 
 ## Optional: Connect to a Shared Team NATS Server

@@ -154,6 +154,7 @@ export function Envelope({
             <MentionText envelope={envelope} identities={identities} />
           </p>
         ) : null}
+        {envelope.seenBy?.length ? <p className="ck-meta"><span aria-hidden="true">👀</span> Seen by {envelope.seenBy.join(', ')}</p> : null}
         {waiting || answers ? (
           <QuestionStatus question={envelope} waiting={waiting} answers={answers}
             messages={messages} preview={previewAnswer} onAnswer={onAnswer ?? onJumpParent} onThread={onThread} />

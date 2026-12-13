@@ -794,6 +794,20 @@ func OpenReactionStore(ctx context.Context, cfg *config.Config, env map[string]s
 	return st, func() { _ = st.Close() }, nil
 }
 
+func (c *Context) reactionStore(ctx context.Context) (reactions.ReactionStore, func(), error) {
+	base, closeStore, err := OpenReactionStore(ctx, c.Config, c.Env, c.Pool)
+	if err != nil {
+		return nil, nil, err
+	}
+	name, cfg, ok := FindNatsAdapterConfig(c.Config)
+	if ad, isNats := c.Adapters[name].(*adapters.NatsAdapter); ok && isNats && !cfg.Provision && c.Identity != nil && c.Identity.Address != "" {
+		return reactions.ViaAuthority(base, func(ctx context.Context, req reactions.RoomRequest) (json.RawMessage, error) {
+			return ad.RPC(ctx, "room_reactions", req)
+		}), closeStore, nil
+	}
+	return base, closeStore, nil
+}
+
 // ReactOptions parameterizes Context.React and Context.Unreact.
 type ReactOptions struct {
 	TargetID string
@@ -1048,11 +1062,16 @@ func (c *Context) mutateReaction(ctx context.Context, opts ReactOptions, add boo
 	if err != nil {
 		return nil, err
 	}
+	return c.applyReaction(ctx, opts.Emoji, targetID, room, thread, add)
+}
+
+// applyReaction takes an admitted target or an exact result from resolveReactionTarget.
+func (c *Context) applyReaction(ctx context.Context, emoji, targetID, room, thread string, add bool) (map[string]any, error) {
 	actor, actorKind, op := c.reactionActor()
 	if actor == "" {
 		return nil, buserr.New("bad_identity", "no active session identity for reaction")
 	}
-	store, closeStore, err := OpenReactionStore(ctx, c.Config, c.Env, c.Pool)
+	store, closeStore, err := c.reactionStore(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -1081,7 +1100,7 @@ func (c *Context) mutateReaction(ctx context.Context, opts ReactOptions, add boo
 		TargetID:  targetID,
 		Room:      room,
 		Thread:    thread,
-		Emoji:     opts.Emoji,
+		Emoji:     emoji,
 		Actor:     actor,
 		ActorKind: actorKind,
 		Operator:  op,
@@ -1154,7 +1173,7 @@ func (c *Context) Unreact(ctx context.Context, opts ReactOptions) (map[string]an
 
 // Reactions lists aggregated reactions for one target message, a room, or all visible reacted messages.
 func (c *Context) Reactions(ctx context.Context, opts ReactionsListOptions) (map[string]any, error) {
-	store, closeStore, err := OpenReactionStore(ctx, c.Config, c.Env, c.Pool)
+	store, closeStore, err := c.reactionStore(ctx)
 	if err != nil {
 		return nil, err
 	}

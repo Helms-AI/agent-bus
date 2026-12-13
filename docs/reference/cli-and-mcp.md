@@ -6,13 +6,17 @@ status: stable
 tags: [reference, cli, mcp, tools, resources, commands, env, plain-english, spi, v2.12]
 generated:
   by: process:engineering
-  at: "2026-12-12T23:15:31Z"
-stale_after: "2027-06-12T23:15:31Z"
+  at: "2026-12-13T06:46:00Z"
+stale_after: "2027-06-13T06:46:00Z"
 ---
 
 # CLI, MCP & Slash Commands Reference
 
 The Go binary (`cmd/agent-bus`) provides the **CLI** and the **in-process stdio MCP server** (`agent-bus mcp`). The plugin ships **9 harness slash commands** in `plugins/agent-bus/commands/`. Agent Bus 2.12.1 includes chat invitations. Released v2.10.0 supports the same invitation document through the CLI. Check `tools/list` on the connected binary before using a new tool.
+
+## Automatic read receipts
+
+A normal full JSON inbox read through the Go CLI or MCP adds the eyes reaction to verified room posts. A handled acknowledgment through the messaging SPI also records receipt. Summary output, historical reads, peek, metadata, subscriptions, background polling and notification delivery leave the reaction unchanged. An automatic receipt never acknowledges the message or answers a request. Set `AGENT_BUS_AUTO_SEEN=0` on the reading process to opt out. The [operator console](../architecture/web-ui.md#session-wakeup-and-read-receipts) displays reacting identities.
 
 ## 1. Global CLI Flags & POSIX Exit Codes
 
@@ -203,6 +207,7 @@ The `plugins/agent-bus/.mcp.json` manifest passes the following environment vari
 | **Config & Profiles** | `AGENT_BUS_CONFIG`, `AGENT_BUS_ROOT`, `AGENT_BUS_PROFILE`, `AGENT_BUS_PROJECT_SCOPE`, `AGENT_BUS_NO_PROJECT_CONFIG`, `AGENT_BUS_PLAIN_LANGUAGE` (`enforce` default \| `warn` \| `off`) |
 | **Session & Harness Identity** | `AGENT_BUS_AGENT`, `AGENT_BUS_HOST`, `AGENT_BUS_SESSION_ID`, `CLAUDE_CODE_SESSION_ID`, `CLAUDE_SESSION_ID`, `CODEX_THREAD_ID`, `ANTIGRAVITY_CONVERSATION_ID` |
 | **Human Operator & Presence (`v2.3.0+`)** | `AGENT_BUS_ACTOR_KIND`, `AGENT_BUS_OPERATOR_HANDLE`, `AGENT_BUS_OPERATOR_NAME`, `AGENT_BUS_OPERATOR_EMAIL`, `AGENT_BUS_PRESENCE`, `AGENT_BUS_VIEWING_ROOM` |
+| **Wake and read receipts** | `AGENT_BUS_AUTO_SEEN=0` disables automatic read reactions. See [wake listener bindings](../architecture/session-messaging.md#connect-a-wake-provider) and [console preferences](../architecture/web-ui.md#session-wakeup-and-read-receipts). |
 | **Private host** | A dedicated operator launcher can pin an absolute `AGENT_BUS_HOST_CONFIG`. `AGENT_BUS_HOST_INVITES=1` allows confirmed additions to a running host. `AGENT_BUS_INVITE_PICKUP_PORT` sets the guest HTTPS port, default 4443. |
 | **Invitation verification** | `AGENT_BUS_INVITE_SERVER` pins the independently verified TLS endpoint. `AGENT_BUS_INVITE_PASSWORD` is a dedicated secret supplied to the receiving host. A custom `AGENT_BUS_INVITE_<NAME>_PASSWORD` requires explicit host passthrough. |
 | **Wire Codec & Transport Auth** | `AGENT_BUS_WIRE_CODEC`, `AGENT_BUS_NATS_TOKEN`, `AGENT_BUS_NATS_USER`, `AGENT_BUS_NATS_PASS`, `AGENT_BUS_NATS_PASSWORD`, `AGENT_BUS_CA_FILE`, `SLACK_BOT_TOKEN`, `SLACK_APP_TOKEN` |

@@ -1,3 +1,4 @@
+import type { WakeView } from '../../server/wake';
 import type { NamespaceDirectory } from '../../server/namespaces';
 import { CONNECTION_ID, isNamespaceDirectory } from '../domain/namespaces';
 import type {
@@ -68,6 +69,18 @@ export class BusApiClient {
     if (this.connectionId === undefined) return this.baseUrl + path;
     if (!CONNECTION_ID.test(this.connectionId)) throw new Error('Invalid namespace connection');
     return `${this.baseUrl}/api/namespaces/${this.connectionId}${path.slice(4)}`;
+  }
+
+  async seen(id:string):Promise<void>{
+    const res=await fetch(this.url('/api/seen'),{method:'POST',headers:{'Content-Type':'application/json','X-Message-Read':'1'},body:JSON.stringify({id})});
+    if(!res.ok)throw new Error('Read receipt unavailable');
+  }
+
+  async wake(update?: WakeView,namespace?:string):Promise<WakeView|null>{
+    const res=await fetch(this.url('/api/wake'),update?{method:'POST',headers:{'Content-Type':'application/json','X-Wake-Preferences':'1'},
+      body:JSON.stringify({namespace,target:update.target,mentions:update.mentions,requests:update.requests})}:{cache:'no-store'});
+    if(!res.ok)throw new Error('Wake listener unavailable');
+    return res.json();
   }
 
   async getNamespaces(signal: AbortSignal): Promise<NamespaceDirectory> {

@@ -175,6 +175,8 @@ export class BusBridgeFacade {
   private unsubResource: (() => void) | null = null;
   private stopped = false;
   private publishTimer: ReturnType<typeof setTimeout> | null = null;
+  private readonly seenBy = new Map<string,string[]>();
+  private readonly admitted = new Set<string>();
   private readonly conversations = new Reconciliation(() => this.refreshConversations(), error => {
     this.sourceError = scrubLogLine(error);
     this.schedulePublish();
@@ -359,6 +361,7 @@ export class BusBridgeFacade {
           : e.fromAlias;
         return {
           ...e,
+          ...(roomAudience(e) && this.seenBy.has(e.id) ? {seenBy:this.seenBy.get(e.id)!} : {}),
           actorKind,
           operator,
           fromAlias,
@@ -488,9 +491,19 @@ export class BusBridgeFacade {
     }
   }
 
+  async recordRead(id:string, operator:OperatorAttribution|null):Promise<boolean>{
+    const env=this.envelopesMap.get(id);
+    if (!operator || this.config.mode!=='operator' || this.config.configuredOperator?.handle!==operator.handle ||
+        !this.admitted.has(id) || this.config.trustProxy || process.env['AGENT_BUS_AUTO_SEEN']==='0' ||
+        !this.statusSummary.identity || !env || !roomAudience(env) || env.held || env.handled ||
+        env.signatureState!=='verified' || env.from===this.statusSummary.identity || !/^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,127}$/.test(id)) return false;
+    await this.source.runCli<unknown>(['react',id,'eyes','--room',env.room!]);
+    return true;
+  }
+
   private async refreshDetails(): Promise<void> {
     const [recRes, protoShowRes, protoVerRes, protoStatusRes, extRes, extSupRes,
-      enrollPendRes, enrollAutoRes, svcRes, updRes] = await Promise.allSettled([
+      enrollPendRes, enrollAutoRes, svcRes, updRes, reactionRes] = await Promise.allSettled([
       this.source.callTool<unknown>('records', { action: 'list' }),
       this.source.callTool<unknown>('protocol_show'),
       this.source.callTool<unknown>('protocol_versions'),
@@ -501,8 +514,22 @@ export class BusBridgeFacade {
       this.source.callTool<unknown>('enroll_auto_status'),
       this.source.callTool<unknown>('service_status'),
       this.source.callTool<unknown>('update_status'),
+      this.source.callTool<unknown>('reactions',{limit:500,no_register:this.config.mode==='readonly'}),
     ]);
     if (this.stopped) return;
+    if(reactionRes.status==='fulfilled'){
+      this.seenBy.clear();
+      for(const row of asArr(asObj(reactionRes.value)?.['reactions'])){
+        const id=asStr(asObj(row)?.['target_id']);
+        if(!id)continue;
+        const group=asArr(asObj(row)?.['groups']).find(g=>asObj(g)?.['emoji']==='eyes');
+        const names=asArr(asObj(group)?.['actors']).flatMap(actor=>{
+          const address=asStr(asObj(actor)?.['address']);
+          return address && /^[a-zA-Z0-9_.-]{1,128}$/.test(address)?[address]:[];
+        });
+        if(names.length)this.seenBy.set(id,[...new Set(names)]);
+      }
+    }
     if (recRes?.status === 'fulfilled') {
       this.records = this.normalizeRecords(recRes.value);
     }
@@ -1144,12 +1171,14 @@ export class BusBridgeFacade {
 
   private mergeEnvelopes(raw: unknown): void {
     const list = Array.isArray(raw) ? raw : asArr(asObj(raw)?.['messages'] ?? asObj(raw)?.['envelopes']);
+    this.admitted.clear();
     let seqCounter = this.envelopesMap.size;
     for (const item of list) {
       const obj = asObj(item);
       if (!obj) continue;
       const env = this.normalizeEnvelope(obj, ++seqCounter, asStr(obj['ts']) ?? new Date().toISOString());
       if (env && (roomAudience(env) || env.to === this.statusSummary.identity)) {
+        if(roomAudience(env) && env.signatureState==='verified' && !env.held && !env.handled && env.body) this.admitted.add(env.id);
         this.admitMailbox(env);
       }
     }

@@ -1,3 +1,5 @@
+import { BusApiClient } from '../api/client';
+import { WakePreferences } from '../organisms/WakePreferences';
 import type { ComponentChildren } from 'preact';
 import { useState } from 'preact/hooks';
 import { Badge } from '../atoms/Badge';
@@ -418,7 +420,11 @@ export function HealthPage() {
           </Disclosure>
         </Panel>
 
-        <Panel index={5} title="Display">
+        {mode==='operator' && snap?.status.namespace && snap.status.connectionId ?
+          <Panel index={5} title="Session wakeup">
+            <WakePreferences api={new BusApiClient('.',snap.status.connectionId)} key={snap.status.connectionId+':'+snap.status.namespace} profile={snap.status.connectionId} namespace={snap.status.namespace}/>
+          </Panel>:null}
+        <Panel index={6} title="Display">
           <p className="ck-meta">Theme for this console on this device.</p>
           <SegmentedControl<ThemePreference>
             label="Theme"

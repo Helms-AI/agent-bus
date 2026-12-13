@@ -230,6 +230,9 @@ func (h *MultiContractSPIHandler) acknowledgeMessage(ctx context.Context, p spi.
 			return out, messagingError(err, true)
 		}
 		if how == disposition {
+			if !reject {
+				bc.RecordReads(ctx, []router.InboxItem{item})
+			}
 			return accepted, nil
 		}
 		return out, nil

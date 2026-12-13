@@ -2,6 +2,8 @@
 
 ## 2026-12-13
 
+- Agent Bus 2.13.0 adds a [private wake listener](architecture/session-messaging.md#connect-a-wake-provider), [operator preferences and read receipts](architecture/web-ui.md#session-wakeup-and-read-receipts) and [signed room reactions](backbone/nats-jetstream.md#room-reaction-permissions).
+
 - Switched the [project and site](architecture/go-runtime-rfc.md) to the public `plugin-full` pack from `ryanhelms/rulebook-global-hub` and regenerated the lockfile and harness instructions.
 - Agent Bus 2.12.2 aligns operator mailbox selection across the console, SPI and private watches. The [background listener](architecture/session-messaging.md#operator-mentions-across-namespaces) recovers missed notifications separately for each connection. [Fleet adoption](architecture/web-ui.md#check-fleet-adoption) groups sessions as Current, Behind or Unconfirmed and warns only about confirmed older sequences.
 

@@ -423,6 +423,11 @@ func (n *NatsAdapter) RPC(ctx context.Context, op string, input any) (json.RawMe
 	}
 
 	invokeOnce := func() (json.RawMessage, error) {
+		// This signed extension has no protobuf oneof. Keep the negotiated
+		// envelope codec intact for all other traffic.
+		if op == "room_reactions" {
+			return n.rpcJSONv1(rpcCtx, nc, op, input, protoRef)
+		}
 		codec, allowFallback := n.resolveCodec(rpcCtx)
 		if codec == wireCodecProtobufV2 {
 			res, fallback, pErr := n.rpcProtobufV2(rpcCtx, nc, op, input, protoRef, allowFallback)

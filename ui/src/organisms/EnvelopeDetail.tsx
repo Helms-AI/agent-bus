@@ -138,6 +138,7 @@ export function EnvelopeDetail({
           <span>{envelope.subject || 'No subject'}</span>
         </h3>
         {envelope.body ? <p className="ck-text ab-message"><MentionText envelope={envelope} identities={identities} /></p> : null}
+        {envelope.seenBy?.length ? <p className="ck-meta"><span aria-hidden="true">👀</span> Seen by {envelope.seenBy.join(', ')}</p> : null}
         {waiting || answers ? (
           <QuestionStatus question={envelope} waiting={waiting} answers={answers ?? null}
             messages={new Map(envelopes.map((item) => [item.id, item]))} onAnswer={onSelectMessage} />

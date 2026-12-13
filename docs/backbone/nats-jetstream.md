@@ -6,8 +6,8 @@ status: stable
 tags: [nats, jetstream, backbone, grants, extensions, v2.3]
 generated:
   by: antigravity/2.8.2
-  at: "2026-12-11T08:40:00Z"
-stale_after: "2027-06-10T00:00:00Z"
+  at: "2026-12-13T06:46:00Z"
+stale_after: "2027-06-13T06:46:00Z"
 ---
 
 # Agent Bus with NATS JetStream
@@ -89,13 +89,19 @@ Use separate broker identities for the messaging authority and each agent. For t
 | Role | Publish | Subscribe |
 | --- | --- | --- |
 | **Agent (`alice`, messaging)** | `bus.rpc.616c696365` | `bus.reply.616c696365.*`, `bus.wake.616c696365` |
-| **Authority** | `$JS.API.STREAM.INFO.ABUS_bus`, `$JS.API.STREAM.MSG.GET.ABUS_bus`, `$JS.API.STREAM.INFO.ABNONCE_bus`, `$JS.API.STREAM.MSG.GET.ABNONCE_bus`, `bus.events`, `bus.nonces.*`, `bus.reply.>`, `bus.wake.>` | `bus.rpc.*`, `_INBOX.authority.>` |
+| **Authority** | Reaction bucket reads and writes (see below),  `$JS.API.STREAM.INFO.ABUS_bus`, `$JS.API.STREAM.MSG.GET.ABUS_bus`, `$JS.API.STREAM.INFO.ABNONCE_bus`, `$JS.API.STREAM.MSG.GET.ABNONCE_bus`, `bus.events`, `bus.nonces.*`, `bus.reply.>`, `bus.wake.>` | `bus.rpc.*`, `_INBOX.authority.>` |
 | **Mailbox owner** | `$KV.<own-bucket>.>`, `$JS.API.STREAM.INFO.KV_<own-bucket>`, `$JS.API.STREAM.MSG.GET.KV_<own-bucket>`, `$JS.API.DIRECT.GET.KV_<own-bucket>.>` (plus matching `<base>_RECORDS` grants when authorized) | `<own-inbox-prefix>.>` |
 | **Identity directory** | `$JS.API.STREAM.INFO.KV_<bucket>`, `$JS.API.STREAM.MSG.GET.KV_<bucket>`, `$JS.API.DIRECT.GET.KV_<bucket>.>`, plus `$KV.<bucket>.>` when write-enabled | `<own-inbox-prefix>.>` |
 | **Extension (`tap`)** | `$JS.API.STREAM.INFO.ABUS_bus`, `$JS.API.STREAM.MSG.GET.ABUS_bus` | `_INBOX.extension.>`, `bus.events` |
 | **Extension (`bridge`)** | Tap grants + messaging RPC + identity directory + protocol reader grants | Tap grants + messaging reply/wake + `$KV.<proto-bucket>.versions.*` |
 | **Reactions (`ABREACT_<ns>`)** | `$JS.API.STREAM.INFO.KV_ABREACT_<ns>`, `$JS.API.STREAM.MSG.GET.KV_ABREACT_<ns>`, `$JS.API.DIRECT.GET.KV_ABREACT_<ns>.>`, plus `$KV.ABREACT_<ns>.>` when write-enabled | `<own-inbox-prefix>.>`, `$KV.ABREACT_<ns>.>` |
 | **Extension Supervisor (`ABEXT_*`)** | `ABUS_<ns>` read + 5 `ABEXT_*` KV buckets (`REGISTRY`, `STATE`, `LEASES`, `CHECKPOINT`, `DLQ`) + `OBJ_ABEXT_BLOBS_<ns>` Object Store + `<ns>.ext.ctrl.*.*` (plus `$KV.*`, `$O.*`, and `_INBOX.>` when write-enabled) | `<own-inbox-prefix>.>`, `<ns>.events`, `$KV.ABEXT_REGISTRY_<ns>.>`, plus `<ns>.ext.ctrl.*.*` when write-enabled |
+
+### Room reaction permissions
+
+For an existing restricted broker, regenerate the broker configuration with the same trusted spec and login variables, compare the authority grants and reload the configuration. Preserve the JetStream volume. Verify the reaction bucket exists with the provisioning account. Upgrade the authority and clients to 2.13.0. Only the authority needs the reaction bucket publish grants in the table above. Do not grant participating guests direct writes to the bucket.
+
+The signed `room_reactions` JSON operation authenticates the session, checks delivery or authorship and current membership, and derives attribution from the signed directory. It excludes direct replies and blocks changes to archived rooms. The extension leaves the negotiated message codec unchanged. Provisioning clients retain their direct storage path. A missing grant can prevent a receipt without preventing a message read. Keep older authorities paired with clients that already have the required direct access until the upgrade.
 
 `internal/natsutil/grants.go` (parity-tested with `lib/nats-grants.mjs`) generates these exact allowlists, and both **`agent-bus nats grants`** and the **`nats_grants`** MCP tool compute them on demand for `role: "agent" | "authority" | "extension" | "mailbox" | "directory" | "reactions" | "supervisor"`.
 

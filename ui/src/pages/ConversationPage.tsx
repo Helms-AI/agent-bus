@@ -1,3 +1,4 @@
+import { BusApiClient } from '../api/client';
 import { destinationName, namespaceHref } from '../domain/namespaces';
 import { mentionReads } from '../state/mentionReads';
 import { roomAudience } from '../../server/attention';
@@ -72,6 +73,7 @@ const submissions = new Map<string, PendingSubmission>();
 const IS_MAC = typeof navigator !== 'undefined' && /Mac|iP(hone|ad|od)/.test(navigator.platform || navigator.userAgent);
 
 /** The inbox, open requests, timeouts, a room or a direct line: envelopes on the bus rail and a composer. */
+
 export function ConversationPage(): JSX.Element {
   const snap = snapshotSignal.value;
   const status = loadStatusSignal.value;
@@ -133,10 +135,22 @@ export function ConversationPage(): JSX.Element {
   const [highlightedId, setHighlightedId] = useState<string | null>(null);
   const [jump, setJump] = useState<{ readonly key: string | null; readonly nonce: number }>({ key: null, nonce: 0 });
   const highlightTimer = useRef<number | null>(null);
+  const recorded=useRef(new Set<string>());
+  const readOpened=(id:string):void=>{
+    const env=envById.get(id);
+    const connection=snap?.status.connectionId;
+    if(!snap || !connection || !env || mode!=='operator' || !snap.status.identity || !env.body ||
+      env.from===snap.status.identity || !env.room || (env.to!==env.room && env.to!=='room:'+env.room) ||
+      env.held || env.handled || env.signatureState!=='verified' || document.visibilityState==='hidden')return;
+    const key=JSON.stringify([connection,snap.status.identity,id]);
+    if(recorded.current.has(key))return;
+    recorded.current.add(key);
+    void new BusApiClient('.',connection).seen(id).catch(()=>{recorded.current.delete(key);});
+  };
   const flash = (id: string | null): void => {
     if (highlightTimer.current !== null) window.clearTimeout(highlightTimer.current);
     setHighlightedId(id);
-    if (id) mentionReads.read(snap, id);
+    if (id) {mentionReads.read(snap, id);readOpened(id);}
     highlightTimer.current = id
       ? window.setTimeout(() => {
           setHighlightedId(null);
@@ -334,7 +348,7 @@ export function ConversationPage(): JSX.Element {
   /* ---------- rows ---------- */
   const selectedId = route.selection?.kind === 'env' ? route.selection.id : null;
   useEffect(() => {
-    if (selectedId) mentionReads.read(snap, selectedId);
+    if (selectedId) {mentionReads.read(snap, selectedId);readOpened(selectedId);}
   }, [selectedId, snap]);
   const canWrite = mode === 'operator';
   const expectedHere = (env: EnvelopeRecord): boolean => env.from !== selfIdentity &&

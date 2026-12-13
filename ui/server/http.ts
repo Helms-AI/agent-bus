@@ -1,3 +1,4 @@
+import { wakeView } from './wake.js';
 import http, { type IncomingMessage, type ServerResponse } from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -111,6 +112,27 @@ export function createUiHttpServer(config: UiConfig, bridges: NamespaceBridges):
         return sendJson(res, 404, { ok: false, code: 'unknown_namespace', error: 'Unknown connection' });
       }
       const pathname = scoped ? '/api/' + scoped[2] : url.pathname;
+      if(scoped && pathname==='/api/seen' && req.method==='POST'){
+        if(req.headers['x-message-read']!=='1' || req.headers.origin!=='http://'+req.headers.host ||
+          !/^(localhost|127[.]0[.]0[.]1|\[::1\])(:\d+)?$/.test(req.headers.host ?? ''))return sendJson(res,403,null);
+        const payload=await readJsonBody(req);
+        const id=payload['id'];
+        if(typeof id!=='string'||!await facade.recordRead(id,operator))return sendJson(res,403,null);
+        return sendJson(res,200,{ok:true});
+      }
+      if (scoped && pathname === '/api/wake'  && (req.method === 'GET' || req.method === 'POST')) {
+        const write = req.method === 'POST';
+        if (write && (req.headers['x-wake-preferences'] !== '1' || req.headers.origin !== 'http://' + req.headers.host ||
+          !/^(localhost|127[.]0[.]0[.]1|\[::1\])(:\d+)?$/.test(req.headers.host ?? ''))) {
+          return sendJson(res,403,null);
+        }
+        const prefs=write ? await readJsonBody(req) : undefined;
+        const namespace=facade.getSnapshot(operator).status.namespace ?? null;
+        try {
+          const view=wakeView(config,operator,scoped[1]!,namespace,prefs);
+          return sendJson(res,write && !view ? 403 : 200,view);
+        }catch{return sendJson(res,503,null);}
+      }
       if (req.method === 'GET' && pathname === '/api/health') {
         const health = facade.getHealth();
         return sendJson(res, health.ok ? 200 : 503, health);

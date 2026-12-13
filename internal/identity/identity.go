@@ -1223,54 +1223,63 @@ func IsOperatorSession(ctx context.Context, dir Directory, sessID string) bool {
 }
 
 func VerifyBusOperation(ctx context.Context, dir Directory, registry map[string]any, actor, endpoint, action string, data any, proof map[string]any) (bool, error) {
+	dataRow, err := VerifiedBusSession(ctx, dir, registry, actor, endpoint, action, data, proof)
+	return dataRow != nil, err
+}
+
+// VerifiedBusSession returns the exact signed session that authenticated this operation.
+func VerifiedBusSession(ctx context.Context, dir Directory, registry map[string]any, actor, endpoint, action string, data any, proof map[string]any) (*SessionData, error) {
 	if proof == nil {
-		return false, nil
+		return nil, nil
 	}
 	sessID, _ := proof["id"].(string)
 	lease, _ := proof["lease"].(string)
 	sig, _ := proof["sig"].(string)
 	at := proof["at"]
 	if sessID == "" || sig == "" || lease == "" {
-		return false, nil
+		return nil, nil
 	}
 	raw, err := dir.Read(ctx, "sessions."+sessID)
 	if err != nil || raw == nil {
-		return false, err
+		return nil, err
 	}
 	row, err := parseAndVerifyDirRow(raw)
 	if err != nil {
-		return false, nil
+		return nil, nil
 	}
 	if row.Data.NeedsName || row.Data.Lease.Owner != lease || row.Data.Lease.Until <= time.Now().UnixMilli() {
-		return false, nil
+		return nil, nil
 	}
 	if row.Cert.Principal != nil && actor != "" && *row.Cert.Principal == actor && !isDeviceListed(registry, actor, row.DeviceID) {
-		return false, nil
+		return nil, nil
 	}
 	pol, err := GetCollisionPolicy(row.Data.Policy)
 	if err != nil {
-		return false, nil
+		return nil, nil
 	}
 	principal := ""
 	if row.Cert.Principal != nil {
 		principal = *row.Cert.Principal
 	}
 	if row.Data.Policy == "name" && (principal != actor || !pol.ValidMailbox(principal, endpoint)) {
-		return false, nil
+		return nil, nil
 	}
 	if row.Data.Policy == "shared" && endpoint != row.Data.Mailbox {
-		return false, nil
+		return nil, nil
 	}
 	pub, err := parseSPKIB64(row.Cert.Session)
 	if err != nil {
-		return false, nil
+		return nil, nil
 	}
 	normData, err := toGenericJSONValue(data)
 	if err != nil {
-		return false, nil
+		return nil, nil
 	}
 	normAt, _ := toGenericJSONValue(at)
-	return crypto.VerifyTuple([]any{SessionOpTag, actor, endpoint, action, normData, sessID, lease, normAt}, sig, pub), nil
+	if !crypto.VerifyTuple([]any{SessionOpTag, actor, endpoint, action, normData, sessID, lease, normAt}, sig, pub) {
+		return nil, nil
+	}
+	return &row.Data, nil
 }
 
 func isDeviceListed(registry map[string]any, principal, deviceID string) bool {

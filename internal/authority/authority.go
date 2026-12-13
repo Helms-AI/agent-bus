@@ -574,6 +574,7 @@ func (a *Authority) handleJSONRPC(ctx context.Context, msg *nats.Msg, actor stri
 		return
 	}
 
+	var signedSession *identity.SessionData
 	endpoint := actor
 	if req.ResponseKey != "" {
 		if err := crypto.ValidateCurvePublicKey(req.ResponseKey); err != nil {
@@ -581,12 +582,13 @@ func (a *Authority) handleJSONRPC(ctx context.Context, msg *nats.Msg, actor stri
 			return
 		}
 		if a.dir != nil && req.Proof != nil {
-			ok, err := identity.VerifyBusOperation(ctx, a.dir, a.registry, actor, req.Endpoint, req.Op, map[string]any{
+			var err error
+			signedSession, err = identity.VerifiedBusSession(ctx, a.dir, a.registry, actor, req.Endpoint, req.Op, map[string]any{
 				"input":        req.Input,
 				"reply":        msg.Reply,
 				"response_key": req.ResponseKey,
 			}, req.Proof)
-			if err != nil || !ok {
+			if err != nil || signedSession == nil {
 				a.sendErrorReply(msg.Reply, req.ResponseKey, respCodec, "identity", "NATS session proof verification failed")
 				return
 			}
@@ -596,6 +598,10 @@ func (a *Authority) handleJSONRPC(ctx context.Context, msg *nats.Msg, actor stri
 		}
 	}
 
+	if req.Op == "room_reactions" && (signedSession == nil || req.Nonce == "" || req.ResponseKey == "" || req.Endpoint == "") {
+		a.sendErrorReply(msg.Reply, req.ResponseKey, respCodec, "identity", "signed reaction request required")
+		return
+	}
 	if isMutatingRPCOp(req.Op) {
 		if err := a.checkReplayNonce(ctx, actor, req.Op, req.Nonce); err != nil {
 			be, _ := errors.AsBusError(err)
@@ -624,6 +630,21 @@ func (a *Authority) handleJSONRPC(ctx context.Context, msg *nats.Msg, actor stri
 		}
 	}
 
+	if req.Op == "room_reactions" {
+		raw, marshalErr := json.Marshal(req.Input)
+		if marshalErr != nil {
+			a.sendErrorReply(msg.Reply, req.ResponseKey, respCodec, "usage", "invalid reaction input")
+			return
+		}
+		result, opErr := a.roomReactions(ctx, endpoint, signedSession, raw)
+		if opErr != nil {
+			code, message := classifyRPCError(opErr)
+			a.sendErrorReply(msg.Reply, req.ResponseKey, respCodec, code, message)
+			return
+		}
+		a.sendReply(msg.Reply, req.ResponseKey, map[string]any{"v": 1, "result": result})
+		return
+	}
 	res, err := a.dispatch(ctx, endpoint, req.Op, req.Input)
 	if err != nil {
 		code, msgText := classifyRPCError(err)

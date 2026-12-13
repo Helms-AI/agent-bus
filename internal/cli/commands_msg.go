@@ -475,6 +475,9 @@ func cmdInbox(ctx context.Context, rt *Runtime, flags ParsedFlags) error {
 		return err
 	}
 	rt.print(flags, rows, formatInboxLines(batch.Messages))
+	if flags.Bool("json") && !readOnly {
+		bc.RecordReads(ctx, batch.Messages)
+	}
 	return nil
 }
 

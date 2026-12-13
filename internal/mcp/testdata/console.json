@@ -32,6 +32,7 @@
     { "name": "protocol_show" },
     { "name": "protocol_status", "args": { "agents": true } },
     { "name": "protocol_versions" },
+    { "name": "reactions", "args": { "limit": 500, "no_register": true } },
     { "name": "records", "args": { "action": "list" } },
     { "name": "requests" },
     { "name": "room_list", "args": { "no_register": true } },

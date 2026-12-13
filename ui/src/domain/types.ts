@@ -126,6 +126,7 @@ export interface EnvelopeProtocolMeta {
 }
 
 export interface EnvelopeRecord {
+  readonly seenBy?: readonly string[];
   readonly id: string;
   readonly seq: number;
   readonly ts: string;

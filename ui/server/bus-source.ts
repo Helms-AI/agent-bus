@@ -75,6 +75,7 @@ const TOOL_TO_CLI: Readonly<Record<string, (args: Record<string, unknown>) => st
     if (typeof a['limit'] === 'number') out.push('--limit', String(a['limit']));
     return out;
   },
+  reactions: (a) => ['reactions', '--limit', '500', ...(a['no_register'] ? ['--no-register'] : [])],
   requests: () => ['requests'],
   timeouts: () => ['timeouts'],
   records: (a) => ['records', String(a['action'] ?? 'list')],

@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ryanhelms/agent-bus/internal/reactions"
 	"github.com/ryanhelms/agent-bus/internal/spi"
 )
 
@@ -251,6 +252,35 @@ func TestMessaging(t *testing.T) {
 		}
 	}
 	l.verifyTap([]string{first})
+	// Ordinary participants have no access to the bucket. Only a full read
+	// should record a reaction through the signed authority operation.
+	type receiptPage struct {
+		Reactions []reactions.ReactionSummary `json:"reactions"`
+	}
+	checkSeen := func(expected int) {
+		t.Helper()
+		var page receiptPage
+		data := l.cli(ids[0], "--profile", "team", "reactions", first, "--json")
+		if err := json.Unmarshal([]byte(data), &page); err != nil {
+			t.Fatal(err)
+		}
+		if len(page.Reactions) != expected {
+			t.Fatalf("want %d reaction summaries, got %s", expected, data)
+		}
+		if expected > 0 && (page.Reactions[0].Total != 1 || page.Reactions[0].Groups[0].Emoji != "eyes") {
+			t.Fatalf("wrong read receipt: %s", data)
+		}
+	}
+	checkSeen(0)
+	for range 2 {
+		l.cli(ids[1], "--profile", "team", "inbox", "--json")
+	}
+	checkSeen(1)
+	var visible receiptPage
+	raw := l.cli(ids[0], "--profile", "team", "reactions", "--limit", "500", "--json")
+	if err := json.Unmarshal([]byte(raw), &visible); err != nil || len(visible.Reactions) != 1 || visible.Reactions[0].TargetID != first {
+		t.Fatalf("receipt missing from sender feed: %s", raw)
+	}
 	concurrentNotices(t, clients)
 	for i, c := range clients {
 		exchange(t, c, clients[(i+1)%len(clients)])
