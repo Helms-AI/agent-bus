@@ -246,8 +246,7 @@ html {
   #root nav[aria-label="Primary"] {
     order: 3;
     flex: 1 0 100%;
-    flex-wrap: nowrap;
-    overflow-x: auto;
+    flex-wrap: wrap;
   }
 
   #root nav[aria-label="Primary"] a {
@@ -317,7 +316,7 @@ html {
   }
 }
 
-@media (max-width: 440px) {
+@media (max-width: 500px) {
   #root nav[aria-label="Primary"] a {
     padding-inline: var(--space-0-5);
     font-size: var(--font-size-caption);
@@ -328,15 +327,30 @@ html {
   }
 }
 
+/* Keep the directory and local routes visible without a horizontal scroll. */
+@media (max-width: 540px) {
+  #root nav[aria-label="Primary"]:has(> a:nth-child(6)) a {
+    flex-basis: calc(100% / 3 - var(--space-0-5));
+    justify-content: center;
+  }
+}
+
+@media (max-width: 379px) {
+  #root nav[aria-label="Primary"] {
+    justify-content: space-evenly;
+  }
+
+  #root nav[aria-label="Primary"] a {
+    flex-basis: calc(100% / 3 - var(--space-0-5));
+    justify-content: center;
+  }
+}
+
 @media (max-width: 359px) {
   #root header:has(nav[aria-label="Primary"]) a[href="/"]:not(nav a) {
     font-size: var(--font-size-caption);
   }
 
-  #root nav[aria-label="Primary"] {
-    flex-wrap: wrap;
-    justify-content: space-evenly;
-  }
 }
 
 @media (prefers-reduced-motion: reduce) {

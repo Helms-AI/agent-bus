@@ -1,8 +1,12 @@
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname, resolve } from 'node:path';
+import { createElement } from 'react';
+import { render, screen, within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import site from '../package.json';
+import config from '../plugin.site.json';
+import { App } from './App';
 
 const packages = createRequire(import.meta.url);
 const entry = readFileSync(resolve(import.meta.dirname, 'main.tsx'), 'utf8');
@@ -16,6 +20,18 @@ const cascade = [
 ];
 
 describe('Helms site design system', () => {
+  it.each(['/', '/docs'])('links the primary header to the Open Source directory on %s', (path) => {
+    window.history.replaceState(null, '', path);
+    render(createElement(App));
+    const nav = within(screen.getByRole('navigation', { name: 'Primary' }));
+    const link = nav.getByRole('link', { name: 'Open Source' });
+    const hash = config.name === 'plugin-site-template' ? '' : '#' + config.name;
+    expect(link).toHaveAttribute('href', 'https://helms.ai/open-source/' + hash);
+    expect(link).not.toHaveAttribute('target');
+    expect(link).not.toHaveAttribute('aria-current');
+    expect(nav.getByRole('link', { name: 'Documentation' })).toHaveAttribute('href', '/docs');
+  });
+
   it('loads the published styles in cascade order before local additions', () => {
     const imports = Array.from(entry.matchAll(/^import\s+['"]([^'"]+\.css)['"]/gm), (hit) => hit[1]);
     expect(imports.slice(0, cascade.length)).toEqual(cascade);

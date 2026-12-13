@@ -17,6 +17,12 @@ import type { PluginSiteConfig, PluginVersionMeta } from '../types';
 import { matchesSection, Shell } from './Shell';
 import '../styles/guide-site.css';
 
+/** Leave the local docs router and open this plugin's entry in the shared directory. */
+export function openSourceLink(name: PluginSiteConfig['name']): SiteNavLink {
+  const anchor = name === 'plugin-site-template' ? '' : '#' + encodeURIComponent(name);
+  return { label: 'Open Source', href: 'https://helms.ai/open-source/' + anchor, reload: true };
+}
+
 export interface GuideExtension {
   navigation: readonly SiteNavLink[];
   entries: readonly SearchEntry[];
@@ -164,7 +170,7 @@ export function GuideSite({
           docsView={browser}
           onNavigate={navigate}
           onSearchClick={hasDocs ? showSearch : undefined}
-          extraNavLinks={extraNavLinks}
+          extraNavLinks={[openSourceLink(config.name), ...(extraNavLinks ?? [])]}
           extraFooterLinks={extraFooterLinks}
           heroExtraAction={heroExtraAction}
         />
@@ -202,7 +208,7 @@ export function GuideSite({
         path={path}
         isDocs={isDocs}
         onSearch={showSearch}
-        sections={extension.navigation}
+        sections={[openSourceLink(config.name), ...extension.navigation]}
         footerLinks={extension.footerLinks}
       >
         {isDocs ? <div onClick={followGuideLink}>{browser}</div> : extension.renderPage(path)}
