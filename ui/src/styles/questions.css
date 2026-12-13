@@ -93,3 +93,30 @@
 @media (forced-colors:active) {
   .ab-answer-link, .ab-question-link { outline:var(--line-width) solid LinkText; }
 }
+
+.ab-seen {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin-block-start: var(--space-2);
+  color: var(--text-200);
+  font-size: var(--font-size-ui);
+  overflow-wrap: anywhere;
+}
+.ab-seen-count {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  padding: var(--space-1) var(--space-2);
+  min-height: 28px;
+  font-weight: var(--weight-semibold);
+  background: color-mix(in srgb, var(--accent-text) 12%, var(--bg-100));
+  color: var(--accent-text);
+  border: 1px solid color-mix(in srgb, var(--accent-text) 48%, transparent);
+  border-radius: 2em;
+  cursor: pointer;
+}
+.ab-seen-count:hover { border-color: currentColor; }
+.ab-seen-count:focus-visible { outline: var(--focus-ring); }
+.ab-seen-list { color: var(--text-100); }

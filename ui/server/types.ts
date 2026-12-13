@@ -83,8 +83,13 @@ export interface EnvelopeProtocolMeta {
   readonly revision: string;
 }
 
+export interface RoomReader {
+  readonly address: string;
+  readonly at: string;
+}
+
 export interface EnvelopeRecord {
-  readonly seenBy?: readonly string[];
+  readonly seenBy?: readonly RoomReader[];
   readonly id: string;
   readonly seq: number;
   readonly ts: string;

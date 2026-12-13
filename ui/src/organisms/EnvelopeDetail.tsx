@@ -1,3 +1,4 @@
+import { SeenBadge } from '../molecules/SeenBadge';
 import { isTransportRef, roomAudience } from '../../server/attention';
 import { QuestionStatus } from '../molecules/QuestionStatus';
 import { MentionText } from '../molecules/MentionText';
@@ -138,7 +139,7 @@ export function EnvelopeDetail({
           <span>{envelope.subject || 'No subject'}</span>
         </h3>
         {envelope.body ? <p className="ck-text ab-message"><MentionText envelope={envelope} identities={identities} /></p> : null}
-        {envelope.seenBy?.length ? <p className="ck-meta"><span aria-hidden="true">👀</span> Seen by {envelope.seenBy.join(', ')}</p> : null}
+        <SeenBadge key={envelope.id} readers={envelope.seenBy ?? []} identities={identities ?? []} details />
         {waiting || answers ? (
           <QuestionStatus question={envelope} waiting={waiting} answers={answers ?? null}
             messages={new Map(envelopes.map((item) => [item.id, item]))} onAnswer={onSelectMessage} />

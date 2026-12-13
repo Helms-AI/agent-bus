@@ -18,6 +18,10 @@ type RoomRequest struct {
 	FilterActor string `json:"filter_actor,omitempty"`
 	Limit       int    `json:"limit,omitempty"`
 }
+
+// PassiveRequest deliberately carries no selector or endpoint.
+type PassiveRequest struct{}
+
 type RoomResponse struct {
 	Mutation *MutateResult     `json:"mutation,omitempty"`
 	Rows     []ReactionSummary `json:"rows,omitempty"`

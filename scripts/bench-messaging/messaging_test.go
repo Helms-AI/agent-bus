@@ -281,6 +281,15 @@ func TestMessaging(t *testing.T) {
 	if err := json.Unmarshal([]byte(raw), &visible); err != nil || len(visible.Reactions) != 1 || visible.Reactions[0].TargetID != first {
 		t.Fatalf("receipt missing from sender feed: %s", raw)
 	}
+	passive := l.cli(ids[0], "--profile", "team", "reactions", "--limit", "500", "--no-register", "--json")
+	var passiveFeed receiptPage
+	if err := json.Unmarshal([]byte(passive), &passiveFeed); err != nil || len(passiveFeed.Reactions) != 1 || passiveFeed.Reactions[0].TargetID != first {
+		t.Fatalf("passive receipt lookup failed: %s", passive)
+	}
+	if actor := passiveFeed.Reactions[0].Groups[0].Actors[0]; actor.Operator != nil || actor.At == "" || actor.Address == "" {
+		t.Fatal("incorrect passive reader metadata")
+	}
+	checkSeen(1)
 	concurrentNotices(t, clients)
 	for i, c := range clients {
 		exchange(t, c, clients[(i+1)%len(clients)])

@@ -20,6 +20,7 @@ import type {
   EnrollRequest,
   EnvelopeNeeds,
   EnvelopeRecord,
+  RoomReader,
   ExtensionDetailPayload,
   ExtensionDlqEntry,
   ExtensionLogsPayload,
@@ -175,7 +176,7 @@ export class BusBridgeFacade {
   private unsubResource: (() => void) | null = null;
   private stopped = false;
   private publishTimer: ReturnType<typeof setTimeout> | null = null;
-  private readonly seenBy = new Map<string,string[]>();
+  private readonly seenBy = new Map<string, RoomReader[]>();
   private readonly admitted = new Set<string>();
   private readonly conversations = new Reconciliation(() => this.refreshConversations(), error => {
     this.sourceError = scrubLogLine(error);
@@ -357,7 +358,7 @@ export class BusBridgeFacade {
           : e.actorKind;
         const operator = matched?.operator ?? e.operator;
         const fromAlias = matched
-          ? (matched.alias || matched.agentName || e.from)
+          ? (matched.agentName || matched.alias || e.from)
           : e.fromAlias;
         return {
           ...e,
@@ -523,11 +524,15 @@ export class BusBridgeFacade {
         const id=asStr(asObj(row)?.['target_id']);
         if(!id)continue;
         const group=asArr(asObj(row)?.['groups']).find(g=>asObj(g)?.['emoji']==='eyes');
-        const names=asArr(asObj(group)?.['actors']).flatMap(actor=>{
-          const address=asStr(asObj(actor)?.['address']);
-          return address && /^[a-zA-Z0-9_.-]{1,128}$/.test(address)?[address]:[];
-        });
-        if(names.length)this.seenBy.set(id,[...new Set(names)]);
+        const readers = new Map<string, RoomReader>();
+        for (const actor of asArr(asObj(group)?.['actors'])) {
+          const address = asStr(asObj(actor)?.['address']);
+          const at = asStr(asObj(actor)?.['at']);
+          if (address && /^[a-zA-Z0-9_.-]{1,128}$/.test(address) && at && Number.isFinite(Date.parse(at))) {
+            readers.set(address, { address, at });
+          }
+        }
+        if (readers.size) this.seenBy.set(id, [...readers.values()]);
       }
     }
     if (recRes?.status === 'fulfilled') {

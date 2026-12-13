@@ -93,3 +93,43 @@ func (a *Authority) roomReactions(ctx context.Context, endpoint string, session 
 	}
 	return out, err
 }
+
+// roomSeen returns only reader addresses and times for the principal's own
+// room history. No arbitrary selectors, operator profiles or mutations.
+func (a *Authority) roomSeen(ctx context.Context, actor string) (reactions.RoomResponse, error) {
+	targets := a.reactionTargets(actor, reactions.RoomRequest{Action: "list"})
+	var result reactions.RoomResponse
+	if len(targets) == 0 {
+		return result, nil
+	}
+	ids := make([]string, 0, len(targets))
+	for id := range targets {
+		ids = append(ids, id)
+	}
+	store, err := reactions.NewNatsReactionStoreWithClient(a.js, a.paths.Namespace)
+	if err != nil {
+		return result, err
+	}
+	ctx, cancel := context.WithTimeout(ctx, 4*time.Second)
+	defer cancel()
+	rows, err := store.List(ctx, reactions.ListFilter{TargetIDs: ids, Limit: 500})
+	if err != nil {
+		return result, err
+	}
+	for _, row := range rows {
+		target := targets[row.TargetID]
+		if target == nil || row.Room != *target.Room {
+			continue
+		}
+		for _, group := range row.Groups {
+			if group.Emoji != "eyes" {
+				continue
+			}
+			for i := range group.Actors {
+				group.Actors[i].Operator = nil
+			}
+			result.Rows = append(result.Rows, reactions.ReactionSummary{Room: row.Room, TargetID: row.TargetID, Total: len(group.Actors), Groups: []reactions.ReactionGroup{group}})
+		}
+	}
+	return result, nil
+}

@@ -6,8 +6,8 @@ status: stable
 tags: [reference, cli, mcp, tools, resources, commands, env, plain-english, spi, v2.12]
 generated:
   by: process:engineering
-  at: "2026-12-13T06:46:00Z"
-stale_after: "2027-06-13T06:46:00Z"
+  at: "2026-12-13T07:16:00Z"
+stale_after: "2027-06-13T07:16:00Z"
 ---
 
 # CLI, MCP & Slash Commands Reference
@@ -59,7 +59,7 @@ Common session & operator overrides accepted across bus commands:
 | `reply` | `<message-id> <body...\|--body TEXT\|--body-file>` `[--marker M] [--needs ...] [--keep] [--mention HANDLE]... [--responder HANDLE]... [--ref URI]... [--submission-id ID]` (preserves room/sender, `thread`, and `reply_to`, including self-authored follow-ups) |
 | `react` | `<message-id> <emoji> [--room R]` — add an idempotent Slack-style emoji reaction (`eyes`, `thumbsup`, `white_check_mark`, `rocket`, or Unicode emoji) to `ABREACT_<ns>` / local fallback without polluting inbox unread counts (enforces private-room membership, `room_archived`, and secret scanning) |
 | `unreact` | `<message-id> <emoji>` — remove this session's reaction from a message (enforces private-room membership and `room_archived`) |
-| `reactions` | `[<message-id>] [--room R] [--actor A] [--limit N] [--no-register]` — list aggregated reaction counts and reacting actors scoped to visible rooms (`--no-register` fails closed on room-scoped NATS queries while allowing passive DM reads) |
+| `reactions` | `[<message-id>] [--room R] [--actor A] [--limit N] [--no-register]` — List reactions. On restricted NATS profiles, the unfiltered `--no-register` list returns only eyes on authorized room traffic. This passive view requires a 2.13.1 authority. |
 | `inbox` | `[--mentioned-only] [--thread T] [--room R] [--marker M,...] [--needs ...] [--info-only] [--metadata-only] [--chronological] [--all\|--include-handled] [--peek] [--latest] [--limit N]` |
 | `ack` | `[<id>...] [--all] [--info-only] [--marker M,...] [--needs ...] [--thread T] [--room R] [--no-reply]` |
 | `wait` | `[--mentioned-only] [--timeout SEC] [--room R] [--thread T] [--marker M,...] [--needs ...] [--include-handled] [--auto-receipt] [--as-operator]` |

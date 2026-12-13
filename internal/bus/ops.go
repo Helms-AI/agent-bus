@@ -1173,6 +1173,26 @@ func (c *Context) Unreact(ctx context.Context, opts ReactOptions) (map[string]an
 
 // Reactions lists aggregated reactions for one target message, a room, or all visible reacted messages.
 func (c *Context) Reactions(ctx context.Context, opts ReactionsListOptions) (map[string]any, error) {
+	if c.Identity == nil && opts.TargetID == "" && opts.Room == "" && opts.Actor == "" {
+		name, cfg, ok := FindNatsAdapterConfig(c.Config)
+		if ad, isNats := c.Adapters[name].(*adapters.NatsAdapter); ok && isNats && !cfg.Provision {
+			data, err := ad.RPC(ctx, "room_seen", reactions.PassiveRequest{})
+			if err != nil {
+				return nil, err
+			}
+			var result reactions.RoomResponse
+			if err = json.Unmarshal(data, &result); err != nil {
+				return nil, err
+			}
+			if opts.Limit > 0 && len(result.Rows) > opts.Limit {
+				result.Rows = result.Rows[:opts.Limit]
+			}
+			if result.Rows == nil {
+				result.Rows = []reactions.ReactionSummary{}
+			}
+			return map[string]any{"storage_backend": "nats-jetstream", "reactions": result.Rows}, nil
+		}
+	}
 	store, closeStore, err := c.reactionStore(ctx)
 	if err != nil {
 		return nil, err

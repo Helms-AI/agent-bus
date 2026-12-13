@@ -193,7 +193,6 @@ export function baseActorLabel(input: ActorDisplayInput): string {
     return `@${input.operator.handle}`;
   }
   const alias = input.alias?.trim();
-  if (alias && alias !== input.address) return alias;
   const agent = input.agentName?.trim();
   if (agent) return agent;
   return alias || input.address;
@@ -201,7 +200,7 @@ export function baseActorLabel(input: ActorDisplayInput): string {
 
 /**
  * G3: Build collision-aware display labels for any visible set of actors.
- * Operators render as @handle; agents render as alias > agentName > address.
+ * Operators render as @handle; agents render as agentName > alias > address.
  * A 4-char suffix from the address is appended ONLY when two visible actors
  * share the same base label.
  */

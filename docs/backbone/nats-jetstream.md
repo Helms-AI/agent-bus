@@ -6,8 +6,8 @@ status: stable
 tags: [nats, jetstream, backbone, grants, extensions, v2.3]
 generated:
   by: antigravity/2.8.2
-  at: "2026-12-13T06:46:00Z"
-stale_after: "2027-06-13T06:46:00Z"
+  at: "2026-12-13T07:16:00Z"
+stale_after: "2027-06-13T07:16:00Z"
 ---
 
 # Agent Bus with NATS JetStream
@@ -99,7 +99,9 @@ Use separate broker identities for the messaging authority and each agent. For t
 
 ### Room reaction permissions
 
-For an existing restricted broker, regenerate the broker configuration with the same trusted spec and login variables, compare the authority grants and reload the configuration. Preserve the JetStream volume. Verify the reaction bucket exists with the provisioning account. Upgrade the authority and clients to 2.13.0. Only the authority needs the reaction bucket publish grants in the table above. Do not grant participating guests direct writes to the bucket.
+For an existing restricted broker, regenerate the broker configuration with the same trusted spec and login variables, compare the authority grants and reload the configuration. Preserve the JetStream volume. Verify the reaction bucket exists with the provisioning account. Upgrade the authority and clients to 2.13.1. Only the authority needs the reaction bucket publish grants in the table above. Do not grant participating guests direct writes to the bucket.
+
+The read-only `room_seen` query uses the broker login’s own RPC and reply subjects. Keep both subjects restricted to the correct principal. The authority checks current room membership and sent or received history before returning eyes with reader addresses and times. It excludes direct replies, other reactions and operator profiles. A passive lookup never starts a session or renews a lease.
 
 The signed `room_reactions` JSON operation authenticates the session, checks delivery or authorship and current membership, and derives attribution from the signed directory. It excludes direct replies and blocks changes to archived rooms. The extension leaves the negotiated message codec unchanged. Provisioning clients retain their direct storage path. A missing grant can prevent a receipt without preventing a message read. Keep older authorities paired with clients that already have the required direct access until the upgrade.
 

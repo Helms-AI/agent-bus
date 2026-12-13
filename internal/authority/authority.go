@@ -574,6 +574,22 @@ func (a *Authority) handleJSONRPC(ctx context.Context, msg *nats.Msg, actor stri
 		return
 	}
 
+	// A passive reader has no session lease. Like history, bind it solely
+	// to the broker-authorized subject, never a caller-supplied endpoint.
+	if req.Op == "room_seen" {
+		if req.Endpoint != "" || req.ResponseKey != "" || req.Proof != nil || !strings.HasPrefix(msg.Reply, a.paths.Reply+natsutil.AgentToken(actor)+".") {
+			a.sendErrorReply(msg.Reply, "", respCodec, "identity", "invalid observer request")
+			return
+		}
+		result, err := a.roomSeen(ctx, actor)
+		if err != nil {
+			code, message := classifyRPCError(err)
+			a.sendErrorReply(msg.Reply, "", respCodec, code, message)
+			return
+		}
+		a.sendReply(msg.Reply, "", map[string]any{"v": 1, "result": result})
+		return
+	}
 	var signedSession *identity.SessionData
 	endpoint := actor
 	if req.ResponseKey != "" {

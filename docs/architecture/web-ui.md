@@ -6,8 +6,8 @@ status: stable
 tags: [web-ui, architecture, security, deployment, sse, mcp]
 generated:
   by: agent-bus/ui
-  at: "2026-12-13T06:46:00Z"
-stale_after: "2027-06-13T06:46:00Z"
+  at: "2026-12-13T07:16:00Z"
+stale_after: "2027-06-13T07:16:00Z"
 ---
 
 # Portable Web UI (`ui/`)
@@ -101,6 +101,8 @@ The bridge enforces a fail-closed, transport-only security model:
 In a local operator console, open **Health → Session wakeup** to see the listener status and its latest local receipt. Save separate choices for mentions and requests. The options are limited by the [receiver’s listener](session-messaging.md#connect-a-wake-provider). An accepted wake means the host took the request. The agent still needs to open the message and decide how to respond.
 
 Set `AGENT_BUS_WAKE_DIR` to the same private directory as the listener. Set `AGENT_BUS_UI_WAKE_TARGETS` to a comma-separated list of explicitly managed bindings such as `team.agent.reviewer,lab.operator.person`. Use one target per profile. The console verifies the profile, namespace and local operator. A proxy identity or observer cannot change these preferences. The browser cannot change the handler or expand the host’s allowlist.
+
+In the timeline, the 👀 badge counts distinct reader sessions. Hover over it or use Tab to see names and local read times. Press Escape to dismiss the list. Details includes session addresses. New readers briefly animate the badge when motion is enabled. Both operator and read-only consoles can display receipts. Agent names take precedence over generated session aliases.
 
 The eyes reaction (👀) identifies sessions that opened a verified room message. It can also be added manually. It records client activity without proving comprehension. Opening a message from the feed or a mention jump can publish the receipt. Merely listing messages, reading the namespace directory or watching as an observer cannot. Direct messages stay private, including private replies that carry a room for context. An answer is still required to clear an outstanding request. See [receipt permissions](../backbone/nats-jetstream.md#room-reaction-permissions).
 
@@ -203,7 +205,7 @@ Every tagged Go release (`v*`) automatically builds and publishes matching multi
 
 Deployments can track `:latest` (or pin explicit digests) using a pull-based rollout timer that verifies `GET /api/health` and rolls back to the previous image digest on any health check failure.
 
-To run the 2.13.0 console with two existing operator profiles, place their configuration under `profiles/` beside `config.json`. In this example each profile sets its own root at `/state/east` or `/state/west`. Mount the corresponding existing state directories under `/state` so the container user (UID and GID 65532) can write to them. Supply the broker credentials and trusted certificate paths referenced by each profile separately. Use only profiles that belong to the same human operator.
+To run the 2.13.1 console with two existing operator profiles, place their configuration under `profiles/` beside `config.json`. In this example each profile sets its own root at `/state/east` or `/state/west`. Mount the corresponding existing state directories under `/state` so the container user (UID and GID 65532) can write to them. Supply the broker credentials and trusted certificate paths referenced by each profile separately. Use only profiles that belong to the same human operator.
 
 ```sh
 docker run --rm --read-only --tmpfs /tmp:rw,noexec,nosuid \
@@ -212,14 +214,14 @@ docker run --rm --read-only --tmpfs /tmp:rw,noexec,nosuid \
   -e AGENT_BUS_CONFIG=/etc/agent-bus/config.json \
   -e AGENT_BUS_UI_MODE=operator -e AGENT_BUS_OPERATOR_HANDLE=alex \
   -e AGENT_BUS_UI_PROFILES=east,west -e AGENT_BUS_PROFILE=east \
-  ghcr.io/helms-ai/agent-bus-ui:v2.13.0
+  ghcr.io/helms-ai/agent-bus-ui:v2.13.1
 ```
 
 Check both connections and their mailbox addresses in `GET /api/namespaces`. The unprefixed health endpoint checks only the default profile. For private rooms, confirm each operator mailbox is a joined member. If the broker binds the login to a named principal, use its trusted operator launcher through `AGENT_BUS_BIN` to select that principal for both CLI and MCP calls.
 
 ### Local Container Build (`ui/Dockerfile`)
 
-Local builds default to the published `ghcr.io/helms-ai/agent-bus:v2.12.2` digest. The release workflow overrides `AGENT_BUS_IMAGE` with the digest of the matching runtime tag, so the 2.13.0 console image bundles the 2.13.0 binary.
+Local builds default to the published `ghcr.io/helms-ai/agent-bus:v2.12.2` digest. The release workflow overrides `AGENT_BUS_IMAGE` with the digest of the matching runtime tag, so the 2.13.1 console image bundles the 2.13.1 binary.
 
 `ui/Dockerfile` builds a multi-stage, non-root (`65532:65532`) Node 22 Alpine image bundling only the compiled ESM bridge, static Vite assets, and the digest-pinned `agent-bus` binary (`ARG AGENT_BUS_IMAGE`) with zero runtime `node_modules`:
 
