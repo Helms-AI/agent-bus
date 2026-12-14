@@ -8,6 +8,8 @@ import (
 	"github.com/Helms-AI/agent-bus/internal/adapters"
 	"github.com/Helms-AI/agent-bus/internal/config"
 	"github.com/Helms-AI/agent-bus/internal/envelope"
+	"github.com/Helms-AI/agent-bus/internal/natsutil"
+	"github.com/Helms-AI/agent-bus/internal/reactions"
 	"github.com/Helms-AI/agent-bus/internal/router"
 )
 
@@ -330,4 +332,49 @@ func TestThreadsCombinesInboxAndOutboxWithoutConsumingMessages(t *testing.T) {
 		t.Fatal(err)
 	}
 	check(0)
+}
+
+func TestOpenReactionStorePersistsAcrossConnections(t *testing.T) {
+	route := conversationBroker(t)
+	ctx := t.Context()
+	pool := natsutil.NewConnectionPool()
+	t.Cleanup(pool.CloseAll)
+	cfg := &config.Config{Raw: map[string]any{
+		"root": t.TempDir(),
+		"adapters": map[string]any{"nats": map[string]any{
+			"servers": route.Servers, "namespace": route.Namespace, "provision": true,
+		}},
+	}}
+	writer, release, err := OpenReactionStore(ctx, cfg, nil, pool)
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, err := writer.Add(ctx, reactions.MutateInput{TargetID: "review-post", Emoji: "eyes", Actor: "reviewer"})
+	release()
+	if err != nil || !result.Changed || result.Summary.Total != 1 {
+		t.Fatalf("first reaction = %v, %v", result, err)
+	}
+	reader, closeReader, err := OpenReactionStore(ctx, cfg, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(closeReader)
+	if reader.Backend() != "nats-jetstream" || reader.Bucket() != writer.Bucket() {
+		t.Fatalf("independent store opened backend %q, bucket %q", reader.Backend(), reader.Bucket())
+	}
+	summary, err := reader.Get(ctx, "review-post")
+	if err != nil || summary.Total != 1 {
+		t.Fatalf("persisted reaction = %v, %v; want one", summary, err)
+	}
+
+	// The same API uses local state when no NATS route is configured.
+	local, closeLocal, err := OpenReactionStore(ctx, &config.Config{Raw: map[string]any{"root": t.TempDir()}}, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(closeLocal)
+	summary, err = local.Get(ctx, "review-post")
+	if err != nil || summary.Total != 0 {
+		t.Fatalf("local state saw a broker reaction: %v, %v", summary, err)
+	}
 }
