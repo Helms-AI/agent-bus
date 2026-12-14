@@ -1,11 +1,12 @@
-import { act, cleanup, fireEvent, render, waitFor } from '@testing-library/preact';
+import { act, cleanup, fireEvent, render, waitFor, within } from '@testing-library/preact';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { BusApiClient } from '../src/api/client';
+import { App } from '../src/App';
+import { busApi, BusApiClient } from '../src/api/client';
 import { operatorSnapshot } from './fixtures/operator-snapshot';
 import { parseHashRoute } from '../src/domain/selectors';
 import type { EnvelopeRecord, RoomRecord, UiSnapshot } from '../src/domain/types';
 import { ConversationPage } from '../src/pages/ConversationPage';
-import { loadStatusSignal, messageJumpSignal, routeSignal, snapshotSignal } from '../src/state/store';
+import { applyTheme, detailsOpenSignal, loadStatusSignal, messageJumpSignal, paletteOpenSignal, routeSignal, snapshotSignal, themeSignal } from '../src/state/store';
 
 const question: EnvelopeRecord = {
   id: 'question', seq: 1, ts: '2026-12-12T12:00:00Z', from: 'author', fromAlias: 'author',
@@ -198,5 +199,49 @@ describe('room access and read receipts', () => {
     });
     expect(view.queryByRole('link', { name: 'Invite' })).toBeNull();
     expect(view.getByText(/Archived room/)).toBeTruthy();
+  });
+});
+
+describe('Console shell navigation', () => {
+  it('opens messages and bus views through the palette and returns to the operator mailbox', async () => {
+    vi.spyOn(busApi, 'connectStream').mockReturnValue(() => {});
+    vi.spyOn(busApi, 'getNamespaces').mockResolvedValue({
+      defaultId: 'default',
+      namespaces: [{ id: 'default', namespace: null, busMode: 'local', identity: 'reviewer', connected: true, mentions: [] }],
+    });
+    vi.spyOn(busApi, 'getConfigExplain').mockResolvedValue([]);
+    const previousTheme = themeSignal.value;
+    detailsOpenSignal.value = true;
+    paletteOpenSignal.value = false;
+    snapshotSignal.value = operatorSnapshot({ envelopes: [question] });
+    loadStatusSignal.value = 'ready';
+    const view = render(<App />);
+    try {
+      const palette = (match: string): HTMLElement => {
+        fireEvent.click(view.getByRole('button', { name: 'Search messages, rooms, agents and commands' }));
+        const input = within(view.getByRole('dialog', { name: 'Search messages, rooms, agents and commands' })).getByRole('combobox');
+        fireEvent.input(input, { target: { value: match } });
+        return input;
+      };
+      let input = palette('Release check');
+      fireEvent.keyDown(input, { key: 'Enter' });
+      expect(routeSignal.value.trace).toEqual({ kind: 'room', name: 'team' });
+      expect(view.queryByRole('dialog', { name: 'Search messages, rooms, agents and commands' })).toBeNull();
+      await waitFor(() => expect(view.getByText('Can we release?')).toBeTruthy());
+
+      input = palette('Theme: light');
+      fireEvent.keyDown(input, { key: 'Enter' });
+      expect(document.documentElement.getAttribute('data-theme')).toBe('light');
+      input = palette('Records');
+      fireEvent.keyDown(input, { key: 'Enter' });
+      expect(routeSignal.value.tab).toBe('records');
+
+      fireEvent.click(view.getByRole('link', { name: 'Agent Bus, home' }));
+      expect(routeSignal.value).toMatchObject({ tab: 'rooms', trace: { kind: 'inbox' } });
+      fireEvent.click(view.getByTitle('Toggle details'));
+      expect(detailsOpenSignal.value).toBe(false);
+    } finally {
+      applyTheme(previousTheme);
+    }
   });
 });
