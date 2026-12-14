@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
-import { request } from 'node:http';
+import { request, type IncomingHttpHeaders } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -100,11 +100,13 @@ describe('trusted console connections', () => {
 interface Reply {
   readonly status: number;
   readonly body: string;
+  readonly headers: IncomingHttpHeaders;
 }
 
 interface Fixture {
   readonly read: (path: string, actor?: string) => Promise<Reply>;
   readonly post: (path: string, payload: object) => Promise<Reply>;
+  readonly raw: (method: string, path: string, payload?: string) => Promise<Reply>;
   readonly commands: string[];
   readonly close: () => Promise<void>;
 }
@@ -144,13 +146,13 @@ async function launch(config: UiServerConfig): Promise<Fixture> {
   await new Promise<void>(done => server.listen(0, '127.0.0.1', done));
   const address = server.address();
   if (!address || typeof address === 'string') throw new Error('Missing test port');
-  const call = (path: string, actor?: string, payload?: object): Promise<Reply> => new Promise((resolve, reject) => {
+  const call = (method: string, path: string, actor?: string, payload?: string): Promise<Reply> => new Promise((resolve, reject) => {
     const req = request({
-      hostname: '127.0.0.1', port: address.port, method: payload ? 'POST' : 'GET',
+      hostname: '127.0.0.1', port: address.port, method,
       path, headers: actor ? { 'x-reader': actor } : {}, agent: false,
     }, res => {
       let body = '';
-      const complete = (): void => resolve({ status: res.statusCode ?? 0, body });
+      const complete = (): void => resolve({ status: res.statusCode ?? 0, body, headers: res.headers });
       res.setEncoding('utf8');
       res.on('data', (chunk: string) => {
         body += chunk;
@@ -163,10 +165,13 @@ async function launch(config: UiServerConfig): Promise<Fixture> {
       res.on('error', reject);
     });
     req.on('error', reject);
-    req.end(payload && JSON.stringify(payload));
+    req.end(payload);
   });
   return {
-    commands, read: call, post: (path, payload) => call(path, undefined, payload),
+    commands,
+    read: (path, actor) => call('GET', path, actor),
+    post: (path, payload) => call('POST', path, undefined, JSON.stringify(payload)),
+    raw: (method, path, payload) => call(method, path, undefined, payload),
     close: async () => {
       await bridges.stop();
       await new Promise<void>(done => server.close(() => done()));
@@ -175,6 +180,73 @@ async function launch(config: UiServerConfig): Promise<Fixture> {
 }
 
 describe('console namespace HTTP API', () => {
+  it('rejects malformed action bodies before dispatch and accepts an empty protocol reload body', async () => {
+    const fixture = await launch(loadConfig(settings()));
+    try {
+      const action = '/api/namespaces/one/actions/protocol_reload';
+      for (const [body, error] of [
+        ['{', 'Invalid JSON body'],
+        ['null', 'JSON object body expected'],
+        ['[]', 'JSON object body expected'],
+        ['"text"', 'JSON object body expected'],
+      ]) {
+        const response = await fixture.raw('POST', action, body);
+        expect(response.status).toBe(400);
+        expect(JSON.parse(response.body)).toEqual({ ok: false, code: 'invalid_json', error });
+        expect(response.headers['cache-control']).toBe('no-store');
+      }
+      expect(fixture.commands).toEqual([]);
+      const empty = await fixture.raw('POST', action, ' ');
+      expect(empty.status).toBe(200);
+      expect(JSON.parse(empty.body)).toMatchObject({ ok: true });
+      expect(fixture.commands).toEqual(['one/protocol']);
+    } finally {
+      await fixture.close();
+    }
+  });
+
+  it('keeps API failures out of static responses and caches only assets', async () => {
+    const publicDir = join(dir, 'public');
+    mkdirSync(join(publicDir, 'assets'), { recursive: true });
+    writeFileSync(join(publicDir, 'index.html'), '<title>Fixture Console</title>');
+    writeFileSync(join(publicDir, 'assets', 'console.mjs'), 'export const fixture = true;');
+    writeFileSync(join(publicDir, 'metadata.bin'), Buffer.from([0, 1, 2]));
+    const fixture = await launch({ ...loadConfig(settings()), publicDir });
+    try {
+      const index = await fixture.read('/');
+      expect(index.status).toBe(200);
+      expect(index.body).toBe('<title>Fixture Console</title>');
+      expect(index.headers).toMatchObject({
+        'content-type': 'text/html; charset=utf-8',
+        'cache-control': 'no-store', 'x-content-type-options': 'nosniff',
+      });
+      const asset = await fixture.read('/assets/console.mjs');
+      expect(asset.status).toBe(200);
+      expect(asset.headers).toMatchObject({
+        'content-type': 'application/javascript; charset=utf-8',
+        'cache-control': 'public, max-age=31536000, immutable',
+      });
+      expect((await fixture.read('/metadata.bin')).headers['content-type']).toBe('application/octet-stream');
+      expect((await fixture.read('/assets')).status).toBe(404);
+      expect((await fixture.raw('HEAD', '/')).body).toBe('');
+
+      for (const [method, path, status, code] of [
+        ['GET', '/api/missing', 404, 'unknown_endpoint'],
+        ['GET', '/api/namespaces/one/extensions/%ZZ/detail', 400, 'invalid_path'],
+        ['POST', '/api/namespaces/one/actions/%ZZ', 400, 'invalid_path'],
+        ['DELETE', '/api/state', 405, 'method_not_allowed'],
+      ] as const) {
+        const reply = await fixture.raw(method, path);
+        expect(reply.status).toBe(status);
+        expect(JSON.parse(reply.body)).toMatchObject({ ok: false, code });
+        expect(reply.headers['content-type']).toMatch(/^application\/json/);
+      }
+      expect(fixture.commands).toEqual([]);
+    } finally {
+      await fixture.close();
+    }
+  });
+
   it('projects only verified, unhandled personal room metadata for the bound operator', async () => {
     const f = await launch(loadConfig({ ...settings(), AGENT_BUS_UI_TRUST_PROXY: '1', AGENT_BUS_UI_OPERATOR_HEADER: 'x-reader' }));
     try {
