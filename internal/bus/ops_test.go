@@ -1,11 +1,14 @@
 package bus
 
 import (
+	"encoding/json"
 	"reflect"
 	"testing"
 
 	"github.com/Helms-AI/agent-bus/internal/adapters"
 	"github.com/Helms-AI/agent-bus/internal/config"
+	"github.com/Helms-AI/agent-bus/internal/envelope"
+	"github.com/Helms-AI/agent-bus/internal/router"
 )
 
 func TestParseTTLDurationUnits(t *testing.T) {
@@ -158,5 +161,67 @@ func TestArchiveSubjectClosesOnlyMatchingOpenRooms(t *testing.T) {
 	remaining, err := bc.ArchiveSubject(ctx, "operator support")
 	if err != nil || !reflect.DeepEqual(remaining, []map[string]any{{"room": "support", "ok": true}}) {
 		t.Fatalf("archive unrelated subject = %v, %v; want the still-open support room", remaining, err)
+	}
+}
+
+func TestFormatSendResultKeepsPartialDeliveryAndCorrelation(t *testing.T) {
+	type deliveryReceipt struct {
+		Adapter string               `json:"adapter"`
+		Receipt adapters.SendReceipt `json:"receipt"`
+	}
+	type operatorReceipt struct {
+		SubmissionID string                `json:"submission_id"`
+		Envelope     envelope.Envelope     `json:"envelope"`
+		Delivered    []deliveryReceipt     `json:"delivered"`
+		Failed       []router.RouteFailure `json:"failed"`
+		Notices      []string              `json:"notices"`
+		Mentions     []string              `json:"mentions"`
+		Responders   []string              `json:"responders"`
+	}
+
+	room := "review-room"
+	attention := envelope.Attention{Mentions: []string{"guest", "peer"}, Responders: []string{"peer"}}
+	message := &envelope.Envelope{
+		ID: "message", From: "sender", To: room, Room: &room, Thread: "release-review",
+		Marker: "QUESTION", Needs: "answer", Refs: []string{attention.Reference()},
+	}
+	delivered := &adapters.SendReceipt{Adapter: "local", ID: "receipt", Duplicate: true, Delivered: []string{room}}
+	failed := []router.RouteFailure{{Adapter: "relay", Code: "network", Error: "temporarily unavailable"}}
+	notices := []string{"Relay delivery pending"}
+	data, err := json.Marshal(FormatSendResult(&router.SendResult{
+		Envelope: message, Receipts: []*adapters.SendReceipt{delivered}, Failed: failed, Notices: notices,
+	}, "submission"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got operatorReceipt
+	if err := json.Unmarshal(data, &got); err != nil {
+		t.Fatal(err)
+	}
+	if got.SubmissionID != "submission" || got.Envelope.ID != message.ID ||
+		got.Envelope.Thread != message.Thread || got.Envelope.ReplyTo != nil {
+		t.Fatalf("message correlation did not survive serialization: %s", data)
+	}
+	if !reflect.DeepEqual(got.Delivered, []deliveryReceipt{{Adapter: "local", Receipt: *delivered}}) ||
+		!reflect.DeepEqual(got.Failed, failed) || !reflect.DeepEqual(got.Notices, notices) {
+		t.Fatalf("partial delivery receipt lost route results: %s", data)
+	}
+	if !reflect.DeepEqual(got.Mentions, attention.Mentions) || !reflect.DeepEqual(got.Responders, attention.Responders) {
+		t.Fatalf("receipt lost attention metadata: %s", data)
+	}
+}
+
+func TestFormatSendResultUsesEmptyReceiptArrays(t *testing.T) {
+	result := FormatSendResult(&router.SendResult{Envelope: &envelope.Envelope{ID: "message"}}, "")
+	for _, key := range []string{"delivered", "failed", "notices", "skipped", "missing", "auto_archived"} {
+		got, err := json.Marshal(result[key])
+		if err != nil || string(got) != "[]" {
+			t.Errorf("receipt field %q = %s, %v; want an empty JSON array", key, got, err)
+		}
+	}
+	for _, key := range []string{"submission_id", "mentions", "responders"} {
+		if _, present := result[key]; present {
+			t.Errorf("empty optional receipt field %q should be omitted", key)
+		}
 	}
 }
