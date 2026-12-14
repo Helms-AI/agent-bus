@@ -487,6 +487,48 @@ describe('ExtensionHost v2: transactional inbound commit, push ingress & lifecyc
     }
   });
 
+  it('persists extension controls and isolates lifecycle hook failures', async () => {
+    class FailingHooks extends FakeExtension {
+      async onPause() {
+        throw new BusError('network', 'Pause callback failed');
+      }
+      async onResume() {
+        throw new BusError('network', 'Resume callback failed');
+      }
+    }
+
+    const store = new MemoryExtensionStore();
+    const host = new ExtensionHost({
+      extensions: [
+        new FailingHooks({ name: 'unstable', mode: 'tap' }),
+        new FakeExtension({ name: 'healthy', mode: 'tap' }),
+      ],
+      eventSource: makeTrackedSource('nats'),
+      store,
+      pollMs: 0,
+    });
+    await host.start();
+    try {
+      await assert.rejects(host.pause('missing'), { code: 'not_found' });
+      await assert.rejects(host.resume('missing'), { code: 'not_found' });
+      assert.deepEqual(await host.pause('ALL'), { name: 'ALL', paused: true });
+      assert.equal(await store.isPaused('unstable'), true);
+      assert.equal(await store.isPaused('healthy'), true);
+      let { extensions } = await host.status();
+      assert.equal(extensions.unstable.last_error.phase, 'pause');
+      assert.equal(extensions.healthy.healthy, true);
+
+      assert.deepEqual(await host.resume('ALL'), { name: 'ALL', paused: false });
+      assert.equal(await store.isPaused('unstable'), false);
+      assert.equal(await store.isPaused('healthy'), false);
+      ({ extensions } = await host.status());
+      assert.equal(extensions.unstable.last_error.phase, 'resume');
+      assert.equal(extensions.healthy.healthy, true);
+    } finally {
+      await host.close();
+    }
+  });
+
   it('supports push ingress via ctx.emitInbound, ctx.signal abort on stop, and onPause/onResume hooks', async () => {
     const source = makeTrackedSource('nats');
     const busEvents = new BusEventBus({ maxHistory: 20 });
