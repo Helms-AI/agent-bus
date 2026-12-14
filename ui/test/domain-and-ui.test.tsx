@@ -4,7 +4,15 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { busApi } from '../src/api/client';
 import {
+  allowedExtensionActions,
   avatarHostOf,
+  canOperatorAck,
+  canUnquarantineInUi,
+  directPeers,
+  formatAbsoluteTime,
+  scopeKeyOf,
+  unreadPriorityCount,
+  unreadRoomCount,
   roomSenders,
   buildHashRoute,
   extensionLight,
@@ -116,6 +124,86 @@ describe('domain selectors', () => {
     expect(priorityOf({ marker: 'PROGRESS', needs: 'answer', timedOut: false })).toBe('actionable');
     expect(priorityOf({ marker: 'PROGRESS', needs: 'none', timedOut: false })).toBe('info');
     expect(priorityOf({ marker: 'NOTE', needs: 'none', timedOut: true })).toBe('control');
+  });
+
+  it('preserves legacy and namespace-scoped links while ignoring incomplete selections', () => {
+    const room = parseHashRoute('#/trace/room/ops%2Fnight?sel=room%3Aops%2Fnight&empty=');
+    expect(room.trace).toEqual({ kind: 'room', name: 'ops/night' });
+    expect(scopeKeyOf(room.trace)).toBe('room:ops/night');
+    expect(buildHashRoute(room)).toBe('#/room/ops%2Fnight?sel=room%3Aops%2Fnight');
+    const peer = parseHashRoute('#/namespace/dev/direct/agent%3Aworker?sel=peer%3Aagent%3Aworker');
+    expect(peer.connectionId).toBe('dev');
+    expect(scopeKeyOf(peer.trace)).toBe('direct:agent:worker');
+    expect(buildHashRoute(peer)).toBe('#/namespace/dev/direct/agent%3Aworker?sel=peer%3Aagent%3Aworker');
+    expect(parseHashRoute('#/peers?sel=enroll%3Arequest').selection).toEqual({ kind: 'enroll', id: 'request' });
+    expect(parseHashRoute('#/peers').tab).toBe('agents');
+    expect(parseHashRoute('#/direct').trace).toEqual({ kind: 'inbox' });
+    expect(parseHashRoute('#/room/%ZZ?sel=extension%3A')).toMatchObject({
+      trace: { kind: 'room', name: '%ZZ' }, selection: null,
+    });
+    expect(parseHashRoute('#/requests?sel=unsupported%3Arequest').selection).toBeNull();
+    expect(buildHashRoute(parseHashRoute('#/timeouts?sel=record%3Arow'))).toBe('#/timeouts?sel=record%3Arow');
+    expect(buildHashRoute(parseHashRoute('#/extensions?sel=extension%3Asink'))).toBe('#/extensions?sel=extension%3Asink');
+  });
+
+  it('orders direct conversations by latest activity and counts unread messages per peer', () => {
+    const older = '2026-12-11T01:13:00Z';
+    const newer = '2026-12-11T01:17:00Z';
+    const envelopes = [
+      mkEnv({ id: 'inbound', from: 'review-agent', fromAlias: 'Reviewer', to: 'self', room: '', ts: older }),
+      mkEnv({ id: 'outbound', from: 'self', to: 'review-agent', room: '', handled: true, ts: newer }),
+      mkEnv({ id: 'late-old', from: 'review-agent', fromAlias: 'Reviewer', to: 'self', room: '', ts: older }),
+      mkEnv({ id: 'second-peer', from: 'build-agent', fromAlias: 'Builder', to: 'self', room: '', ts: newer }),
+      mkEnv({ id: 'room-post', from: 'room-agent', ts: newer }),
+      mkEnv({ id: 'room-question', marker: 'QUESTION', ts: newer }),
+      mkEnv({ id: 'room-handled', marker: 'QUESTION', handled: true, ts: newer }),
+    ];
+    expect(directPeers(envelopes, [], 'self')).toEqual([
+      { peer: 'build-agent', label: 'Builder', unread: 1, lastTs: newer },
+      { peer: 'review-agent', label: 'Reviewer', unread: 2, lastTs: newer },
+    ]);
+    expect(filterEnvelopesByScope(envelopes, { kind: 'direct', peer: 'review-agent' }, [], []).map((env) => env.id))
+      .toEqual(['inbound', 'outbound', 'late-old']);
+    expect(unreadRoomCount(envelopes, 'schema-migrations')).toBe(2);
+    expect(unreadPriorityCount(envelopes)).toBe(1);
+  });
+
+  it('only enables acknowledgement for an unread direct message in the active operator mailbox', () => {
+    const operator = { handle: 'reviewer' };
+    const direct = mkEnv({ id: 'request', to: 'self', room: '', needs: 'ack' });
+    expect(canOperatorAck(direct, operator, 'self')).toBe(true);
+    expect(canOperatorAck(direct, null, 'self')).toBe(false);
+    expect(canOperatorAck(direct, operator, null)).toBe(false);
+    expect(canOperatorAck(direct, operator, 'other')).toBe(false);
+    expect(canOperatorAck({ ...direct, handled: true }, operator, 'self')).toBe(false);
+    expect(canOperatorAck({ ...direct, room: 'operations' }, operator, 'self')).toBe(true);
+    expect(canOperatorAck({ ...direct, to: 'operations', room: 'operations' }, operator, 'operations')).toBe(false);
+  });
+
+  it('distinguishes a recoverable extension pause from an integrity failure', () => {
+    expect(allowedExtensionActions(mkExt({ state: 'running' }))).toMatchObject({ canPause: true, canRestart: true });
+    expect(allowedExtensionActions(mkExt({ state: 'degraded', supervised: false })).canRestart).toBe(false);
+    expect(allowedExtensionActions(mkExt({ state: 'ready', enabled: false })).canRestart).toBe(false);
+    expect(allowedExtensionActions(mkExt({ state: 'backoff' }))).toMatchObject({ canPause: true, canRestart: false });
+    expect(allowedExtensionActions(mkExt({ state: 'paused' })).canResume).toBe(true);
+    expect(allowedExtensionActions(mkExt({ state: 'quarantined' })).showUnquarantine).toBe(true);
+    expect(allowedExtensionActions(mkExt({ state: 'starting' }))).toEqual({
+      canPause: false, canRestart: false, canResume: false, showUnquarantine: false,
+    });
+    expect(canUnquarantineInUi('temporary worker failure')).toBe(true);
+    expect(canUnquarantineInUi(' signature check failed ')).toBe(false);
+    expect(canUnquarantineInUi('   ')).toBe(false);
+    expect(canUnquarantineInUi(null)).toBe(false);
+  });
+
+  it('uses local clock time and adds a date only outside the current day', () => {
+    const now = new Date(2026, 11, 11, 12);
+    expect(formatAbsoluteTime('2026-12-11T08:03:00', now)).toBe('08:03');
+    expect(formatAbsoluteTime('2026-11-11T18:07:00', now)).toBe('Nov 11, 18:07');
+    expect(formatAbsoluteTime('2025-12-11T09:08:00', now)).toBe('Dec 11, 09:08');
+    expect(formatAbsoluteTime('2026-12-10T09:08:00', now)).toBe('Dec 10, 09:08');
+    expect(formatAbsoluteTime('invalid', now)).toBe('');
+    expect(formatAbsoluteTime(null, now)).toBe('');
   });
 
   it('round-trips chat routes with selection and params', () => {
