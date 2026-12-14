@@ -2,12 +2,14 @@ package bus
 
 import (
 	"encoding/json"
+	"path/filepath"
 	"reflect"
 	"testing"
 
 	"github.com/Helms-AI/agent-bus/internal/adapters"
 	"github.com/Helms-AI/agent-bus/internal/config"
 	"github.com/Helms-AI/agent-bus/internal/envelope"
+	"github.com/Helms-AI/agent-bus/internal/extensions"
 	"github.com/Helms-AI/agent-bus/internal/natsutil"
 	"github.com/Helms-AI/agent-bus/internal/reactions"
 	"github.com/Helms-AI/agent-bus/internal/router"
@@ -376,5 +378,76 @@ func TestOpenReactionStorePersistsAcrossConnections(t *testing.T) {
 	summary, err = local.Get(ctx, "review-post")
 	if err != nil || summary.Total != 0 {
 		t.Fatalf("local state saw a broker reaction: %v, %v", summary, err)
+	}
+}
+
+func TestExtensionDiagnosticsUseStoredLogsWithoutLiveSupervisor(t *testing.T) {
+	route := conversationBroker(t)
+	ctx := t.Context()
+	pool := natsutil.NewConnectionPool()
+	t.Cleanup(pool.CloseAll)
+	cfg := &config.Config{Raw: map[string]any{
+		"root": t.TempDir(),
+		"adapters": map[string]any{"nats": map[string]any{
+			"servers": route.Servers, "namespace": route.Namespace, "provision": true,
+		}},
+	}}
+	js, _, release, err := OpenNatsJS(ctx, cfg, nil, pool)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(release)
+	buckets, err := natsutil.ExtensionPackageBuckets(route.Namespace)
+	if err != nil {
+		t.Fatal(err)
+	}
+	kv, err := js.KV(buckets.State, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, state := range []extensions.SupervisedExtensionState{
+		{Name: "relay", SupervisorID: "primary", FSMState: "quarantined", RecentStderr: []string{"starting", "stopping", "stopped"}},
+		{Name: "quiet", SupervisorID: "primary", FSMState: "stopped"},
+	} {
+		raw, err := json.Marshal(state)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := kv.Put(state.Name, raw); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	status, err := SupervisorStatusSnapshot(ctx, cfg, nil, pool)
+	if err != nil || status["namespace"] != route.Namespace {
+		t.Fatalf("supervisor status = %v, %v", status, err)
+	}
+	got, err := FetchExtensionLogs(ctx, cfg, nil, pool, "relay", 2)
+	if err != nil || got["source"] != "state_snapshot" || got["supervisor_id"] != "primary" ||
+		got["fsm_state"] != extensions.FSMQuarantined || !reflect.DeepEqual(got["lines"], []string{"stopping", "stopped"}) {
+		t.Fatalf("cached log tail = %v, %v", got, err)
+	}
+	got, err = FetchExtensionLogs(ctx, cfg, nil, pool, "quiet", 0)
+	if err != nil || !reflect.DeepEqual(got["lines"], []string{}) {
+		t.Fatalf("quiet extension logs = %v, %v; want empty list", got, err)
+	}
+	if got, err := FetchExtensionLogs(ctx, cfg, nil, pool, "missing", 1); err == nil || got != nil {
+		t.Fatalf("missing extension logs = %v, %v; want error", got, err)
+	}
+}
+
+func TestExtensionPausePersistsWithoutNats(t *testing.T) {
+	ctx := t.Context()
+	cfg := &config.Config{Raw: map[string]any{"root": t.TempDir()}}
+	for _, paused := range []bool{true, false} {
+		if err := SetExtensionPaused(ctx, cfg, nil, nil, "relay", paused); err != nil {
+			t.Fatal(err)
+		}
+		store := extensions.NewFileExtensionStore(filepath.Join(cfg.Root(), "state"), false)
+		got, err := store.IsPaused(ctx, "relay")
+		_ = store.Close()
+		if err != nil || got != paused {
+			t.Fatalf("persisted pause = %v, %v; want %v", got, err, paused)
+		}
 	}
 }
