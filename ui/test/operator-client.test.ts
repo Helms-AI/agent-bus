@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   OperatorClient,
   OperatorToolError,
+  UnsupportedTool,
   type OperatorTransport,
   type OperatorTransportObserver,
 } from '../server/operator-client';
@@ -15,6 +16,8 @@ interface RequestFrame {
 
 class TestTransport implements OperatorTransport {
   readonly requests: RequestFrame[] = [];
+  readonly replies = new Map<string, unknown>();
+  readonly errors = new Map<string, string>();
   closed = false;
   invalidResource = false;
   partialFailure = false;
@@ -25,6 +28,15 @@ class TestTransport implements OperatorTransport {
     const request = JSON.parse(line) as RequestFrame;
     this.requests.push(request);
     if (request.id === undefined) return;
+    const message = this.errors.get(request.method);
+    if (message !== undefined) {
+      this.observer.onLine(JSON.stringify({ id: request.id, error: { message } }));
+      return;
+    }
+    if (this.replies.has(request.method)) {
+      this.observer.onLine(JSON.stringify({ id: request.id, result: this.replies.get(request.method) }));
+      return;
+    }
     const result = request.method === 'resources/read'
       ? { contents: [{
         uri: this.invalidResource ? 'agent-bus://unexpected' : request.params.uri,
@@ -37,6 +49,10 @@ class TestTransport implements OperatorTransport {
         }) }] }
         : {};
     this.observer.onLine(JSON.stringify({ id: request.id, result }));
+  }
+
+  line(value: string): void {
+    this.observer.onLine(value);
   }
 
   notify(uri: string): void {
@@ -114,4 +130,81 @@ describe('host-injected operator SDK', () => {
     await vi.advanceTimersByTimeAsync(5000);
     expect(transports).toHaveLength(2);
   });
+
+  it('validates discovered tools and leaves an unsupported subscription out of the active set', async () => {
+    let server: TestTransport | undefined;
+    const client = new OperatorClient({
+      resources: [inbox],
+      connect(observer) {
+        server = new TestTransport(observer);
+        server.errors.set('resources/subscribe', 'Unavailable');
+        return server;
+      },
+    });
+
+    try {
+      await client.start();
+      if (!server) throw new Error('Transport missing');
+      expect(client.connected).toBe(true);
+      expect(client.subscribedResources).toEqual([]);
+      const valid = [
+        { name: 'room_list', description: 'List rooms', inputSchema: { type: 'object' } },
+        { name: 'status', inputSchema: {} },
+      ];
+      server.replies.set('tools/list', { tools: valid });
+      await expect(client.listTools()).resolves.toEqual(valid);
+      for (const malformed of [null, {}, { tools: 1 }]) {
+        server.replies.set('tools/list', malformed);
+        await expect(client.listTools()).rejects.toThrow('Invalid MCP tool catalog');
+      }
+      for (const malformed of [null, {}, { name: 1 }, { name: 'tool' }, { name: 'tool', inputSchema: 1 }]) {
+        server.replies.set('tools/list', { tools: [malformed] });
+        await expect(client.listTools()).rejects.toThrow('Invalid MCP tool descriptor');
+      }
+      server.replies.set('resources/read', { contents: false });
+      await expect(client.readResource(inbox)).rejects.toThrow('Invalid MCP resource response');
+      server.errors.set('tools/call', 'Unknown tool');
+      await expect(client.callTool('obsolete')).rejects.toBeInstanceOf(UnsupportedTool);
+    } finally {
+      await client.stop();
+    }
+    await expect(client.listTools()).rejects.toThrow('stopped');
+  });
+
+  it('isolates malformed frames and throwing subscribers from other consumers', async () => {
+    let server: TestTransport | undefined;
+    const client = new OperatorClient({
+      resources: [inbox],
+      connect(observer) {
+        server = new TestTransport(observer);
+        return server;
+      },
+    });
+    const received = vi.fn();
+    const connection = vi.fn();
+    client.onConnectionChanged(() => { throw new Error('connection listener fault'); });
+    const offConnection = client.onConnectionChanged(connection);
+    client.onResourceUpdated(() => { throw new Error('resource listener fault'); });
+    const offResource = client.onResourceUpdated(received);
+    try {
+      await client.start();
+      if (!server) throw new Error('Transport missing');
+      for (const line of ['{', 'null', 'false', '{"id":10000,"result":{}}',
+        '{"method":"notifications/resources/updated","params":{"uri":true}}']) {
+        server.line(line);
+      }
+      expect(received).not.toHaveBeenCalled();
+      server.notify(inbox);
+      expect(received).toHaveBeenCalledExactlyOnceWith(inbox);
+      expect(connection).toHaveBeenCalledExactlyOnceWith(true);
+      offConnection();
+      offResource();
+      server.notify(inbox);
+      expect(received).toHaveBeenCalledTimes(1);
+    } finally {
+      await client.stop();
+    }
+    expect(connection).toHaveBeenCalledTimes(1);
+  });
+
 });
