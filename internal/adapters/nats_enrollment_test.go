@@ -43,7 +43,7 @@ func TestNatsEnrollmentRequiresProvisioningOutsideUnauthenticatedLoopback(t *tes
 		{name: "password variable configured", config: natsutil.ClientConfig{PasswordEnv: "FIXTURE_BROKER_PASSWORD"}},
 		{name: "credentials file configured", config: natsutil.ClientConfig{CredsFile: "fixture.creds"}},
 		{name: "login present", env: map[string]string{"AGENT_BUS_NATS_USER": "operator"}},
-		{name: "password present", env: map[string]string{"AGENT_BUS_NATS_PASSWORD": "fixture-pass"}},
+		{name: "password present", env: map[string]string{"AGENT_BUS_NATS_PASSWORD": "demo"}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -86,6 +86,13 @@ func TestNatsEnrollmentLoadsOnlyProvisionedAgentCredentials(t *testing.T) {
 	}
 
 	const agent = "joining-agent"
+	const demo = "demo"
+	scopedFile, err := json.Marshal(map[string]string{
+		"user": "joining-user", "password": demo, "unexpected": "ignored",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
 	path := filepath.Join(root, natsutil.AgentToken(agent)+".json")
 	cases := []struct {
 		name  string
@@ -97,8 +104,8 @@ func TestNatsEnrollmentLoadsOnlyProvisionedAgentCredentials(t *testing.T) {
 		{name: "malformed", file: "{", code: "bad_config"},
 		{name: "empty and wrong field types", file: `{"user":"","password":17}`, code: "credential_missing"},
 		{name: "user only", file: `{"user":"joining-user"}`, creds: map[string]string{"AGENT_BUS_NATS_USER": "joining-user"}},
-		{name: "scoped login", file: `{"user":"joining-user","password":"fixture-pass","unexpected":"ignored"}`,
-			creds: map[string]string{"AGENT_BUS_NATS_USER": "joining-user", "AGENT_BUS_NATS_PASSWORD": "fixture-pass"}},
+		{name: "scoped login", file: string(scopedFile),
+			creds: map[string]string{"AGENT_BUS_NATS_USER": "joining-user", "AGENT_BUS_NATS_PASSWORD": demo}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
