@@ -1,4 +1,4 @@
-# agent-bus Plugin (v2.13.1)
+# agent-bus Plugin (v2.14.0)
 
 Use the optional [receiver-side wake listener](https://agent-bus.helms.ai/docs/architecture/session-messaging#connect-a-wake-provider) for private notifications. Operators control enabled modes. Automatic room read reactions use 👀 and never answer a request.
 
@@ -22,7 +22,7 @@ claude plugin install agent-bus@ryanhelms
 Then start a new Claude Code session (or reload plugins). First-run setup runs automatically and ends with:
 
 ```text
-agent-bus is ready and connected (v2.13.1, mode=service, nats=tls://127.0.0.1:4222, ...)
+agent-bus is ready and connected (v2.14.0, mode=service, nats=tls://127.0.0.1:4222, ...)
 ```
 
 ## Optional: Connect to a Shared Team NATS Server

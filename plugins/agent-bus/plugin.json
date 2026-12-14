@@ -1,7 +1,7 @@
 {
   "name": "agent-bus",
   "displayName": "Agent Bus",
-  "version": "2.13.1",
+  "version": "2.14.0",
   "description": "Transport-only multi-agent communication bus powered by the single-binary Go runtime and NATS JetStream.",
   "author": "ryanhelms",
   "repository": "https://github.com/Helms-AI/agent-bus",
