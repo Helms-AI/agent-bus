@@ -1,5 +1,4 @@
 import assert from 'node:assert/strict';
-import { BusError } from '../lib/errors.mjs';
 import { execFile, spawnSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import fs from 'node:fs';
@@ -11,6 +10,7 @@ import { FakeAdapter, FakeHub } from '../lib/adapters/fake.mjs';
 import { SlackAdapter } from '../lib/adapters/slack.mjs';
 import { loadConfig } from '../lib/config.mjs';
 import { createEnvelope } from '../lib/envelope.mjs';
+import { BusError } from '../lib/errors.mjs';
 import { BackboneExtension, checkExtension, checkExtensionCapabilities, scrubEvent, stampVia } from '../lib/extensions/base.mjs';
 import { extensionConformance } from '../lib/extensions/conformance.mjs';
 import { FakeExtension } from '../lib/extensions/fake.mjs';
@@ -20,6 +20,7 @@ import {
   MemoryExtensionStore,
   createAdapterEventSource,
   createNatsEventSource,
+  selectNatsBackboneConfig,
 } from '../lib/extensions/host.mjs';
 import { EXTENSION_TYPES, createExtension } from '../lib/extensions/index.mjs';
 import { SlackExtension } from '../lib/extensions/slack.mjs';
@@ -417,6 +418,26 @@ describe('extensions: ExtensionHost Chain of Responsibility, fault isolation & d
     const lines = fs.readFileSync(tapFile, 'utf8').trim().split('\n').map((l) => JSON.parse(l));
     assert.equal(lines.length, 4);
     assert.equal(lines.at(-1).envelope.id, m4.id);
+  });
+
+  it('selects an explicit NATS backbone and reports misconfigured preferences', () => {
+    const local = { type: 'local' };
+    const primary = { namespace: 'primary' };
+    const secondary = { type: 'nats', namespace: 'secondary' };
+    const config = { adapters: { local, nats: primary, relay: secondary } };
+
+    assert.deepEqual(selectNatsBackboneConfig(config), { name: 'nats', config: primary });
+    assert.deepEqual(selectNatsBackboneConfig(config, 'relay'), { name: 'relay', config: secondary });
+    assert.deepEqual(selectNatsBackboneConfig({ adapters: { local, relay: secondary } }), {
+      name: 'relay', config: secondary,
+    });
+    assert.equal(selectNatsBackboneConfig({ adapters: { local } }), null);
+    assert.equal(selectNatsBackboneConfig(undefined), null);
+    for (const name of ['local', 'missing']) {
+      assert.throws(() => selectNatsBackboneConfig(config, name), {
+        code: 'bad_config', message: `backbone "${name}" is not a configured NATS adapter`,
+      });
+    }
   });
 
   it('resumes adapter history from its last transport cursor while deduplicating envelope IDs', async () => {
