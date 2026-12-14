@@ -139,4 +139,74 @@ for (const [packaging, spi] of Object.entries({ standalone, marketplace })) {
     jsonFile(provider.file, { ...provider.descriptor, exec: { command: process.execPath, args: ['-e', 'console.log("not JSON")'] } });
     assert.equal(spi.invokeSingleton(contract, 'detect', {}, { env }).error.code, 'SCHEMA_MISMATCH');
   });
+  test(`${packaging} SPI retries discovery providers but avoids retrying a messaging mutation`, t => {
+    const { env, home, workspaceRoot } = fixture(t);
+    const worker = join(home, 'provider.mjs');
+    writeFileSync(worker, [
+      "import { readFileSync } from 'node:fs';",
+      "const request = JSON.parse(readFileSync(0, 'utf8'));",
+      "const error = request.params.case === 'invalid' ? 'INVALID_PARAMS' : 'UNAVAILABLE';",
+      "console.log(JSON.stringify({ ok: false, error: { code: error, message: 'fixture rejection' } }));",
+    ].join('\n'));
+    const exec = { command: process.execPath, args: [worker] };
+    const fallback = { detectedIds: ['backup'] };
+    for (const c of [contract, spi.CONTRACT_AGENT_MESSAGING]) {
+      const messaging = c === spi.CONTRACT_AGENT_MESSAGING;
+      const op = messaging ? 'send' : 'detect';
+      assert(spi.registerSpiProviderDescriptor({
+        id: 'primary', contract: c, transport: 'exec', exec, priority: 200,
+      }, { env }).ok);
+      assert(spi.registerSpiProviderDescriptor({
+        id: 'backup', contract: c, transport: 'static', static: { [op]: fallback },
+      }, { env }).ok);
+      const result = spi.invokeSingleton(c, op, { case: 'unavailable' }, { env, workspaceRoot });
+      if (messaging) {
+        assert.equal(result.ok, false);
+        assert.deepEqual(result.error, { code: 'UNAVAILABLE', message: 'fixture rejection' });
+      } else {
+        assert.equal(result.ok, true);
+        assert.equal(result.provider, 'backup');
+        assert.deepEqual(result.result, fallback);
+      }
+    }
+
+    assert(spi.registerSpiProviderDescriptor({
+      id: 'hybrid', contract, transport: 'hybrid', priority: 300,
+      transports: { exec, static: { detect: fallback } },
+      opRouting: { detect: ['exec', 'static'] },
+    }, { env }).ok);
+    const pinnedEnv = { ...env, [spi.contractToEnvVar(contract)]: 'hybrid' };
+    const rejected = spi.invokeSingleton(contract, 'detect', { case: 'invalid' }, { env: pinnedEnv });
+    assert.equal(rejected.ok, false);
+    assert.equal(rejected.error.code, 'INVALID_PARAMS');
+    const recovered = spi.invokeSingleton(contract, 'detect', { case: 'unavailable' }, { env: pinnedEnv });
+    assert.equal(recovered.transport, 'static');
+    assert.deepEqual(recovered.result, fallback);
+  });
+
+  test(`${packaging} SPI expands static harness homes and falls back when discovery is disabled`, t => {
+    const { env, home, workspaceRoot } = fixture(t);
+    const detect = { detectedIds: ['editor'], harnesses: { editor: { configDir: '~/.editor' }, other: {} } };
+    assert(spi.registerSpiProviderDescriptor({
+      id: 'discovery', contract, transport: 'static', static: { detect }, features: ['detect', 'resolve-homes'],
+    }, { env }).ok);
+    const options = { env, workspaceRoot };
+    assert.deepEqual(spi.invokeSingleton(contract, 'resolve-homes', {}, options).result, {
+      homes: { editor: join(home, '.editor') }, updatedAt: null,
+    });
+    assert.deepEqual(spi.invokeSingleton(contract, 'get-harness', { id: 'editor' }, options).result, {
+      harness: { configDir: join(home, '.editor') },
+    });
+    assert.deepEqual(spi.invokeSingleton(contract, 'get-harness', { id: 'unknown' }, options).result, { harness: null });
+    const discovered = spi.discoverHarnessesViaSpi(options, () => assert.fail('unexpected builtin discovery'));
+    assert.equal(discovered.fromSpi, true);
+    assert.equal(discovered.provider, 'discovery');
+    jsonFile(join(workspaceRoot, '.harness-spi.json'), { bindings: { [contract]: { provider: 'builtin' } } });
+    const builtin = { detectedIds: ['builtin'] };
+    const fallback = spi.discoverHarnessesViaSpi(options, () => builtin);
+    assert.equal(fallback.fromSpi, false);
+    assert.equal(fallback.provider, 'builtin');
+    assert.deepEqual(fallback.result, builtin);
+  });
+
 }
