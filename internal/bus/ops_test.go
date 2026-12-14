@@ -586,3 +586,58 @@ func TestExtensionDeadLettersMergeAndPurgeAcrossStores(t *testing.T) {
 	check("relay", 0, []string{})
 	check("", 0, []string{"audit/shared"})
 }
+
+func TestExtensionDeadLetterReplayUsesActiveSupervisor(t *testing.T) {
+	ctx := t.Context()
+	route := conversationBroker(t)
+	cfg := &config.Config{Raw: map[string]any{
+		"root": t.TempDir(),
+		"adapters": map[string]any{"nats": map[string]any{
+			"servers": route.Servers, "namespace": route.Namespace, "provision": true,
+		}},
+	}}
+	js, cc, release, err := OpenNatsJS(ctx, cfg, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(release)
+	subject, err := natsutil.ExtensionControlSubject(cc.Namespace, "relay", "dlq_replay")
+	if err != nil {
+		t.Fatal(err)
+	}
+	sub, err := js.Conn.Subscribe(subject, func(msg *nats.Msg) {
+		if len(msg.Data) == 0 {
+			_ = msg.Respond([]byte(`{"ok":true,"queued":true}`))
+			return
+		}
+		var request struct {
+			ID    string `json:"id"`
+			Limit int    `json:"limit"`
+		}
+		if err := json.Unmarshal(msg.Data, &request); err != nil || request.ID != "selected" || request.Limit != 2 {
+			_ = msg.Respond([]byte(`{"ok":false,"error":"wrong replay selection"}`))
+			return
+		}
+		_ = msg.Respond([]byte(`{"ok":true,"result":{"replayed":1}}`))
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = sub.Unsubscribe() })
+	if err := js.Conn.Flush(); err != nil {
+		t.Fatal(err)
+	}
+
+	got, err := ReplayExtensionDeadLetters(ctx, cfg, nil, nil, nil, nil, nil, "relay", "selected", 2)
+	if err != nil || got["source"] != "supervisor" || got["replayed"] != float64(1) {
+		t.Fatalf("selected replay = %v, %v; want supervisor result", got, err)
+	}
+	got, err = ReplayExtensionDeadLetters(ctx, cfg, nil, nil, nil, nil, nil, "relay", "", 0)
+	if err != nil || got["queued"] != true {
+		t.Fatalf("unfiltered replay = %v, %v; want queued response", got, err)
+	}
+	got, err = ReplayExtensionDeadLetters(ctx, cfg, nil, nil, nil, nil, nil, "relay", "missing", 2)
+	if err == nil || err.Error() != "wrong replay selection" || got != nil {
+		t.Fatalf("rejected replay = %v, %v; want supervisor error", got, err)
+	}
+}
