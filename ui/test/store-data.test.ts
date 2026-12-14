@@ -3,6 +3,7 @@ import { busApi } from '../src/api/client';
 import type { DoctorReport, EnvelopeRecord, ExtensionLogsPayload, NatsTopology, RoomRecord } from '../src/domain/types';
 import { EMPTY_DRAFT } from '../src/organisms/Composer';
 import {
+  busyKeysSignal,
   clearDraft,
   composerNoticesSignal,
   configStateSignal,
@@ -21,6 +22,7 @@ import {
   replyTargetIdSignal,
   resetExtensionLogs,
   routeSignal,
+  runOperatorAction,
   saveDraft,
   selectItem,
   setQueryParam,
@@ -176,6 +178,44 @@ describe('Console data requests', () => {
     expect(snapshotSignal.value).toBe(west);
     expect(extensionLogsSignal.value).toEqual({ name: null, status: 'ready', data: null, error: null });
     expect(toastsSignal.value).toEqual([]);
+  });
+
+  it('clears pending action state on a namespace switch and drops the old receipt', async () => {
+    const old = pending<{ notices: string[] }>();
+    vi.spyOn(busApi, 'executeAction').mockReturnValueOnce(old.result).mockResolvedValue(undefined);
+
+    const sending = runOperatorAction('send', { room: 'east-room' }, { success: 'Delivered to East' });
+    expect(busyKeysSignal.value.size).toBe(1);
+    switchNamespace('west');
+    old.resolve({ notices: ['East delivery detail'] });
+
+    await expect(sending).resolves.toEqual({
+      ok: false, error: 'The connection changed. Check the original namespace before retrying.',
+    });
+    expect(busyKeysSignal.value.size).toBe(0);
+    expect(toastsSignal.value).toEqual([]);
+    expect(composerNoticesSignal.value).toEqual([]);
+  });
+
+  it('preserves actionable delivery notices and reports rejected operator actions', async () => {
+    vi.spyOn(busApi, 'executeAction')
+      .mockResolvedValueOnce({ notices: ['Queued for delivery', '', '   ', null] })
+      .mockRejectedValueOnce('Mailbox unavailable')
+      .mockRejectedValueOnce(new Error('Unknown extension'));
+
+    await expect(runOperatorAction('reply', { id: 'post' }, { success: 'Reply sent' }))
+      .resolves.toEqual({ ok: true, error: null });
+    expect(composerNoticesSignal.value).toEqual(['Queued for delivery']);
+    expect(toastsSignal.value.at(-1)).toMatchObject({ text: 'Reply sent' });
+    await expect(runOperatorAction('send')).resolves.toEqual({ ok: false, error: 'Mailbox unavailable' });
+    expect(composerNoticesSignal.value).toEqual([]);
+    expect(toastsSignal.value.at(-1)).toMatchObject({ text: 'Could not run send: Mailbox unavailable', tone: 'error' });
+    await expect(runOperatorAction('extension_restart', { adapter: 'relay' }, { failure: 'Could not restart relay' }))
+      .resolves.toEqual({ ok: false, error: 'Unknown extension' });
+    expect(toastsSignal.value.at(-1)).toMatchObject({
+      text: 'Could not restart relay: Unknown extension', tone: 'error',
+    });
+    expect(busyKeysSignal.value.size).toBe(0);
   });
 
   it('loads extension logs, displays a read failure, and ignores a response after closing the view', async () => {
