@@ -441,3 +441,69 @@ func TestStandingAutoApproveQuotasKillSwitchAndHold(t *testing.T) {
 		t.Fatalf("expected auto_disabled when paused, got %v", err)
 	}
 }
+
+func TestEnrollmentInspectionAndStatusExposeOnlyReviewMetadata(t *testing.T) {
+	now := time.Date(2026, 6, 1, 12, 0, 0, 0, time.UTC)
+	approver, requester, _, requesterStore, _, _ := newTestEnrollerPair(t, func() time.Time { return now })
+	ctx := context.Background()
+
+	if initial := requester.Status(); initial["pending"] != nil || initial["approvers"] != 1 || initial["store"] != requesterStore.Describe() {
+		t.Fatalf("unexpected initial status: %+v", initial)
+	}
+	post := false
+	request, err := requester.Request(ctx, RequestOptions{To: "owner", Adapters: []string{"chat"}, Post: &post})
+	if err != nil {
+		t.Fatal(err)
+	}
+	blob, ok := request["blob"].(string)
+	if !ok || blob == "" {
+		t.Fatal("offline request did not return a review blob")
+	}
+	status := requester.Status()
+	pending, ok := status["pending"].(map[string]any)
+	if !ok || len(pending) != 3 || pending["to"] != "owner" || pending["fingerprint"] != request["words"] || pending["expires_at"] == "" {
+		t.Fatalf("pending status did not match request metadata: %+v", status)
+	}
+
+	review, err := approver.InspectRequest(blob)
+	if err != nil {
+		t.Fatal(err)
+	}
+	names, ok := review["adapters"].([]string)
+	if len(review) != 4 || review["agent"] != "agent-new" || review["words"] != request["words"] ||
+		!ok || len(names) != 1 || names[0] != "chat" || review["requested_at"] != "2026-06-01T12:00:00.000Z" {
+		t.Fatalf("unexpected request review metadata: %+v", review)
+	}
+	if _, err := requester.InspectRequest(blob); !buserr.HasCode(err, "not_approver") {
+		t.Fatalf("requester inspection returned %v", err)
+	}
+	if _, err := approver.InspectRequest("malformed request"); !buserr.HasCode(err, "blob_none") {
+		t.Fatalf("malformed inspection returned %v", err)
+	}
+	now = now.Add(time.Hour + time.Second)
+	if _, err := approver.InspectRequest(blob); !buserr.HasCode(err, "request_expired") {
+		t.Fatalf("expired request inspection returned %v", err)
+	}
+}
+
+func TestEnrollmentCredentialEnvHonorsExistingEnvironmentAndMissingCredentials(t *testing.T) {
+	secrets.ForgetSecrets()
+	t.Cleanup(secrets.ForgetSecrets)
+	approver, requester, _, _, _, _ := newTestEnrollerPair(t, time.Now)
+	approver.env = map[string]string{}
+	requester.env = map[string]string{}
+
+	credentials, err := requester.CredentialEnv()
+	if err != nil || len(credentials) != 0 {
+		t.Fatalf("unenrolled requester should have no credential values: %v", err)
+	}
+	credentials, err = approver.CredentialEnv()
+	if err != nil || len(credentials) != 1 || credentials["TEST_API_TOKEN"] != "test-issued-secret-value" {
+		t.Fatalf("stored credential was not loaded into its declared environment key: %v", err)
+	}
+	approver.env["TEST_API_TOKEN"] = "override"
+	credentials, err = approver.CredentialEnv()
+	if err != nil || len(credentials) != 0 {
+		t.Fatalf("existing environment should take precedence over stored credentials: %v", err)
+	}
+}
