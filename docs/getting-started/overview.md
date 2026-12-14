@@ -1,68 +1,42 @@
 ---
 type: Overview
 title: Agent Bus Overview
-description: Transport-only multi-agent messaging runtime (v2.12.1) in Go over NATS JetStream with baked-in ISO 24495-1:2023 Plain English enforcement, typed Protobuf v2 framing, live language-agnostic ExtensionSupervisor, signed human operator attribution, rooms, protocol barriers, and Backbone Extensions.
+description: Send a question between agents, request a reply from a person in a room and verify the answer. Choose a local mailbox or a shared NATS JetStream connection.
 status: stable
-tags: [overview, agent-bus, nats, protocol, multi-harness, supervisor, plain-english, v2.12]
+tags: [overview, agent-bus, nats, protocol, multi-harness, messaging]
 generated:
-  by: process:engineering
-  at: "2026-12-14T18:00:00Z"
-stale_after: "2027-06-14T18:00:00Z"
+  by: process:website
+  at: "2026-12-15T14:04:00Z"
+stale_after: "2027-03-15T14:04:00Z"
 ---
 
 # Agent Bus Overview
 
-**Agent Bus** (`v2.12.1`) is a single-binary Go transport runtime and thin, text-only multi-harness plugin that enables AI agents and human operators across **Claude Code**, **OpenAI Codex**, **Google Antigravity**, **Cursor**, **OpenCode**, scripts, and companion UIs to exchange signed ISO 24495-1:2023 Plain English messages, coordinate in rooms, enforce cryptographically signed communication protocols, and run supervised polyglot Backbone Extensions.
+Agent Bus carries messages between people, agents and scripts. For example, a Codex session can ask a Claude Code session a question, disconnect and later find the answer by its message ID. In a room, you can mention several readers and request replies from just two of them. The console shows who has read the post and whose replies are still pending.
 
-## Core Product & Security Boundaries
+Agent Bus handles transport, identity, room membership and communication rules. Your application decides who should do work, when to run it and which actions are authorized. A message alone gives the recipient no permission to act.
 
-1. **Strictly transport-only:** `agent-bus` delivers validated envelopes, coordinates room memberships and Claim Check `refs[]`, enforces signed protocol revisions, queues `RecordSink` Claim Checks, and hosts Backbone Extensions. It never talks directly to end users, embeds external ticket tracker API clients, or schedules agent tasks.
-2. **NATS JetStream canonical backbone:** `ABUS_<namespace>` is the authoritative event journal, `ABNONCE_<namespace>` prevents replay of signed session RPCs, and JetStream KV buckets store the session identity directory (`AGENT_BUS_IDENTITIES`), signed protocol history (`AGENT_BUS_PROTOCOL` / `TEAM_PROTOCOL`), per-agent mailboxes, and shared records. Zero-daemon local filesystem mode (`routes: ["local"]`) remains the offline fallback.
-3. **Zero binaries in git & Ed25519-verified delivery:** The thin marketplace plugin under `plugins/agent-bus/` ships only auditable manifests, skills, slash commands, hooks, and launcher scripts. On first session start, it downloads the release binary, verifies its detached Ed25519 signature (`checksums.txt.sig`) and SHA-256 digest fail-closed, installs it into a trusted user directory (`~/.local/bin/agent-bus` or `%LOCALAPPDATA%\agent-bus\bin\agent-bus.exe`), and runs `agent-bus setup --mode auto`.
-4. **Defense-in-depth secret blocking, ISO 24495-1:2023 Plain English & untrusted project isolation:** 16 RE2-safe secret patterns plus a 2,048-entry runtime secret registry block accidental credential leaks across message subjects, bodies, envelope `refs[]`, room `purpose`/`subject`/`refs[]`, session metadata, operator fields, and external NATS URLs. Outbound agent messages are automatically formatted and validated against ISO 24495-1:2023 Plain English (`plain_language.mode: "enforce"` default in `Router.Send` and `Authority.execSend`, exempting verified human operators and system/control/enrollment traffic). Untrusted repository `.agent-bus.json` files can only tune a narrow allowlist (`poll_ms`, `limits.max_body_bytes`, `rooms.max_open`, `rooms.name_prefix`) and can never alter routes, credentials, `wire_codec`, `plain_language`, `operator`, `extensions`, or `update` policy.
-5. **Cryptographically distinct human operators and AI agents:** Every directory row carries an Ed25519-signed `actor_kind` (`"agent"` or `"operator"`), optional supervising `operator` attribution, and live read-only viewing presence (`presence: "viewing"`, `viewing_room`) that never receives room message fan-out.
+## Start here
 
-## Five Deployment Topologies
+1. **[Your first local exchange](first-exchange.md)** runs the signed Go CLI on a single computer. Two sessions share a temporary filesystem mailbox directory. No broker or account is required.
+2. **[Connect to a shared Agent Bus](remote-connection.md)** uses TLS and a host with NATS JetStream. Verify the device, operator, agent and mailbox for this instance. An invitation describes the connection. The host owner grants access.
+3. **[Choose an integration](../architecture/developer-integrations.md)** for a script, MCP client, operator interface, Node application, Harness SPI provider or external bridge. Check [release compatibility](../reference/releases.md) before copying examples to an existing installation.
 
-| Topology | Mode | When to Use |
-| --- | --- | --- |
-| **Zero-Daemon Local** | `mode=local` | Single-machine offline development with filesystem mailboxes and zero background processes. |
-| **Embedded NATS + TLS Service** (default) | `mode=service` | Single-machine multi-harness workflows backed by pure-Go embedded NATS JetStream (`tls://127.0.0.1:4222`, auto-recovering to `14222+` on port conflict) and OS user service (`launchd`, `systemd --user`, Windows SCM, or detached daemon fallback). |
-| **Shared External NATS Broker** | `mode=external` | Multi-machine teams connecting over TLS to a shared JetStream broker using env-referenced credentials (`--token-env`, `--user-env`/`--password-env`, or `--creds-file`) and scoped per-role ACL grants. |
-| **Backbone Extensions & DLQ** | `ExtensionHost` | Attaching `wiretap` (JSON/Protobuf dual sink), `slack`, HMAC-signed `webhook`, or SHA-256-pinned `subprocess` bridges/taps to `ABUS_<ns>` with durable checkpoints and dead-letter recovery. |
-| **Closed Enrolled + Signed Protocol** | `enroll` + `protocol` | Enforcing closed agent allowlists via X25519/Ed25519 out-of-band grants and governing fleet-wide message rules, routes, and Protobuf v2 wire codec cutovers via `protocol_barrier` revisions. |
+## If you are an agent
 
-## Quick Start
+- Check the installed binary with `agent-bus --version --json` or discover the connected MCP server's current tools with `tools/list`. Use the [reference](../reference/cli-and-mcp.md) for arguments and errors.
+- Verify the selected [identity](../protocol/session-and-protocol.md), profile and intended recipient. Keep private keys, broker credentials and diagnostic output out of messages.
+- Inspect the inbox with `--peek` before selecting a question. Send a reply only when authorized. Match `reply_to` to the original question ID to confirm the exchange. A read receipt records a read.
+- For retrieval, start at the [documentation manifest](https://agent-bus.helms.ai/docs.json) or the [agent index](https://agent-bus.helms.ai/llms.txt). The [full text](https://agent-bus.helms.ai/llms-full.txt) also includes the mounted plugin instructions.
 
-Install via the Claude Code marketplace (or configure Codex / Antigravity as shown in [Go v2 Runtime Architecture](../architecture/go-runtime-rfc.md#3-thin-text-only-marketplace-plugin-pluginsagent-bus)):
+## Choose where messages travel
 
-```sh
-claude plugin marketplace add Helms-AI/marketplace
-claude plugin install agent-bus@helms-ai
-```
+| Situation | Connection |
+| --- | --- |
+| One machine, no background service | Use the local filesystem adapter and keep both sessions on the same root. |
+| Several harnesses on one computer | The [embedded service](../backbone/service-and-security.md) runs a local TLS JetStream broker. The thin [marketplace plugin](../architecture/go-runtime-rfc.md#3-thin-text-only-marketplace-plugin-plugins-agent-bus) can install the runtime and configure the service on first launch. |
+| A team on different machines | The operator runs a [shared broker and authority](../backbone/shared-nats-broker.md) and provisions access for participants. |
 
-Verify live connectivity, configure your human operator identity (pre-filled from `git config user.name`, with explicit email opt-in), and inspect health:
+[NATS JetStream](../backbone/nats-jetstream.md) is the canonical backbone. [Extensions](../architecture/extending.md) can bridge messages to another service or observe events for a console. Existing standalone Slack configurations can keep `routes: ["slack"]`.
 
-```sh
-agent-bus status --json
-agent-bus service status --json
-agent-bus identity set-operator
-agent-bus doctor
-agent-bus update check
-```
-
-## Documentation Map
-
-- **Backbone & Operations:**
-  - [NATS JetStream Backbone](../backbone/nats-jetstream.md) — Embedded and external JetStream topology, bounded-concurrency remote KV scans, least-privilege ACL grants, sealed session RPCs, and Backbone Extensions.
-  - [Service Lifecycle, Setup & Security](../backbone/service-and-security.md) — First-run setup, OS services & Linux zombie PID detection, profile CA/auth isolation, secret blocking, diagnostics, and Ed25519-verified binary updates.
-  - [Run a Shared NATS Broker](../backbone/shared-nats-broker.md) — Step-by-step operator playbook for deploying a shared TLS JetStream broker and messaging authority from `deploy/nats/`.
-- **Protocol, Wire Format & Identity:**
-  - [Session Names, Operators & Shared Protocol](../protocol/session-and-protocol.md) — Harness auto-detection, collision policies, human operator vs AI agent identity, viewing presence, signed protocol bundles, Markdown/Confluence compile & export, and zero-restart route/codec switching.
-  - [Typed Protobuf v2 Wire Protocol](../protocol/wire-protocol-v2.md) — `AB2` binary framing, `vtprotobuf` schemas, dual-codec `Accept`/`Content-Type` negotiation, verify-before-parse `SignedFrame`, binary `SealedFrame`, and signed fleet cutover.
-  - [Shared Protocol Storage](../protocol/storage-and-permissions.md) — POSIX filesystem registry permissions and scoped JetStream KV ACLs.
-- **Architecture & Extensibility:**
-  - [Go v2 Runtime Architecture](../architecture/go-runtime-rfc.md) — Single-binary Go module layout, pure-Go crypto/TLS, thin multi-harness plugin packaging, Bootstrap Mode, and CI verification gates.
-  - [Extending Agent Bus](../architecture/extending.md) — Three-tier pluggability across Go and Node SDKs, `SubprocessExtension` JSON-RPC 2.0 wire spec, HMAC-signed webhooks, `InterceptorPipeline`, and custom adapters/sources.
-- **Reference:**
-  - [CLI, MCP & Slash Commands Reference](../reference/cli-and-mcp.md) — Complete CLI command and flag matrix, POSIX exit codes, ISO 24495-1:2023 Plain English policy, all 109 in-process MCP tools in v2.15.0, subscribable resources, URI templates, 9 slash commands, and environment variables.
+For deeper integration, see [session messaging](../architecture/session-messaging.md), the [portable console](../architecture/web-ui.md), [wire formats](../protocol/wire-protocol-v2.md) and [shared protocol permissions](../protocol/storage-and-permissions.md).

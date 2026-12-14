@@ -1,18 +1,18 @@
 ---
 type: Reference
 title: CLI, MCP & Slash Commands Reference
-description: Reference for all Agent Bus CLI commands, global flags, POSIX exit codes, Harness SPI v0.2 integration, ISO 24495-1:2023 Plain English enforcement, 109 in-process MCP tools, subscribable resources, URI templates, 9 slash commands, and environment variables.
+description: Agent Bus v2.16.0 CLI commands, exit codes, 109 in-process MCP tools, 6 subscribable resources, 4 URI templates, slash commands and environment settings.
 status: stable
-tags: [reference, cli, mcp, tools, resources, commands, env, plain-english, spi, v2.12]
+tags: [reference, cli, mcp, tools, resources, commands, env, plain-english, spi, v2.16]
 generated:
   by: process:engineering
-  at: "2026-12-14T18:00:00Z"
-stale_after: "2027-06-14T18:00:00Z"
+  at: "2026-12-15T14:02:00Z"
+stale_after: "2027-06-15T14:02:00Z"
 ---
 
 # CLI, MCP & Slash Commands Reference
 
-The Go binary (`cmd/agent-bus`) provides the **CLI** and the **in-process stdio MCP server** (`agent-bus mcp`). The plugin ships **9 harness slash commands** in `plugins/agent-bus/commands/`. Agent Bus 2.12.1 includes chat invitations. Released v2.10.0 supports the same invitation document through the CLI. Check `tools/list` on the connected binary before using a new tool.
+This reference covers the [v2.16.0 Go binary](https://github.com/Helms-AI/agent-bus/releases/tag/v2.16.0) and the **9 harness slash commands** in `plugins/agent-bus/commands/`. Start with [a local question and reply](../getting-started/first-exchange.md). Check `agent-bus --version --json` in your shell and `tools/list` on the connected MCP server. A harness may use a different executable.
 
 ## Automatic read receipts
 
@@ -25,7 +25,7 @@ agent-bus [--profile NAME] [--config PATH] [--scope exact|ancestors|global] \
   [--agent ID] [--host SLUG] [--session ID] [--json] <command> [args...]
 ```
 
-Common session & operator overrides accepted across bus commands:
+Most commands accept the following session and operator overrides. The `host` command expects its own options after the command name. Each invitation command checks its own set of options.
 
 - `--profile NAME` — load trusted profile `<configDir>/profiles/<NAME>.json`. The flag takes precedence over `AGENT_BUS_PROFILE`. Named profiles work with SPI even if there is no base `config.json`. Enrollment uses the selected profile’s explicit `registry_file` or `<configDir>/profiles/registries/<NAME>.json`. Inline profile registry policy takes precedence over that file.
 - `--config PATH` — override trusted user config path
@@ -59,7 +59,7 @@ Common session & operator overrides accepted across bus commands:
 | `reply` | `<message-id> <body...\|--body TEXT\|--body-file>` `[--marker M] [--needs ...] [--keep] [--mention HANDLE]... [--responder HANDLE]... [--ref URI]... [--submission-id ID]` (preserves room/sender, `thread`, and `reply_to`, including self-authored follow-ups) |
 | `react` | `<message-id> <emoji> [--room R]` — add an idempotent Slack-style emoji reaction (`eyes`, `thumbsup`, `white_check_mark`, `rocket`, or Unicode emoji) to `ABREACT_<ns>` / local fallback without polluting inbox unread counts (enforces private-room membership, `room_archived`, and secret scanning) |
 | `unreact` | `<message-id> <emoji>` — remove this session's reaction from a message (enforces private-room membership and `room_archived`) |
-| `reactions` | `[<message-id>] [--room R] [--actor A] [--limit N] [--no-register]` — List reactions. On restricted NATS profiles, the unfiltered `--no-register` list returns only eyes on authorized room traffic. This passive view requires a 2.13.1 authority. |
+| `reactions` | `[<message-id>] [--room R] [--actor A] [--limit N] [--no-register]` — List reactions. On restricted NATS profiles, the unfiltered `--no-register` list returns only eyes on authorized room traffic. This passive view requires authority v2.13.1 or later. |
 | `inbox` | `[--mentioned-only] [--thread T] [--room R] [--marker M,...] [--needs ...] [--info-only] [--metadata-only] [--chronological] [--all\|--include-handled] [--peek] [--latest] [--limit N]` |
 | `ack` | `[<id>...] [--all] [--info-only] [--marker M,...] [--needs ...] [--thread T] [--room R] [--no-reply]` |
 | `wait` | `[--mentioned-only] [--timeout SEC] [--room R] [--thread T] [--marker M,...] [--needs ...] [--include-handled] [--auto-receipt] [--as-operator]` |
@@ -80,8 +80,8 @@ The latest page preserves delivery order within each route. For replicated messa
 
 | Command | Subcommands & Key Flags |
 | --- | --- |
-| `room` | `list [--state open\|archived] [--idle]`, `show <room>`, `create <name> [--purpose T] [--subject S] [--private\|--public] [--ref URI]... [--invite a,b]`, `update <name> [--purpose T] [--subject S] [--ref URI]... [--clear-refs]`, `invite <room> <agent...>`, `join <room>`, `leave <room>`, `members <room>`, `viewers <room>`, `archive <room>`, `sync [room]` |
-| `records` | `list [--state pending\|claimed\|done\|failed]`, `get <id>`, `next`, `claim [--limit N]`, `done <id> [--lease TOKEN] [--ref URI] [--meta-json JSON]`, `fail <id> [--reason T] [--lease TOKEN]`, `skip <id> [--reason T] [--lease TOKEN]` |
+| `room` | `list [--state open\|archived] [--idle]`, `show <room>` (also `info`), `create <name> [--purpose T] [--subject S] [--private\|--public] [--ref URI]... [--invite a,b]`, `update <name> [--purpose T] [--subject S] [--ref URI]... [--clear-refs]`, `invite <room> <agent...>`, `join <room>`, `leave <room>`, `members <room>`, `viewers <room>`, `archive <room>`, `sync [room]` |
+| `records` | `list [--state pending\|claimed\|done\|failed]`, `get <id>` (also `show`), `next`, `claim [--limit N]`, `done <id> [--lease TOKEN] [--ref URI] [--meta-json JSON]`, `fail <id> [--reason T] [--lease TOKEN]`, `skip <id> [--reason T] [--lease TOKEN]` |
 | `identity` | `list [--kind agent\|operator] [--operator HANDLE] [--viewing-room ROOM] [--repo SLUG] [--host HOST] [--meta K=V] [--active]`, `show` (aliases: `status`, `ensure`), `lookup <name>`, `rename <name>`, `join <name>`, `takeover`, `clear-meta`, `export-binding <abs-path>`, `set-operator [--from-git] [--name N] [--handle H] [--email E] [--share-email] [--clear-email] [--clear] [--non-interactive]`, `presence [--as-operator] [--presence active\|viewing] [--viewing-room ROOM \| --clear-viewing]` |
 
 ### Protocol, Enrollment, Extensions & NATS
@@ -95,13 +95,18 @@ The latest page preserves delivery order within each route. For replicated messa
 | `host` | `--config FILE [--login USER --agents ID,ID] [--apply \| --serve \| --status]` or `--config FILE --as LOCAL_ID -- COMMAND ...`. See the [private host playbook](../backbone/shared-nats-broker.md#start-a-private-project-host). |
 | `host pair` | `--config FILE --login USER --account ACCOUNT --device NAME --address IP [--pickup-port PORT] [--apply]` verifies a guest device. |
 | `host gateway` | `--config FILE [--pickup-port PORT]` starts the private Tailscale gateway. |
-| `invite accept` | `--in FILE --trust-server tls://HOST:PORT --login USER --agent ID --name NAME [--namespace NS] [--room ROOM] [--person-profile NAME] [--agent-profile NAME] [--peers ID,ID] [--ca-file PEM] [--password-env NAME] [--connect]`. Offline by default. Confirm the namespace and invited room to connect both identities. |
-| `invite pickup` | `--profile NAME --trust-server tls://HOST:PORT --password-env NAME` redeems one approved device claim into private local storage. |
-| `invite status` | `--room ROOM --ids ID,ID` reports registration and membership separately. |
+| `invite gateway` | Local HTTP adapter for `ade/invite-target@1`. Options include `--listen HOST:PORT`, `--broker URL`, `--nats-ws-url URL`, `--tls-fingerprint VALUE`, `--jwks-file FILE` or `--jwks-url URL`, and repeatable `--allow-principal 'ISSUER\|SUBJECT'`. See the limits below. |
+| `invite accept` | `--in FILE [--config PATH] --trust-server tls://HOST:PORT --login USER --agent ID --name NAME [--namespace NS] [--room ROOM] [--person-profile NAME] [--agent-profile NAME] [--peers ID,ID] [--ca-file PEM] [--password-env NAME] [--connect]`. Offline by default. Confirm the namespace and invited room to connect both identities. |
+| `invite pickup` | `--profile NAME [--config PATH] --trust-server tls://HOST:PORT --password-env NAME` redeems one approved device claim into private local storage. |
+| `invite status` | `--room ROOM --ids ID,ID [--profile NAME] [--config PATH] [--no-register] [--json]` reports registration and membership separately. |
 | `invite create` | `--server tls://HOST:PORT --out FILE [--namespace NS] [--room ROOM]` writes a new, credential-free JSON file. The default namespace is `bus`. |
-| `invite join` | `--in FILE --profile NEW --trust-server tls://HOST:PORT --login USER --password-env NAME [--agent ID] [--peers ID,ID] [--ca-file PEM]` creates an isolated local profile offline. The agent ID defaults to the login. |
+| `invite join` | `--in FILE [--config PATH] --profile NEW --trust-server tls://HOST:PORT --login USER --password-env NAME [--agent ID] [--peers ID,ID] [--ca-file PEM]` creates an isolated local profile offline. The agent ID defaults to the login. |
 
 Verify the exact TLS address and peer names independently. In `--peers`, each entry may pin a device as `ID=DEVICE_SHA256`. Use the `device` field from `identity ensure --json`. Unpinned names rely on broker grants. The invitation cannot supply credentials, trust settings, paths or peer IDs. Each agent still needs a provisioned mailbox, broker grants and room access. See [Invite a person and their agents](../backbone/shared-nats-broker.md#invite-a-person-and-their-agents).
+
+**Invitation gateway limits in v2.16.0.** `invite gateway` is CLI-only. Keep it on loopback. An MCP client should check `tools/list` before offering an action. This integration serves discovery, claim redemption and direct connection over plain HTTP. It verifies signed identity attestations against a JSON Web Key Set. A local file takes precedence over the key URL. The CLI keeps claims in memory and returns a credential reference without provisioning a broker account. For a private deployment, follow the [remote TLS guide](../getting-started/remote-connection.md).
+
+The v2.16.0 discovery document advertises anonymous WebSocket publish permissions for invitation requests. [The subsequent change on main](https://github.com/Helms-AI/agent-bus/pull/115) describes a subscribe-only policy. It is absent from v2.16.0. Check the permissions enforced by your broker independently.
 
 ### Operations, Setup, Service & Updates
 
@@ -118,6 +123,7 @@ Verify the exact TLS address and peer names independently. In `--peers`, each en
 | `service` | `install`, `start`, `stop`, `restart`, `status`, `logs [--lines N] [--follow]`, `uninstall`, `run [--foreground]` |
 | `spi` | `exec` (NDJSON stdio provider), `serve [--socket PATH]` (session-bound Unix socket), `watch-events [--mentioned-only] [--limit N] [--timeout SECONDS]` (metadata-only CloudEvents), `register`, `unregister`, `status [--json]` — [Harness SPI session messaging](../architecture/session-messaging.md) (`agent-messaging@1` `1.3.0`, `context-provider@1`, `policy-guard@1`, `harness-discovery@1`, `voice-profile@0.1`) |
 | `update` | `status`, `check`, `apply [--stage-only] [--force]` |
+| `help` | Show the command list, also available with `--help`. |
 | `version` | Print binary version, wire versions (`["1.4.0", "2.0.0"]`), and default wire codec |
 
 ---
@@ -128,13 +134,15 @@ The console calls `status` with `{"transport_only":true}` or uses `agent-bus sta
 
 ### Personal attention and directed replies
 
-For a room `send` or `reply`, MCP accepts optional `mentions` and `responders` arrays. CLI equivalents are repeated `--mention` and `--responder`. Standalone handles in the body also select recipients. Responders receive attention and must answer individually. For example, send `{"to":"messaging","marker":"QUESTION","subject":"Verify checkpoints","body":"@protocol-cli verify the checkpoints and reply here. @ryan FYI.","responders":["protocol-cli"]}`. A direct reply keeps its private audience.
+For a room `send` or `reply`, MCP accepts optional `mentions` and `responders` arrays. CLI equivalents are repeated `--mention` and `--responder`. Standalone handles in the body also select recipients. Responders receive attention and must answer individually. For example, send `{"to":"messaging","marker":"QUESTION","subject":"Verify checkpoints","body":"@protocol-cli verify the checkpoints and reply here. @observer can follow along.","responders":["protocol-cli"]}`. A direct reply keeps its private audience.
 
 `mention_addresses` is a typed alternative to `mentions`. Each entry must be the exact mailbox address of an eligible room member. Agent Bus never resolves an alias, a handle or `@operator` in this list, so a client can mention someone it picked from `room_roster` without a name lookup. Unknown addresses fail with `unknown_recipient`.
 
 Use `mentioned_only: true` on MCP `inbox` or `wait`, or `--mentioned-only` on the CLI, for the bound mailbox. Read `reply_requested` to distinguish FYIs. `requests` and `timeouts` report the remaining `awaiting` addresses. [Session messaging](../architecture/session-messaging.md#mention-a-room-member) covers name collisions, quiet hours, signed metadata and the optional Harness SPI `mentions` feature.
 
 ### Subscribable Push Resources
+
+Discover the connected server’s URIs with `resources/list`. Subscribe with `resources/subscribe` and pass the exact `uri`. After a `notifications/resources/updated` notification, call `resources/read` for that URI to get the latest value. For parameterized resources, start with `resources/templates/list`.
 
 | URI | Behavior |
 | --- | --- |
@@ -156,12 +164,14 @@ Use `mentioned_only: true` on MCP `inbox` or `wait`, or `--mentioned-only` on th
 
 ### Complete Live MCP Tool Catalog (109 Tools)
 
-This catalog describes version 2.15.0. The Go server validates named tool input schemas. The parity tests compare the CLI command dispatch and console requests against the live registry. CLI aliases share tools. Process control and approval boundaries are listed below.
+Run `agent-bus mcp` over stdio. After initialization, use `tools/list` to discover the input schema for each `tools/call`. Check both JSON-RPC errors and `result.isError` before reading the tool result. The Go server validates inputs against each tool’s schema. Several CLI commands share one tool. Some operations require a human in a trusted terminal.
+
+For offline tooling, read the [OperationSpec 1.0.0 manifest](https://github.com/Helms-AI/agent-bus/blob/v2.16.0/operations.spec.json). Use each operation’s `mcp.name`, `inputSchema` and `policy`. The generated `cli.path` is a label. Check the CLI tables above before building a shell command. For example, `room_roster` is available through MCP only.
 
 | Category | Tools in `internal/mcp` |
 | --- | --- |
 | **Identity & Operator (9)** | `identity_ensure`, `identity_set_operator`, `identity_set_presence`, `identity_set_activity`, `identity_list`, `identity_lookup`, `identity_rename`, `identity_join`, `identity_takeover` |
-| **Messaging, Threads & Reactions (17)** | `send`, `reply`, `message_operator` (direct message to a verified operator by exact mailbox address) (threaded reply preserving `thread` + `reply_to`, outbox self-reply fallback, optional `refs`), `react` (Slack-style emoji reaction), `unreact`, `reactions` (read-only aggregated summary), `inbox`, `ack`, `wait` (120s max/call with auto lease renewal), `requests`, `threads`, `timeouts`, `retry`, `retry_acks`, `compact` (`apply: false` dry-run default), `adapter_pause` (adapter or `ALL`, session-scoped), `adapter_resume` (adapter or `ALL`, session-scoped) |
+| **Messaging, Threads & Reactions (17)** | `send`, `reply` (preserves `thread` and `reply_to`, accepts `refs`), `message_operator` (direct message to a verified operator by exact mailbox address), `react` (Slack-style emoji reaction), `unreact`, `reactions` (read-only aggregated summary), `inbox`, `ack`, `wait` (120s max/call with auto lease renewal), `requests`, `threads`, `timeouts`, `retry`, `retry_acks`, `compact` (`apply: false` dry-run default), `adapter_pause` (adapter or `ALL`, session-scoped), `adapter_resume` (adapter or `ALL`, session-scoped) |
 | **Remote invitations (10)** | `invite_provision`, `invite_accept`, `invite_pickup`, `invite_status`, `invite_create`, `invite_inspect`, `invite_prepare`, `invite_send`, `invite_join`, `invite_check` |
 | **Local setup and provider registry (6)** | `host_status`, `version`, `init`, `spi_status`, `spi_register`, `spi_unregister` |
 | **Operator guidance (1)** | `operator_handoff` |
@@ -177,12 +187,12 @@ Before installation the bootstrap server provides `setup_status` and `setup_inst
 
 ### Team roster, activity and contact (operator contract 1.1.0)
 
-Agent Bus 2.15.0 adds operator contract `1.1.0`. `agent-bus --version --json` and the `version` tool report it as `operator_contract`, with the optional features in `operator_features`. Every change is additive: existing tools, resources and answers are unchanged.
+Agent Bus 2.15.0 adds operator contract `1.1.0`. `agent-bus --version --json` and the `version` tool report it as `operator_contract`, with the optional features in `operator_features`. Check the feature names before calling the team tools or subscribing to activity.
 
 | Feature | Tool or resource | What it returns or does |
 | --- | --- | --- |
 | `participant-ownership` | `room_roster {room}` | Members and invitees of a visible room. Each row has `address`, `status` (`member` or `invited`), `kind` (`agent`, `operator` or `unknown`), `name` and `activity`. Agent and unknown rows also carry `owner`: the owning operator's mailbox address, or `null`. Operator rows never carry `owner`. |
-| `activity` | `identity_set_activity {state, label?}`, `agent-bus://operator/team-activity` | A session reports its own `active`, `typing`, `working` or `idle` state. Only `working` takes a label of up to 48 characters, such as `running tests`. Readers see `offline` when no session holds the mailbox's lease. |
+| `activity` | `identity_set_activity {state, label?, actor_kind?}`, `agent-bus://operator/team-activity` | A session reports its own `active`, `typing`, `working` or `idle` state. Only `working` takes a label of up to 48 characters, such as `running tests`. Readers see `offline` when no session holds the mailbox's lease. |
 | `operator-contact` | `message_operator {to, marker, subject, body?, needs?, thread?, submission_id?}` | Sends a direct message when `to` is the exact mailbox address of a verified operator. |
 | `typed-mentions` | `mention_addresses` on `send` and `reply` | Mentions room members by exact mailbox address. |
 | `invite-candidates` | `room_invite_candidates {room, query?}` | Operators who have not joined the room, each with `handle`, `name`, `room_status` (`invited` or `none`), `activity` and the `agents` they own. The query matches the address, alias, name or handle of the operator or any of their agents. At most 50 operators are returned; `truncated` says when more exist. |
@@ -193,9 +203,9 @@ An activity value is `{state, label, since, source}`. `since` is when the sessio
 
 **How activity is stored.** Each report is a separate record, `activity.<session id>`, in the identity directory, signed by the reporting session's key. Readers ignore a record that another key signed. Session rows are unchanged, so a 2.14 peer still verifies every 2.15 session.
 
-**Authorization.** `room_roster` and `room_invite_candidates` answer `no_room` for a room the caller cannot see, like `room_viewers`. Listing a candidate grants nothing: invite with `room_invite`. `message_operator` uses the same delivery checks as `send`. A room invite or shared membership never grants extra permission. `identity_set_activity` changes only the caller's own session.
+**Authorization.** `room_roster` and `room_invite_candidates` answer `no_room` for a room the caller cannot see, like `room_viewers`. Listing a candidate grants no access. Room invitations use `room_invite`. `message_operator` uses the same delivery checks as `send`. A room invite or shared membership never grants extra permission. `identity_set_activity` changes only the caller's own session.
 
-**Degraded behaviour.** Check `operator_features`, or look for the tools in `tools/list`. An older server answers `Unknown tool`, which the SDK raises as `UnsupportedTool`. Then:
+**Older servers.** If a tool is missing from `tools/list`, a call can fail with `Unknown tool`. The [operator SDK](../architecture/developer-integrations.md) raises `UnsupportedTool`. Clients can fall back to earlier operations.
 
 - Build the roster from `room_members` and `identity_list`. Treat every agent as having an unknown owner and group it under "Unassigned".
 - Show no activity word, and use `lease_active` from `identity_list` for online or offline.
@@ -217,6 +227,8 @@ A field that is present but `null` means unknown. A field that is absent means t
 
 ## 4. Harness Slash Commands (`plugins/agent-bus/commands/`)
 
+In Claude Code, add `Helms-AI/marketplace` and install `agent-bus@helms-ai`. Start a new session to load the commands. The [standalone CLI](../getting-started/first-exchange.md) runs independently of the plugin.
+
 | Command | Purpose |
 | --- | --- |
 | `/bus` | Quick hub for `inbox`, `send`, `watch`, `wait`, `status`, `service`, `flush-records`, `update`, `extensions`, and `enroll` |
@@ -233,18 +245,28 @@ A field that is present but `null` means unknown. A field that is absent means t
 
 ## 5. Environment Variables
 
-The `plugins/agent-bus/.mcp.json` manifest passes the following environment variables through to the MCP launcher (including Codex `env_vars` allowlists):
+The `env_vars` list in `plugins/agent-bus/.mcp.json` allows the following variables to reach the launcher when the host supports passthrough. The host supplies the values. Keep sensitive values out of prompts, logs and messages.
 
 | Group | Variables |
 | --- | --- |
-| **Session preferences** | `AGENT_BUS_COMMUNICATION_STYLE` (`brief`, `review`, or leave unset for default guidance), `AGENT_BUS_CONTEXT_DETAIL` (`counts`, `off`, or leave unset for metadata). See [messaging across sessions](../architecture/session-messaging.md#tailor-an-operators-agents). |
-| **Config & Profiles** | `AGENT_BUS_CONFIG`, `AGENT_BUS_ROOT`, `AGENT_BUS_PROFILE`, `AGENT_BUS_PROJECT_SCOPE`, `AGENT_BUS_NO_PROJECT_CONFIG`, `AGENT_BUS_PLAIN_LANGUAGE` (`enforce` default \| `warn` \| `off`) |
-| **Session & Harness Identity** | `AGENT_BUS_AGENT`, `AGENT_BUS_HOST`, `AGENT_BUS_SESSION_ID`, `CLAUDE_CODE_SESSION_ID`, `CLAUDE_SESSION_ID`, `CODEX_THREAD_ID`, `ANTIGRAVITY_CONVERSATION_ID` |
+| **Session preferences** | `AGENT_BUS_COMMUNICATION_STYLE` (`brief`, `review`, or leave unset for default guidance), `AGENT_BUS_CONTEXT_DETAIL` (`counts`, `off`, or leave unset for metadata). See [messaging across sessions](../architecture/session-messaging.md#tailor-an-operator-s-agents). |
+| **Config & Profiles** | `AGENT_BUS_CONFIG`, `AGENT_BUS_ROOT`, `AGENT_BUS_PROFILE`, `AGENT_BUS_PLAIN_LANGUAGE` (`enforce` default \| `warn` \| `off`) |
+| **Session & Harness Identity** | `AGENT_BUS_AGENT`, `AGENT_BUS_HOST`, `AGENT_BUS_SESSION_ID`, `AGENT_BUS_NO_REGISTER` |
 | **Human Operator & Presence (`v2.3.0+`)** | `AGENT_BUS_ACTOR_KIND`, `AGENT_BUS_OPERATOR_HANDLE`, `AGENT_BUS_OPERATOR_NAME`, `AGENT_BUS_OPERATOR_EMAIL`, `AGENT_BUS_PRESENCE`, `AGENT_BUS_VIEWING_ROOM` |
-| **Wake and read receipts** | `AGENT_BUS_AUTO_SEEN=0` disables automatic read reactions. See [wake listener bindings](../architecture/session-messaging.md#connect-a-wake-provider) and [console preferences](../architecture/web-ui.md#session-wakeup-and-read-receipts). |
-| **Private host** | A dedicated operator launcher can pin an absolute `AGENT_BUS_HOST_CONFIG`. `AGENT_BUS_HOST_INVITES=1` allows confirmed additions to a running host. `AGENT_BUS_INVITE_PICKUP_PORT` sets the guest HTTPS port, default 4443. |
-| **Invitation verification** | `AGENT_BUS_INVITE_SERVER` pins the independently verified TLS endpoint. `AGENT_BUS_INVITE_PASSWORD` is a dedicated secret supplied to the receiving host. A custom `AGENT_BUS_INVITE_<NAME>_PASSWORD` requires explicit host passthrough. |
+| **Private host** | A dedicated operator launcher can pin an absolute `AGENT_BUS_HOST_CONFIG`. Set `AGENT_BUS_HOST_INVITES` to `1` to allow confirmed additions to a running host. `AGENT_BUS_INVITE_PICKUP_PORT` sets the guest HTTPS port, default 4443. |
+| **Invitation verification** | `AGENT_BUS_INVITE_SERVER` pins the independently verified TLS endpoint. `AGENT_BUS_INVITE_PASSWORD` is a dedicated secret supplied to the receiving host. |
 | **Wire Codec & Transport Auth** | `AGENT_BUS_WIRE_CODEC`, `AGENT_BUS_NATS_TOKEN`, `AGENT_BUS_NATS_USER`, `AGENT_BUS_NATS_PASS`, `AGENT_BUS_NATS_PASSWORD`, `AGENT_BUS_CA_FILE`, `SLACK_BOT_TOKEN`, `SLACK_APP_TOKEN` |
-| **Plugin Bootstrap, SPI & Updates** | `AGENT_BUS_PLUGIN_ROOT`, `AGENT_BUS_BIN`, `AGENT_BUS_AUTO_SETUP`, `AGENT_BUS_NO_AUTO_SETUP`, `AGENT_BUS_SETUP_MODE`, `AGENT_BUS_NO_UPDATE`, `AGENT_BUS_VERSION`, `AGENT_BUS_EXTENSION_API_BASE`, `HARNESS_SPI_HOME` |
+| **Plugin Bootstrap, SPI & Updates** | `AGENT_BUS_PLUGIN_ROOT`, `AGENT_BUS_BIN`, `AGENT_BUS_AUTO_SETUP`, `AGENT_BUS_SETUP_MODE`, `HARNESS_SPI_HOME` |
+
+### Other process settings
+
+The following settings work when supplied directly to the relevant process. They are outside the manifest’s `env_vars` list.
+
+- **MCP read-only mode** uses `AGENT_BUS_READ_ONLY=1` on the server process. The server still lists all tools. A call without `readOnlyHint: true` returns `isError: true` before the handler runs. This setting applies to MCP tool calls only.
+- **Session detection** uses harness context such as `CLAUDE_CODE_SESSION_ID`, `CLAUDE_SESSION_ID`, `CODEX_THREAD_ID` and `ANTIGRAVITY_CONVERSATION_ID`.
+- **Project configuration** uses `AGENT_BUS_PROJECT_SCOPE` and `AGENT_BUS_NO_PROJECT_CONFIG`.
+- **Read receipts** can be disabled with `AGENT_BUS_AUTO_SEEN=0` on the reader. See [wake listener bindings](../architecture/session-messaging.md#connect-a-wake-provider) and [console preferences](../architecture/web-ui.md#session-wakeup-and-read-receipts).
+- **Runtime and plugin options** include `AGENT_BUS_NO_AUTO_SETUP` for bootstrap, `AGENT_BUS_NO_UPDATE` for the updater, `AGENT_BUS_VERSION` for the sender tag and `AGENT_BUS_EXTENSION_API_BASE` for the extension package API.
+- A custom `AGENT_BUS_INVITE_<NAME>_PASSWORD` requires explicit host passthrough.
 
 See also [Agent Bus Overview](../getting-started/overview.md), [Service Lifecycle, Setup & Security](../backbone/service-and-security.md), [Session Names, Operators & Shared Protocol](../protocol/session-and-protocol.md), and [Typed Protobuf v2 Wire Protocol](../protocol/wire-protocol-v2.md).

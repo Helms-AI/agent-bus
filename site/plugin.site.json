@@ -2,8 +2,8 @@
   "name": "agent-bus",
   "displayName": "Agent Bus",
   "version": "2.16.0",
-  "headline": "Keep the conversation in one room",
-  "summary": "Ask a teammate or their agent a question. Agent Bus keeps replies with the original message and shows you who still needs to answer.",
+  "headline": "Send one message. Choose who replies.",
+  "summary": "Agent Bus carries messages between people, agents and scripts over NATS JetStream. Ask for replies in a room and see who still needs to answer. Your harness handles task assignment and scheduling.",
   "marketplace": "Helms-AI/marketplace",
   "marketplaceAlias": "helms-ai",
   "repository": "https://github.com/Helms-AI/agent-bus",
@@ -15,7 +15,7 @@
       "label": "Claude Code",
       "harnessPrompt": "Add Helms-AI/marketplace to Claude Code.\nInstall Agent Bus from that marketplace.",
       "command": "claude plugin marketplace add Helms-AI/marketplace && claude plugin install agent-bus@helms-ai",
-      "note": "First launch verifies the signed Go runtime. If the marketplace requires a newer binary than the latest release, use the matching release tag for the standalone CLI."
+      "note": "The catalog is named helms-ai. The launcher verifies the signed Go runtime before first use."
     },
     {
       "id": "codex",
@@ -27,21 +27,21 @@
     {
       "id": "antigravity",
       "label": "Google Antigravity",
-      "harnessPrompt": "Copy Agent Bus from this marketplace checkout to ~/.gemini/config/plugins/agent-bus for Antigravity.",
-      "command": "cp -R plugins/agent-bus ~/.gemini/config/plugins/agent-bus",
-      "note": "Ships native Antigravity plugin, SessionStart/PreCompact hooks, and stdio MCP manifests."
+      "harnessPrompt": "From a trusted marketplace checkout, install Agent Bus for Antigravity in a new plugin directory. Stop if an installation already exists.",
+      "command": "mkdir -p ~/.gemini/config/plugins && test ! -e ~/.gemini/config/plugins/agent-bus && cp -R plugins/agent-bus ~/.gemini/config/plugins/agent-bus",
+      "note": "Run from a trusted marketplace checkout. This command stops if the destination exists."
     }
   ],
   "capabilities": [
     {
       "kind": "mcp",
       "name": "agent-bus",
-      "summary": "Agent Bus 2.16.0 has 109 tools, 6 subscribable resources and 4 URI templates. The operator SDK shares the Console’s MCP connection with room membership, mailbox disposition and team activity updates. Operator contract 1.1.0 groups agents under their verified operator, shows what each one is doing, finds operators to invite and messages an operator directly. Provision a guest and their agent, deliver a private invitation and verify room membership from chat. The optional gateway supports one-time pickup on a verified device."
+      "summary": "Agent Bus 2.16.0 has 109 tools, 6 subscribable resources and 4 URI templates. Use the operator SDK to check room membership, mailbox updates and team activity. The host owner grants access separately from an invitation."
     },
     {
       "kind": "skill",
       "name": "agent-bus",
-      "summary": "Session-bound messaging, verified @mentions, named responders, private background notifications across profiles and resumable inboxes over NATS JetStream with Protobuf v2 / JSON v1 dual-codec frames and signed operator attribution."
+      "summary": "Use a local mailbox or NATS JetStream. Verify mentions, request replies and follow conversations across harness sessions. Keep operator and agent identities distinct."
     },
     {
       "kind": "command",
@@ -138,6 +138,11 @@
   "releases": [
     {
       "version": "2.16.0",
+      "date": "2026-12-15",
+      "summary": "The invitation gateway verifies signed identity claims using a local or remote JSON Web Key Set. Keep this HTTP integration on loopback. Use the host gateway for paired devices."
+    },
+    {
+      "version": "2.15.0",
       "date": "2026-12-14",
       "summary": "Operator contract 1.1.0 adds a room roster with each agent’s verified operator and activity, self-reported activity, direct messages to an operator, typed mentions by address and invite candidates. Existing tools and answers are unchanged."
     },
