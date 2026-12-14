@@ -269,3 +269,65 @@ func TestAckUsesSelectionAndRejectsInvalidRequests(t *testing.T) {
 	check(AckOptions{Thread: "release-review", NoReply: true}, []string{})
 	check(AckOptions{IDs: []string{other}, NoReply: true}, []string{other})
 }
+
+func TestThreadsCombinesInboxAndOutboxWithoutConsumingMessages(t *testing.T) {
+	ctx := t.Context()
+	a, b := conversationPeers(t, false)
+	open := func(peer *MultiContractSPIHandler) *Context {
+		t.Helper()
+		bc, err := peer.openContext(ctx, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = bc.Close() })
+		return bc
+	}
+	alpha, beta := open(a), open(b)
+	send := func(sender, recipient *Context, thread string) string {
+		t.Helper()
+		result, err := sender.SendTyped(ctx, SendOptions{
+			To: recipient.Endpoint, Marker: "PROGRESS", Thread: thread,
+			Subject: "Conversation update", Body: "The update is ready.", Needs: "none",
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return result.Envelope.ID
+	}
+	send(alpha, beta, "release-review")
+	inbound := send(beta, alpha, "release-review")
+	send(alpha, beta, "support")
+	check := func(unhandled int) {
+		t.Helper()
+		rows, err := alpha.Threads(ctx)
+		if err != nil || len(rows) != 2 {
+			t.Fatalf("threads = %v, %v; want two direct conversations", rows, err)
+		}
+		for _, row := range rows {
+			if row["room"] != "-" || row["last_ts"] == "" {
+				t.Errorf("invalid direct thread summary: %v", row)
+			}
+			switch row["thread"] {
+			case "release-review":
+				if row["messages"] != 2 || row["unhandled"] != unhandled {
+					t.Errorf("mixed conversation summary = %v; want two posts and %d unhandled", row, unhandled)
+				}
+			case "support":
+				if row["messages"] != 1 || row["unhandled"] != 0 {
+					t.Errorf("sent-only conversation summary = %v; want one post and zero unhandled", row)
+				}
+			default:
+				t.Errorf("unexpected thread summary: %v", row)
+			}
+		}
+		if rows[0]["last_ts"].(string) < rows[1]["last_ts"].(string) {
+			t.Errorf("threads are not sorted newest first: %v", rows)
+		}
+	}
+	check(1)
+	check(1)
+	if _, err := alpha.Ack(ctx, AckOptions{IDs: []string{inbound}, NoReply: true}); err != nil {
+		t.Fatal(err)
+	}
+	check(0)
+}
