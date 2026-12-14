@@ -2,6 +2,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   OperatorClient,
+  OperatorToolError,
   type OperatorTransport,
   type OperatorTransportObserver,
 } from '../server/operator-client';
@@ -16,6 +17,7 @@ class TestTransport implements OperatorTransport {
   readonly requests: RequestFrame[] = [];
   closed = false;
   invalidResource = false;
+  partialFailure = false;
 
   constructor(private readonly observer: OperatorTransportObserver) {}
 
@@ -29,7 +31,11 @@ class TestTransport implements OperatorTransport {
         mimeType: 'application/json',
         text: '{"unread":2}',
       }] }
-      : {};
+      : request.method === 'tools/call' && this.partialFailure
+        ? { isError: true, content: [{ text: JSON.stringify({
+          delivered: [{ adapter: 'local' }], failed: [{ adapter: 'nats' }],
+        }) }] }
+        : {};
     this.observer.onLine(JSON.stringify({ id: request.id, result }));
   }
 
@@ -74,6 +80,13 @@ describe('host-injected operator SDK', () => {
       expect(first.requests.map(frame => frame.method)).toEqual([
         'initialize', 'notifications/initialized', 'resources/subscribe',
       ]);
+      expect(client.subscribedResources).toEqual([inbox]);
+      first.partialFailure = true;
+      const routeError = await client.callTool('send').catch((error: unknown) => error);
+      expect(routeError).toBeInstanceOf(OperatorToolError);
+      expect(routeError).toHaveProperty('result', {
+        delivered: [{ adapter: 'local' }], failed: [{ adapter: 'nats' }],
+      });
       first.notify(inbox);
       expect(updated).toHaveBeenCalledExactlyOnceWith(inbox);
       await expect(client.readResource(inbox)).resolves.toEqual({
@@ -84,6 +97,7 @@ describe('host-injected operator SDK', () => {
 
       first.disconnect();
       expect(first.closed).toBe(true);
+      expect(client.subscribedResources).toEqual([]);
       await vi.advanceTimersByTimeAsync(2000);
       const second = transports[1];
       if (!second) throw new Error('Replacement transport missing');

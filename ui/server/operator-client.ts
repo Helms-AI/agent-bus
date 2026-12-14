@@ -2,6 +2,12 @@ import { scrubText } from './scrub.js';
 
 export class UnsupportedTool extends Error {}
 
+export class OperatorToolError extends Error {
+  constructor(message: string, readonly result?: unknown) {
+    super(message);
+  }
+}
+
 export function readTimeout(name: string): number {
   // An inbox peek can include history and verification across remote adapters.
   return name === 'inbox' ? 30000 : 12000;
@@ -43,8 +49,13 @@ export function unwrapMcpToolResult<T>(name: string, res: McpToolResult): T {
   const text = res.content?.find((c) => typeof c.text === 'string')?.text ?? '{}';
   if (res.isError) {
     let msg = text;
+    let result: unknown;
     try {
-      const parsed = JSON.parse(text) as Record<string, unknown>;
+      const parsed = JSON.parse(scrubText(text)) as Record<string, unknown>;
+      if (Array.isArray(parsed['delivered']) && Array.isArray(parsed['failed'])) {
+        throw new OperatorToolError('Agent Bus reported delivery failures', parsed);
+      }
+      result = parsed;
       // doctor and extension_health return structured JSON reports alongside isError: true when checks fail
       if (
         (name === 'doctor' && Array.isArray(parsed['checks'])) ||
@@ -54,10 +65,11 @@ export function unwrapMcpToolResult<T>(name: string, res: McpToolResult): T {
       }
       const errObj = parsed['error'] as { message?: string } | undefined;
       msg = errObj?.message ?? (typeof parsed['message'] === 'string' ? parsed['message'] : text);
-    } catch {
+    } catch (error) {
+      if (error instanceof OperatorToolError) throw error;
       // plain error text
     }
-    throw new Error(scrubText(msg));
+    throw new OperatorToolError(scrubText(msg), result);
   }
   try {
     return JSON.parse(text) as T;
@@ -90,6 +102,7 @@ export class OperatorClient {
   private nextId = 1;
   private responses = 0;
   private readonly pending = new Map<number, PendingRpc>();
+  private readonly subscriptions = new Set<string>();
   private readonly connectionListeners = new Set<ConnectionListener>();
   private readonly listeners = new Set<(uri: string) => void>();
   private ready = false;
@@ -103,6 +116,10 @@ export class OperatorClient {
 
   get connected(): boolean {
     return this.ready;
+  }
+
+  get subscribedResources(): readonly string[] {
+    return [...this.subscriptions];
   }
 
   async start(): Promise<void> {
@@ -212,6 +229,7 @@ export class OperatorClient {
   private disconnect(error: Error): void {
     const transport = this.transport;
     this.transport = null;
+    this.subscriptions.clear();
     this.readyPromise = null;
     this.rejectAllPending(error);
     transport?.close();
@@ -252,6 +270,7 @@ export class OperatorClient {
       if (this.transport !== transport) throw new Error('MCP session closed');
       try {
         await this.rpc('resources/subscribe', { uri }, 5000);
+        if (this.transport === transport) this.subscriptions.add(uri);
       } catch {
         // Subscription optional when broker lacks push support
       }
