@@ -153,6 +153,48 @@ describe('live console reconciliation', () => {
     }
   });
 
+  it('keeps signed metadata intact across matching envelope IDs while accepting an exact disposition update', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'console-disposition-'));
+    const path = join(dir, 'events.ndjson');
+    const base = {
+      ...message(1), marker: 'QUESTION', needs: 'answer', subject: 'Release review', thread: 'release',
+      refs: ['https://example.test/check'], reply_to: null, ttl: 60, via: ['nats'],
+    };
+    const mismatches = [
+      { from: 'other-sender' }, { to: 'room:build' }, { room: 'another-room' },
+      { ts: '2026-12-14T12:00:00Z' }, { thread: 'other-thread' }, { reply_to: 'other-parent' },
+      { subject: 'Other review' }, { marker: 'PROGRESS' }, { needs: 'none' },
+      { ttl: 90 }, { refs: ['https://example.test/other'] }, { fields: { stage: 'other' } },
+      { protocol: { id: 'other', revision: 'another-digest', sequence: 2 } }, { via: ['local'] },
+    ];
+    const envelopes = [...mismatches, {}].map((_, index) => ({ ...base, id: String(index + 1) }));
+    writeFileSync(path, envelopes.map((envelope, index) => JSON.stringify({
+      seq: index + 1, kind: 'post', signature_verified: true, envelope,
+    })).join('\n') + '\n');
+    const { facade, read, notify } = fixture(path);
+    let handled = false;
+    read.mockImplementation(async name => name === 'inbox' ? envelopes.map((env, index) => ({
+      ...env, ...mismatches[index], handled, signature_verified: true,
+    })) : []);
+    try {
+      await facade.start();
+      expect(facade.getSnapshot().envelopes).toHaveLength(envelopes.length);
+      handled = true;
+      notify();
+      await vi.advanceTimersByTimeAsync(100);
+      const snapshot = facade.getSnapshot().envelopes;
+      expect(snapshot.map(env => env.handled)).toEqual([...mismatches.map(() => false), true]);
+      for (const env of snapshot) {
+        expect(env).toMatchObject({
+          signatureState: 'verified', subject: base.subject, body: base.body, thread: base.thread, refs: base.refs, via: base.via,
+        });
+      }
+    } finally {
+      await facade.stop();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   it('keeps heartbeats and the wiretap live during startup and releases them on early shutdown', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'console-start-'));
     const path = join(dir, 'events.ndjson');
