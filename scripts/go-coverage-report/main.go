@@ -32,9 +32,10 @@ func (c *counts) record(executed bool) {
 }
 
 type totals struct {
-	Statements counts `json:"statements"`
-	Lines      counts `json:"lines"`
-	Functions  counts `json:"functions"`
+	Statements counts  `json:"statements"`
+	Lines      counts  `json:"lines"`
+	Functions  counts  `json:"functions"`
+	Branches   *counts `json:"branches,omitempty"`
 }
 
 type report struct {
@@ -197,8 +198,8 @@ func summarize(profile nativeProfile, root, module string) (report, error) {
 }
 
 func run(args []string, output io.Writer) error {
-	if len(args) != 2 {
-		return errors.New("usage: go run ./scripts/go-coverage-report MODULE COVERPROFILE")
+	if len(args) < 2 || len(args) > 3 {
+		return errors.New("usage: go run ./scripts/go-coverage-report MODULE COVERPROFILE [BRANCH_COUNTS]")
 	}
 	file, err := os.Open(args[1])
 	if err != nil {
@@ -209,9 +210,34 @@ func run(args []string, output io.Writer) error {
 	if err != nil {
 		return err
 	}
-	summary, err := summarize(profile, ".", args[0])
+	root, err := os.Getwd()
 	if err != nil {
 		return err
+	}
+	root, err = filepath.EvalSymlinks(root)
+	if err != nil {
+		return err
+	}
+	if err := includeUncompiled(profile, root, args[0]); err != nil {
+		return err
+	}
+	summary, err := summarize(profile, root, args[0])
+	if err != nil {
+		return err
+	}
+	if len(args) == 3 {
+		data, err := os.ReadFile(args[2])
+		if err != nil {
+			return err
+		}
+		var branches counts
+		if err := json.Unmarshal(data, &branches); err != nil {
+			return err
+		}
+		if branches.Total <= 0 || branches.Covered < 0 || branches.Covered > branches.Total {
+			return errors.New("missing or invalid Go branch counts")
+		}
+		summary.Total.Branches = &branches
 	}
 	encoder := json.NewEncoder(output)
 	encoder.SetIndent("", "  ")

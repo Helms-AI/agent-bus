@@ -28,6 +28,7 @@ func writeFixture(t *testing.T, root, name, data string) string {
 func TestReportDeduplicatesSharedCoverageBlocksAndKeepsUncoveredFunctions(t *testing.T) {
 	root := t.TempDir()
 	t.Chdir(root)
+	writeFixture(t, root, "go.mod", "module example.invalid/bus\n\ngo 1.22.0\n")
 	writeFixture(t, root, "example.go", exampleProgram)
 	profile := writeFixture(t, root, "cover.out", `mode: atomic
 example.invalid/bus/example.go:2.14,4.2 1 0
@@ -74,5 +75,32 @@ func TestRejectsMissingAndInconsistentProfiles(t *testing.T) {
 	}
 	if err := run([]string{"example.invalid/bus", filepath.Join(t.TempDir(), "absent")}, &bytes.Buffer{}); err == nil {
 		t.Fatal("accepted a missing profile file")
+	}
+}
+
+func TestReportIncludesUncompiledProductionButNotUncompiledTests(t *testing.T) {
+	root := t.TempDir()
+	t.Chdir(root)
+	writeFixture(t, root, "go.mod", "module example.invalid/bus\n\ngo 1.22.0\n")
+	writeFixture(t, root, "example.go", "package demo\nfunc one() { println(1) }\n")
+	uncompiled := "//go:build coverage_fixture_unused\n\npackage demo\nfunc two() { println(2) }\n"
+	writeFixture(t, root, "platform.go", uncompiled)
+	writeFixture(t, root, "platform_test.go", uncompiled)
+	profile := writeFixture(t, root, "cover.out", "mode: count\nexample.invalid/bus/example.go:2.12,2.26 1 1\n")
+	branchCounts := writeFixture(t, root, "branch.json", `{"covered":7,"total":9}`)
+	var output bytes.Buffer
+	if err := run([]string{"example.invalid/bus", profile, branchCounts}, &output); err != nil {
+		t.Fatal(err)
+	}
+	var summary report
+	if err := json.Unmarshal(output.Bytes(), &summary); err != nil {
+		t.Fatal(err)
+	}
+	want := counts{Covered: 1, Total: 2}
+	if summary.Total.Statements != want || summary.Total.Functions != want {
+		t.Fatalf("platform scope mismatch: %+v", summary.Total)
+	}
+	if summary.Total.Branches == nil || *summary.Total.Branches != (counts{Covered: 7, Total: 9}) {
+		t.Fatalf("branch profile counts were not preserved: %+v", summary.Total)
 	}
 }

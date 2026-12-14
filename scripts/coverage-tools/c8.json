@@ -1,11 +1,12 @@
 {
   "all": true,
-  "extension": [".mjs", ".cjs", ".mts"],
+  "extension": [".mjs", ".cjs", ".mts", ""],
   "include": [
     "hooks/**/*.{mjs,cjs,mts}",
     "lib/**/*.{mjs,cjs,mts}",
     "plugins/agent-bus/hooks/**/*.{mjs,cjs,mts}",
     "plugins/agent-bus/scripts/**/*.{mjs,cjs,mts}",
+    "scripts/agent-bus",
     "scripts/**/*.{mjs,cjs,mts}",
     "site/scripts/**/*.{mjs,cjs,mts}",
     "ui/sdk/**/*.{mjs,cjs,mts}"

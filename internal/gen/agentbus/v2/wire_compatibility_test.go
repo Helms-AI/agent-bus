@@ -199,3 +199,79 @@ func TestGeneratedFastCodecInterchange(t *testing.T) {
 		}
 	}
 }
+
+type invalidWireField struct {
+	name string
+	data []byte
+}
+
+func malformedFieldPackets(field protoreflect.FieldDescriptor) []invalidWireField {
+	number := protowire.Number(field.Number())
+	wrong := protowire.VarintType
+	switch field.Kind() {
+	case protoreflect.BoolKind, protoreflect.EnumKind, protoreflect.Int32Kind, protoreflect.Sint32Kind,
+		protoreflect.Int64Kind, protoreflect.Sint64Kind, protoreflect.Uint32Kind, protoreflect.Uint64Kind:
+		wrong = protowire.BytesType
+	}
+	malformed := []invalidWireField{{
+		name: "wire-type",
+		data: append(protowire.AppendTag(nil, number, wrong), 0),
+	}}
+
+	switch field.Kind() {
+	case protoreflect.StringKind, protoreflect.BytesKind, protoreflect.MessageKind:
+		oversized := protowire.AppendTag(nil, number, protowire.BytesType)
+		oversized = protowire.AppendVarint(oversized, 1<<63)
+		overflow := protowire.AppendTag(nil, number, protowire.BytesType)
+		overflow = append(overflow, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x40)
+		malformed = append(malformed,
+			invalidWireField{name: "oversized-length", data: oversized},
+			invalidWireField{name: "overflow-length", data: overflow},
+		)
+		if field.Kind() == protoreflect.MessageKind {
+			malformed = append(malformed, invalidWireField{
+				name: "nested-message",
+				data: protowire.AppendBytes(protowire.AppendTag(nil, number, protowire.BytesType), []byte{0x80}),
+			})
+		}
+	case protoreflect.FloatKind, protoreflect.Fixed32Kind, protoreflect.Sfixed32Kind:
+		malformed = append(malformed, invalidWireField{
+			name: "truncated-fixed32", data: append(protowire.AppendTag(nil, number, protowire.Fixed32Type), 1, 2, 3),
+		})
+	case protoreflect.DoubleKind, protoreflect.Fixed64Kind, protoreflect.Sfixed64Kind:
+		malformed = append(malformed, invalidWireField{
+			name: "truncated-fixed64", data: append(protowire.AppendTag(nil, number, protowire.Fixed64Type), 1, 2, 3),
+		})
+	default:
+		overflow := protowire.AppendTag(nil, number, protowire.VarintType)
+		overflow = append(overflow, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x40)
+		malformed = append(malformed, invalidWireField{name: "overflow-value", data: overflow})
+	}
+	return malformed
+}
+
+func TestGeneratedFastCodecRejectsMalformedFields(t *testing.T) {
+	for _, file := range []protoreflect.FileDescriptor{
+		File_agentbus_v2_backbone_proto,
+		File_agentbus_v2_envelope_proto,
+		File_agentbus_v2_protocol_proto,
+		File_agentbus_v2_rpc_proto,
+	} {
+		messages := file.Messages()
+		for i := 0; i < messages.Len(); i++ {
+			descriptor := messages.Get(i)
+			fields := descriptor.Fields()
+			for j := 0; j < fields.Len(); j++ {
+				field := fields.Get(j)
+				for _, packet := range malformedFieldPackets(field) {
+					name := string(field.FullName()) + "/" + packet.name
+					t.Run(name, func(t *testing.T) {
+						if err := fastMessage(t, descriptor).UnmarshalVT(packet.data); err == nil {
+							t.Fatalf("accepted invalid %s packet %x", field.FullName(), packet.data)
+						}
+					})
+				}
+			}
+		}
+	}
+}

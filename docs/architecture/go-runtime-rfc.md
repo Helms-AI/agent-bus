@@ -101,7 +101,7 @@ Rulebook uses `"claudeShim": "rules"` in `.rules/config.json` to import `AGENTS.
 
 Run the complete regression suites with the NATS integration binary available. Node and Console coverage use V8 and include production files that the tests never import. The documentation site keeps its existing 96% thresholds, including for lines, statements, functions, and branches.
 
-The coverage check compares covered and total counts before rounding. Each of the four metrics must exceed 95%. The Go coverage report uses one cross-package profile to count statements, executable lines, and entered functions. The native profile cannot distinguish every Go branch outcome. Until branch instrumentation supplies that fourth count, the check reports the measurement gap and fails the Go coverage gate.
+The coverage check compares covered and total counts before rounding. Each of the four metrics must exceed 95%. The Go coverage report uses one cross-package profile to count statements, executable lines, and entered functions. A second Go regression run uses a compiler overlay to record condition outcomes, logical short circuits in conditions, range exits, and switch and select arms. Sources outside the current platform build count as uncovered until their execution is measured. The probe runs only in tests, and the overlay leaves the checkout and released binary intact.
 
 
 ### Match the marketplace launcher to a signed release

@@ -1,7 +1,7 @@
 import { act, cleanup, fireEvent, render, waitFor, within } from '@testing-library/preact';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { busApi } from '../src/api/client';
-import type { AdapterState, UiSnapshot } from '../src/domain/types';
+import type { AdapterState } from '../src/domain/types';
 import { HealthPage } from '../src/pages/HealthPage';
 import {
   applyTheme,
@@ -13,28 +13,10 @@ import {
   themeSignal,
   topologyStateSignal,
 } from '../src/state/store';
-
-const time = '2026-12-14T12:00:00Z';
+import { fixtureTime as time, operatorSnapshot as snapshot } from './fixtures/operator-snapshot';
 
 function adapter(name: string, overrides: Partial<AdapterState> = {}): AdapterState {
   return { adapter: name, paused: false, pausedViaAll: false, pausedSince: null, pausedBy: null, reason: null, ...overrides };
-}
-
-function snapshot(overrides: Partial<UiSnapshot> = {}): UiSnapshot {
-  return {
-    ts: time, ready: true, connected: true, lastSyncAt: time, lastError: null,
-    mode: 'operator', actingOperator: { handle: 'reviewer', name: 'Reviewer' },
-    sourceKind: 'mcp', wiretapConfigured: false, archivedRoomsCount: 0,
-    status: { identity: 'reviewer', version: '2.14.0', busMode: 'nats', routes: ['nats'], endpointHost: null },
-    adapters: [],
-    service: { state: '', startedAt: time, uptime: 'one hour', healthy: false, supervisorId: 'primary',
-      failedExtensions: [{ name: 'wiretap', reason: 'Retry scheduled' }] },
-    updates: { currentVersion: '2.14.0', latestVersion: '2.15.0', updateAvailable: true },
-    identities: [], rooms: [], envelopes: [], openRequestIds: [], timeoutIds: [], records: [],
-    protocol: { head: null, versions: [], adoption: [] }, extensions: [], supervisors: [],
-    enrollment: { autoApprove: { state: 'off', ruleCount: 0 }, pending: [] }, doctor: null,
-    ...overrides,
-  };
 }
 
 function tableRow(table: HTMLElement, label: string): HTMLElement {

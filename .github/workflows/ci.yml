@@ -68,7 +68,14 @@ jobs:
         run: |
           export AGENT_BUS_NATS_SERVER="$(command -v nats-server)"
           go test -race -count=1 -coverpkg=./... -coverprofile="$RUNNER_TEMP/go.cover" ./...
-          go run ./scripts/go-coverage-report "$(go list -m)" "$RUNNER_TEMP/go.cover" > "$RUNNER_TEMP/go-coverage.json"
+      - name: Record Go branch outcomes through a compiler overlay
+        run: |
+          branch_dir="$RUNNER_TEMP/go-branches"
+          go run ./scripts/go-coverage-branches generate "$branch_dir"
+          export AGENT_BUS_NATS_SERVER="$(command -v nats-server)"
+          AGENT_BUS_BRANCH_TRACE="$branch_dir/hits" GOFLAGS="-overlay=$branch_dir/overlay.json" go test -count=1 ./...
+          go run ./scripts/go-coverage-branches report "$branch_dir" > "$RUNNER_TEMP/go-branch-counts.json"
+          go run ./scripts/go-coverage-report "$(go list -m)" "$RUNNER_TEMP/go.cover" "$RUNNER_TEMP/go-branch-counts.json" > "$RUNNER_TEMP/go-coverage.json"
       - run: npm install -g @anthropic-ai/claude-code@2.1.339
       - name: Validate Claude plugin at the repository root
         run: claude plugin validate --strict .
