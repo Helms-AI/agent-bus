@@ -11,6 +11,7 @@ import {
   draftsSignal,
   doctorStateSignal,
   extensionLogsSignal,
+  ensureSentenceLimit,
   loadArchivedRooms,
   loadConfigAndTopology,
   loadDoctor,
@@ -237,6 +238,49 @@ describe('Console data requests', () => {
     await loading;
     expect(extensionLogsSignal.value).toEqual({ name: null, status: 'ready', data: null, error: null });
     expect(read.mock.calls).toEqual([['tap'], ['another-tap'], ['closed-tap']]);
+  });
+
+  it('retries the composer limit after a failed read and ignores a previous namespace limit', async () => {
+    const rows = [{ key: 'protocol.max_sentence_words', value: '18', source: 'config' }];
+    const old = pending<typeof rows>();
+    const read = vi.spyOn(busApi, 'getConfigExplain')
+      .mockRejectedValueOnce(new Error('No config'))
+      .mockReturnValueOnce(old.result);
+    ensureSentenceLimit();
+    ensureSentenceLimit();
+    expect(read).toHaveBeenCalledTimes(1);
+    await Promise.resolve();
+    ensureSentenceLimit();
+    expect(read).toHaveBeenCalledTimes(2);
+
+    switchNamespace('west');
+    old.resolve(rows);
+    await old.result;
+    expect(sentenceLimitSignal.value).toBeNull();
+  });
+
+  it('discards health diagnostics that finish after switching namespaces', async () => {
+    const report: DoctorReport = { ranAt: fixtureTime, ok: 1, warn: 0, fail: 0, checks: [] };
+    const topology: NatsTopology = { stream: 'east', buckets: [], grants: [] };
+    const oldReport = pending<DoctorReport>();
+    const oldTopology = pending<NatsTopology>();
+    vi.spyOn(busApi, 'getDoctor').mockReturnValueOnce(oldReport.result);
+    vi.spyOn(busApi, 'getNatsTopology').mockReturnValueOnce(oldTopology.result);
+    vi.spyOn(busApi, 'getConfigExplain').mockResolvedValueOnce([
+      { key: 'protocol.max_sentence_words', value: '18', source: 'config' },
+    ]);
+
+    const doctor = loadDoctor();
+    const diagnostics = loadConfigAndTopology();
+    switchNamespace('west');
+    oldReport.resolve(report);
+    oldTopology.resolve(topology);
+    await Promise.all([doctor, diagnostics]);
+
+    expect(doctorStateSignal.value).toEqual({ status: 'ready', data: null, error: null });
+    expect(configStateSignal.value).toEqual({ status: 'loading', data: [], error: null });
+    expect(topologyStateSignal.value).toEqual({ status: 'loading', data: null, error: null });
+    expect(sentenceLimitSignal.value).toBeNull();
   });
 
   it('keeps configuration and topology outcomes independent and reports diagnostic failures', async () => {
