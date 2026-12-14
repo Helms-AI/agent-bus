@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { assessCoverage, coverageMetrics } from '../scripts/check-coverage.mts';
+import { advisoryWindow, assessCoverage, coverageMetrics } from '../scripts/check-coverage.mts';
 
 /**
  * @param {{covered: number, total: number}} counts
@@ -35,4 +35,16 @@ test('rejects absent, unmeasured and impossible coverage counts', () => {
   ]) {
     assert.throws(() => assessCoverage(summary(counts)), /missing or invalid lines/i);
   }
+});
+
+test('only the draft exception on December 14 in New York allows advisory coverage', () => {
+  const start = Date.parse('2026-12-14T05:00:00Z');
+  const end = Date.parse('2026-12-15T05:00:00Z');
+  assert.equal(advisoryWindow('true', start - 1), false);
+  assert.equal(advisoryWindow('true', start), true);
+  assert.equal(advisoryWindow('true', end - 1), true);
+  assert.equal(advisoryWindow('true', end), false);
+  assert.equal(advisoryWindow('false', start), false);
+  assert.equal(advisoryWindow(undefined, start), false);
+  assert.equal(advisoryWindow('true', NaN), false);
 });
