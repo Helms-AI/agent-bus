@@ -46,7 +46,7 @@ import {
   type ComposerProps,
   type ComposerSubmitPayload,
 } from '../src/organisms/Composer';
-import { ExtensionDetail, type ExtensionAction } from '../src/organisms/ExtensionDetail';
+import { ExtensionDetail, type ExtensionAction, type ExtensionDetailProps } from '../src/organisms/ExtensionDetail';
 import { KillSwitchBanner } from '../src/organisms/KillSwitchBanner';
 import { ToastStack } from '../src/organisms/ToastStack';
 import {
@@ -464,6 +464,73 @@ describe('ExtensionDetail', () => {
     expect(restart.disabled).toBe(false);
     expect(restart.getAttribute('aria-busy')).not.toBe('true');
   });
+
+  function detailProps(extension: ExtensionRecord): ExtensionDetailProps {
+    return {
+      extension, supervisorCount: 2, detailStatus: 'ready',
+      detail: { name: extension.name, health: {}, dlq: [] }, detailError: null,
+      logsState: { name: null, status: 'ready', data: null, error: null },
+      mode: 'operator', isBusy: () => false,
+      onRetry: vi.fn(), onLoadLogs: vi.fn(), onPause: vi.fn(), onResume: vi.fn(), onRestart: vi.fn(), onUnquarantine: vi.fn(),
+    };
+  }
+
+  it('allows confirmed recovery from a transient quarantine and directs integrity failures to the CLI', () => {
+    const props = detailProps(mkExt({ state: 'quarantined', lastError: 'temporary worker failure' }));
+    const view = render(<ExtensionDetail {...props} />);
+    fireEvent.click(view.getByRole('button', { name: 'Unquarantine' }));
+    expect(view.getByText('Unquarantine ext-a?')).toBeTruthy();
+    expect(props.onUnquarantine).not.toHaveBeenCalled();
+    fireEvent.click(view.getByRole('button', { name: 'Unquarantine' }));
+    expect(props.onUnquarantine).toHaveBeenCalledExactlyOnceWith('ext-a');
+
+    view.rerender(<ExtensionDetail {...props} extension={mkExt({ state: 'quarantined', lastError: 'manifest digest mismatch' })} />);
+    expect(view.queryByRole('button', { name: 'Unquarantine' })).toBeNull();
+    expect(view.getByText(/Integrity quarantine must be cleared/)).toBeTruthy();
+    expect(view.getByRole('button', { name: 'Copy unquarantine command' })).toBeTruthy();
+
+    view.rerender(<ExtensionDetail {...props} extension={mkExt({ state: 'quarantined' })} />);
+    expect(view.getByText(/Quarantine reason is unknown/)).toBeTruthy();
+    view.rerender(<ExtensionDetail {...props} mode="readonly" />);
+    expect(view.queryByRole('button', { name: 'Unquarantine' })).toBeNull();
+    expect(view.queryByText('Logs')).toBeNull();
+  });
+
+  it('shows dead-letter details and loads only the selected operator log', async () => {
+    const props = detailProps(mkExt({
+      state: 'paused', releaseTag: 'v1.0.1', supervisorId: 'fixture-supervisor', rooms: ['review'],
+      markers: ['QUESTION'], restartsTotal: 2, consecutiveFailures: 1, nextRetryAt: '2026-12-11T01:13:00Z',
+    }));
+    const detail = {
+      name: 'ext-a', health: { Delivered: '23', 'Last error': 'route_timeout' },
+      dlq: [{ id: null, seq: 37, error: 'delivery timed out', at: '2026-12-11T01:13:00Z', attempts: 3 }],
+      metrics: Array.from({ length: 7 }, (_, index) => ({ name: 'handled.total_' + index, value: index })),
+    };
+    const view = render(<ExtensionDetail {...props} detail={detail} />);
+    expect(view.getByText('v1.0.1')).toBeTruthy();
+    expect(view.getByText('fixture-supervisor')).toBeTruthy();
+    expect(view.getByText('1 more metrics')).toBeTruthy();
+    expect(view.getByRole('table', { name: 'Dead letters for ext-a' })).toBeTruthy();
+    expect(view.getByText('delivery timed out')).toBeTruthy();
+    fireEvent.click(view.getByRole('button', { name: 'Resume' }));
+    expect(props.onResume).toHaveBeenCalledExactlyOnceWith('ext-a');
+
+    fireEvent.click(view.getByText('Logs'));
+    await waitFor(() => expect(props.onLoadLogs).toHaveBeenCalledExactlyOnceWith('ext-a'));
+    view.rerender(<ExtensionDetail {...props} detail={detail} logsState={{
+      name: 'ext-a', status: 'error', data: null, error: 'Supervisor unavailable',
+    }} />);
+    expect(view.getByText('Supervisor unavailable')).toBeTruthy();
+    fireEvent.click(view.getByRole('button', { name: 'Try again' }));
+    expect(props.onLoadLogs).toHaveBeenCalledTimes(2);
+
+    view.rerender(<ExtensionDetail {...props} detail={detail} logsState={{
+      name: 'ext-a', status: 'ready', error: null,
+      data: { name: 'ext-a', source: 'worker', supervisorId: null, fsmState: 'paused', lines: ['Waiting for operator'] },
+    }} />);
+    expect(view.getByText('Waiting for operator')).toBeTruthy();
+  });
+
 });
 
 describe('molecules', () => {
