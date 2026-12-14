@@ -50,6 +50,19 @@ describe('Console CLI transport with an isolated executable', () => {
     const dir = mkdtempSync(join(tmpdir(), 'console-cli-options-'));
     const source = new CliBusSource(loadConfig({ AGENT_BUS_BIN: fixtureRunner(dir), AGENT_BUS_PROFILE: 'review' }));
     const cases = [
+      ['status', {}, ['status']],
+      ['identity_list', {}, ['identity', 'list']],
+      ['room_list', {}, ['room', 'list', '--all']],
+      ['room_members', { name: 'named-room' }, ['room', 'members', 'named-room']],
+      ['inbox', {}, ['inbox']],
+      ['reactions', {}, ['reactions', '--limit', '500']],
+      ['requests', {}, ['requests']],
+      ['timeouts', {}, ['timeouts']],
+      ['records', { action: 'status' }, ['records', 'status']],
+      ['protocol_show', {}, ['protocol', 'show']],
+      ['extension_list', {}, ['extension', 'list']],
+      ['extension_logs', { name: 'relay' }, ['extension', 'logs', 'relay']],
+      ['config_explain', {}, ['config', 'explain']],
       ['status', { no_register: true, transport_only: true }, ['status', '--no-register', '--transport-only']],
       ['room_list', { state: 'archived', no_register: true }, ['room', 'list', '--state', 'archived', '--no-register']],
       ['room_members', { room: 'review-room' }, ['room', 'members', 'review-room']],
@@ -71,11 +84,11 @@ describe('Console CLI transport with an isolated executable', () => {
       ['update_status', {}, ['update', 'status']],
     ] as const;
     try {
-      await Promise.all(cases.map(async ([tool, args, expected]) => {
+      for (const [tool, args, expected] of cases) {
         await expect(source.callTool(tool, args)).resolves.toMatchObject({
           argv: ['--profile', 'review', ...expected, '--json'],
         });
-      }));
+      }
       await expect(source.callTool('room_members', { name: '--help' })).rejects.toThrow('Invalid room name');
     } finally {
       await source.stop();
