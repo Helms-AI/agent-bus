@@ -1,0 +1,66 @@
+// @vitest-environment node
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { describe, expect, it } from 'vitest';
+import { CliBusSource } from '../server/bus-source';
+import { loadConfig } from '../server/config';
+
+function fixtureRunner(dir: string): string {
+  const bin = join(dir, 'fixture-bus');
+  writeFileSync(bin, [
+    '#!/usr/bin/env node',
+    'const argv = process.argv.slice(2);',
+    'const action = argv[2];',
+    'switch (action) {',
+    '  case "silent": break;',
+    '  case "stall": setInterval(() => {}, 1000); break;',
+    '  case "doctor": console.log(JSON.stringify({ warning: true })); process.exitCode = 4; break;',
+    '  case "bad-doctor": console.log("not valid JSON"); process.exitCode = 4; break;',
+    '  case "failure":',
+    '    console.error(JSON.stringify({error: {message: "unavailable Bear" + "er " + "F".repeat(20)}}));',
+    '    process.exitCode = 1; break;',
+    '  default: console.log(JSON.stringify({ argv, operator: process.env.AGENT_BUS_OPERATOR_HANDLE }));',
+    '}',
+  ].join('\n'), { mode: 0o700 });
+  return bin;
+}
+
+describe('Console CLI transport with an isolated executable', () => {
+  it.skipIf(process.platform === 'win32')('passes profile and trusted attribution, recognizes partial results, and scrubs process errors', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'console-cli-'));
+    const source = new CliBusSource(loadConfig({ AGENT_BUS_BIN: fixtureRunner(dir), AGENT_BUS_PROFILE: 'review' }));
+    try {
+      await expect(source.runCli(['echo'], {
+        envExtra: { AGENT_BUS_OPERATOR_HANDLE: 'reviewer' },
+      })).resolves.toEqual({ argv: ['--profile', 'review', 'echo', '--json'], operator: 'reviewer' });
+      await expect(source.runCli(['silent'])).resolves.toEqual({});
+      await expect(source.callTool('doctor', { offline: true })).resolves.toEqual({ warning: true });
+      await expect(source.runCli(['doctor'])).rejects.toThrow('{"warning":true}');
+      await expect(source.runCli(['bad-doctor'], { allowExit4: true })).rejects.toThrow('not valid JSON');
+      await expect(source.runCli(['failure'])).rejects.toThrow(/^unavailable \[REDACTED\]$/);
+      await expect(source.callTool('unregistered')).rejects.toThrow('CLI fallback does not support');
+    } finally {
+      await source.stop();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it.skipIf(process.platform === 'win32')('cancels active commands on stop and opens a fresh process after restart', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'console-cli-cancel-'));
+    const source = new CliBusSource(loadConfig({ AGENT_BUS_BIN: fixtureRunner(dir), AGENT_BUS_PROFILE: 'review' }));
+    try {
+      await source.start();
+      const running = expect(source.runCli(['stall'])).rejects.toThrow(/aborted/i);
+      await source.stop();
+      await running;
+      await expect(source.runCli(['echo'])).rejects.toThrow('CLI source stopped');
+      await expect(source.callTool('status')).rejects.toThrow('CLI source stopped');
+      await source.start();
+      await expect(source.runCli(['echo'])).resolves.toMatchObject({ argv: ['--profile', 'review', 'echo', '--json'] });
+    } finally {
+      await source.stop();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});

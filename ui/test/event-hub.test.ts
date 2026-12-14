@@ -17,6 +17,28 @@ describe('complete snapshot streams', () => {
     hub.subscribe({ write(text) { frames.push(text); return true; } }, 10, () => 99);
     expect(frames[0]).toContain('data: 99');
   });
+  it('drops a broken stream without interrupting healthy subscribers or advancing equivalent state', () => {
+    const hub = new SseEventHub<number>();
+    const healthy = { write: vi.fn<(frame: string) => boolean>(() => true), end: vi.fn() };
+    const broken = { write: vi.fn().mockReturnValueOnce(true).mockImplementation(() => {
+      throw new Error('stream closed during write');
+    }) };
+    hub.subscribe(broken, 0, () => 0);
+    hub.subscribe(healthy, 0, () => 0);
+    hub.emitSnapshot(1);
+    expect(hub.clientCount).toBe(1);
+    expect(healthy.write).toHaveBeenLastCalledWith('id: 1\nevent: snapshot\ndata: 1\n\n');
+    hub.emitSnapshot(1, (previous, next) => previous === next);
+    expect(hub.seq).toBe(1);
+    expect(healthy.write).toHaveBeenCalledTimes(2);
+    hub.heartbeat();
+    expect(healthy.write.mock.lastCall?.[0]).toMatch(/^event: heartbeat\ndata: .*"seq":1/);
+    expect(broken.write).toHaveBeenCalledTimes(2);
+    hub.close();
+    expect(healthy.end).toHaveBeenCalledOnce();
+    expect(hub.clientCount).toBe(0);
+  });
+
   it('sends a single latest snapshot on resume and rebinds the operator per connection', () => {
     const hub = new SseEventHub<string>();
     const frames: string[] = [];
