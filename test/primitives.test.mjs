@@ -671,6 +671,38 @@ describe('NatsKvClient & NatsConnectionPool (lib/kv-nats.mjs)', () => {
     assert.ok(watched.includes('items.k1'));
   });
 
+  it('filters and deduplicates paginated stream metadata and surfaces listing errors', async () => {
+    const pages = [
+      { total: 6, state: { subjects: {
+        '$KV.REVIEW.room.one': 1, '$KV.OTHER.room.one': 1, '$KV.REVIEW.roommate.two': 1,
+      } } },
+      { total: 6, state: { subjects: { '$KV.REVIEW.room.one': 1, '$KV.REVIEW.room.two': 1 } } },
+      { total: 6, state: {} },
+    ];
+    const offsets = [];
+    const connection = {
+      async request(subject, data, options) {
+        assert.equal(subject, '$JS.API.STREAM.INFO.KV_REVIEW');
+        assert.deepEqual(options, { timeout: 250 });
+        const request = JSON.parse(data.toString());
+        assert.equal(request.subjects_filter, '$KV.REVIEW.room.>');
+        offsets.push(request.offset);
+        const page = pages.shift();
+        assert.ok(page, 'unexpected extra listing page');
+        return { json: () => page };
+      },
+    };
+    assert.deepEqual(await listKvKeys(connection, 'REVIEW', 'room', { timeoutMs: 250 }), ['room.one', 'room.two']);
+    assert.deepEqual(offsets, [0, 3, 5]);
+    await assert.rejects(listKvKeys(null, 'REVIEW'), { code: 'bad_config' });
+    await assert.rejects(listKvKeys(connection, 'REVIEW.OTHER'), { code: 'bad_config' });
+    await assert.rejects(listKvKeys(connection, 'REVIEW', 42), { code: 'bad_config' });
+    const refusal = { async request() { return { json: () => ({ error: { description: 'Read denied' } }) }; } };
+    await assert.rejects(listKvKeys(refusal, 'REVIEW'), { code: 'kv_list', message: 'Read denied' });
+    const noDetail = { async request() { return { json: () => ({ error: {} }) }; } };
+    await assert.rejects(listKvKeys(noDetail, 'REVIEW'), { code: 'kv_list', message: 'Could not list keys in bucket "REVIEW"' });
+  });
+
   it('retries ambiguous KV writes only when the observed revision changes', async () => {
     let row = { revision: 5, value: Buffer.from('{"count":5}'), operation: 'PUT' };
     const unavailable = new Error('write response lost');
