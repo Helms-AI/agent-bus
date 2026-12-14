@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ATTENTION_REF } from '../server/attention';
 import { buildBusChildEnv, CliBusSource } from '../server/bus-source';
-import { loadConfig, type UiServerConfig } from '../server/config';
+import { loadConfig, resolveRequestOperator, type UiServerConfig } from '../server/config';
 import { createUiHttpServer } from '../server/http';
 import { NamespaceBridges, type NamespaceDirectory } from '../server/namespaces';
 
@@ -50,6 +50,55 @@ describe('trusted console connections', () => {
     expect(loadConfig({ ...settings(), AGENT_BUS_PROFILE: 'unlisted' }).profile).toBe('one');
     expect(loadConfig({ AGENT_BUS_PROFILE: 'solo' }).connections[0]?.profile).toBe('solo');
     expect(loadConfig({ AGENT_BUS_UI_PROFILES: 'solo' }).profile).toBe('solo');
+  });
+
+  it('validates listener options, applies polling minimums, and normalizes the configured operator', () => {
+    const config = loadConfig({
+      AGENT_BUS_UI_MODE: ' OPERATOR ', PORT: '0', HOST: ' ', AGENT_BUS_BIN: ' ',
+      AGENT_BUS_OPERATOR_HANDLE: ' Reviewer ', AGENT_BUS_OPERATOR_NAME: ' ',
+      AGENT_BUS_OPERATOR_EMAIL: ' reviewer@example.test ',
+      AGENT_BUS_UI_POLL_MS: '12', AGENT_BUS_UI_WIRETAP_POLL_MS: '1', AGENT_BUS_UI_DOCTOR_THROTTLE_MS: 'invalid',
+      AGENT_BUS_UI_PUBLIC_DIR: join(dir, 'public'),
+    }, join(dir, 'fallback'));
+    expect(config).toMatchObject({
+      port: 0, host: '127.0.0.1', busBin: 'agent-bus', mode: 'operator',
+      configuredOperator: { handle: 'reviewer', name: 'reviewer', email: 'reviewer@example.test' },
+      pollIntervalMs: 1500, wiretapPollMs: 300, doctorMinIntervalMs: 5000,
+      publicDir: join(dir, 'public'),
+    });
+    expect(loadConfig({ AGENT_BUS_UI_DOCTOR_THROTTLE_MS: '250' }, join(dir, 'fallback')))
+      .toMatchObject({ doctorMinIntervalMs: 2000, publicDir: join(dir, 'fallback') });
+
+    for (const port of ['-1', '65536', '2.5', 'unavailable']) {
+      expect(() => loadConfig({ PORT: port })).toThrow('Invalid PORT');
+    }
+    expect(() => loadConfig({ AGENT_BUS_UI_MODE: 'write' })).toThrow('Invalid AGENT_BUS_UI_MODE');
+    expect(() => loadConfig({ AGENT_BUS_PROFILE: '../review' })).toThrow('Invalid AGENT_BUS_PROFILE');
+    expect(() => loadConfig({ ...actor, AGENT_BUS_OPERATOR_NAME: 'Reviewer\nInjected' })).toThrow('Invalid AGENT_BUS_OPERATOR_NAME');
+  });
+
+  it('uses the trusted proxy identity only when both the handle and optional display name are valid', () => {
+    const configured = loadConfig({
+      ...actor, AGENT_BUS_UI_TRUST_PROXY: '1',
+      AGENT_BUS_UI_OPERATOR_HEADER: 'X-Reader', AGENT_BUS_UI_OPERATOR_NAME_HEADER: 'X-Reader-Name',
+    });
+    expect(resolveRequestOperator(configured, { 'x-reader': [' Guest ', 'different'], 'x-reader-name': ['Guest Name', 'different'] }))
+      .toEqual({ handle: 'guest', name: 'Guest Name' });
+    expect(resolveRequestOperator(configured, { 'x-reader': 'guest' })).toEqual({ handle: 'guest', name: 'guest' });
+    expect(resolveRequestOperator(configured, { 'x-reader': 'guest', 'x-reader-name': 'guest\rnot allowed' }))
+      .toEqual(configured.configuredOperator);
+    expect(resolveRequestOperator(configured, { 'x-reader': 'invalid handle' })).toEqual(configured.configuredOperator);
+
+    const proxyOnly = loadConfig({
+      AGENT_BUS_UI_MODE: 'operator', AGENT_BUS_UI_TRUST_PROXY: '1',
+      AGENT_BUS_UI_OPERATOR_HEADER: 'x-reader', AGENT_BUS_UI_OPERATOR_NAME_HEADER: 'invalid name',
+    });
+    expect(resolveRequestOperator(proxyOnly, {})).toBeNull();
+    expect(resolveRequestOperator(proxyOnly, { 'x-reader': 'guest', 'invalid name': 'ignored' }))
+      .toEqual({ handle: 'guest', name: 'guest' });
+    expect(() => loadConfig({
+      AGENT_BUS_UI_MODE: 'operator', AGENT_BUS_UI_TRUST_PROXY: '1', AGENT_BUS_UI_OPERATOR_HEADER: 'invalid header',
+    })).toThrow('requires AGENT_BUS_OPERATOR_HANDLE');
   });
 
   it('binds each CLI and MCP environment to its own root, profile and operator session', () => {
