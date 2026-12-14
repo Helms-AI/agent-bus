@@ -451,3 +451,55 @@ func TestExtensionPausePersistsWithoutNats(t *testing.T) {
 		}
 	}
 }
+
+func TestExtensionPauseUpdatesSharedCheckpoint(t *testing.T) {
+	ctx := t.Context()
+	route := conversationBroker(t)
+	cfg := &config.Config{Raw: map[string]any{
+		"root": t.TempDir(),
+		"adapters": map[string]any{"nats": map[string]any{
+			"servers": route.Servers, "namespace": route.Namespace, "provision": true,
+		}},
+	}}
+	js, cc, release, err := OpenNatsJS(ctx, cfg, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(release)
+	buckets, err := natsutil.ExtensionPackageBuckets(cc.Namespace)
+	if err != nil {
+		t.Fatal(err)
+	}
+	checkpoint, err := extensions.NewKVExtensionStore(ctx, extensions.KVStoreOptions{
+		Client: js, ClientConfig: cc, Bucket: buckets.Checkpoint, DLQBucket: buckets.DLQ, Prefix: "ext",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = checkpoint.Close() })
+	pool := natsutil.NewConnectionPool()
+	t.Cleanup(pool.CloseAll)
+
+	for _, step := range []struct {
+		name      string
+		paused    bool
+		wantRelay bool
+		wantAudit bool
+	}{
+		{"ALL", true, true, true},
+		{"relay", true, true, true},
+		{"ALL", false, true, false},
+		{"relay", false, false, false},
+	} {
+		if err := SetExtensionPaused(ctx, cfg, nil, pool, step.name, step.paused); err != nil {
+			t.Fatal(err)
+		}
+		for name, want := range map[string]bool{"relay": step.wantRelay, "audit": step.wantAudit} {
+			got, err := checkpoint.IsPaused(ctx, name)
+			if err != nil || got != want {
+				t.Fatalf("after setting %q pause=%v, remote %q pause = %v, %v; want %v",
+					step.name, step.paused, name, got, err, want)
+			}
+		}
+	}
+}
