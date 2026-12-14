@@ -245,3 +245,54 @@ describe('Console shell navigation', () => {
     }
   });
 });
+
+describe('Console room sidebar', () => {
+  it('loads archives once on expansion and opens a newly created room only after the action succeeds', async () => {
+    vi.spyOn(busApi, 'connectStream').mockReturnValue(() => {});
+    vi.spyOn(busApi, 'getNamespaces').mockResolvedValue({
+      defaultId: 'default',
+      namespaces: [{ id: 'default', namespace: null, busMode: 'local', identity: 'reviewer', connected: true, mentions: [] }],
+    });
+    vi.spyOn(busApi, 'getConfigExplain').mockResolvedValue([]);
+    const archived: RoomRecord = {
+      name: 'previous-room', owner: 'reviewer', purpose: 'Prior review', isPrivate: false,
+      state: 'archived', archivedAt: question.ts, refs: [], membersKnown: true, members: [], viewers: [],
+    };
+    const load = vi.spyOn(busApi, 'getArchivedRooms').mockResolvedValue([archived]);
+    const create = vi.spyOn(busApi, 'executeAction')
+      .mockRejectedValueOnce(new Error('Room creation is temporarily unavailable'))
+      .mockResolvedValue({});
+    snapshotSignal.value = operatorSnapshot({ archivedRoomsCount: 1 });
+    loadStatusSignal.value = 'ready';
+    const view = render(<App />);
+    const rooms = within(view.getByRole('region', { name: 'Rooms' }));
+    expect(rooms.getByText('No open rooms.')).toBeTruthy();
+    expect(load).not.toHaveBeenCalled();
+    const archiveToggle = rooms.getByText('Archived (1)');
+    fireEvent.click(archiveToggle);
+    const archivedLink = await rooms.findByRole('link', { name: /previous-room/ });
+    expect(load).toHaveBeenCalledOnce();
+    fireEvent.click(archivedLink);
+    expect(routeSignal.value.trace).toEqual({ kind: 'room', name: archived.name });
+    fireEvent.click(archiveToggle);
+    fireEvent.click(archiveToggle);
+    await waitFor(() => expect(rooms.getByRole('link', { name: /previous-room/ })).toBeTruthy());
+    expect(load).toHaveBeenCalledOnce();
+
+    fireEvent.click(rooms.getByRole('button', { name: 'New' }));
+    const submit = rooms.getByRole('button', { name: 'Create room' });
+    expect(submit).toHaveProperty('disabled', true);
+    const name = rooms.getByRole('textbox', { name: 'Room name' });
+    fireEvent.input(name, { target: { value: ' current-room ' } });
+    fireEvent.input(rooms.getByRole('textbox', { name: 'Purpose' }), { target: { value: ' Release checks ' } });
+    await act(async () => { fireEvent.click(submit); });
+    expect(create).toHaveBeenNthCalledWith(1, 'room_create', { name: 'current-room', purpose: 'Release checks' });
+    expect(routeSignal.value.trace).toEqual({ kind: 'room', name: archived.name });
+    expect(name).toHaveProperty('value', ' current-room ');
+
+    await act(async () => { fireEvent.click(submit); });
+    expect(create).toHaveBeenNthCalledWith(2, 'room_create', { name: 'current-room', purpose: 'Release checks' });
+    await waitFor(() => expect(rooms.queryByRole('textbox', { name: 'Room name' })).toBeNull());
+    expect(routeSignal.value.trace).toEqual({ kind: 'room', name: 'current-room' });
+  });
+});
