@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
+import { fileURLToPath } from 'node:url';
 import {
   configureDeploy,
   renderDependabotConfig,
@@ -131,4 +133,99 @@ test('site deployment rejects unknown package scopes and recognizes supported re
   const dependabot = renderDependabotConfig({ sitePath: 'web', githubPackageDirs: ['web'], hasRootPackageJson: false });
   assert.match(dependabot, /directory: \/web/);
   assert(!dependabot.includes('directory: /\n'));
+});
+
+test('deployment CLI preserves scoped package choices and reports validation failures in both output modes', t => {
+  const { root, site, write } = fixture(t);
+  const configure = fileURLToPath(new URL('../site/scripts/configure-deploy.mjs', import.meta.url));
+  const validate = fileURLToPath(new URL('../site/scripts/validate-deploy-config.mjs', import.meta.url));
+  const args = [
+    '--site-dir', site, '--repo-root', root, '--plugin-path', './',
+    '--name', 'Sample Plugin', '--display-name', 'Release Site',
+    '--repo', repository, '--worker', 'release-worker', '--domain', 'release.example.test',
+    '--dirs', '.,site,', '--commit-mode', 'pr',
+  ];
+  const preview = spawnSync(process.execPath, [configure, ...args, '--dry-run'], { encoding: 'utf8' });
+  assert.equal(preview.status, 0, preview.stderr);
+  const result = JSON.parse(preview.stdout);
+  assert.deepEqual(result.filesUpdated, []);
+  assert.equal(result.config.pluginName, 'sample-plugin');
+  assert.equal(result.config.cloudflare.workerName, 'release-worker');
+  assert.deepEqual(result.config.orgDeps.dirs, ['.', 'site']);
+  assert.equal(result.config.orgDeps.commitMode, 'pr');
+
+  const apply = spawnSync(process.execPath, [configure, ...args], { encoding: 'utf8' });
+  assert.equal(apply.status, 0, apply.stderr || apply.stdout);
+  assert.match(readFileSync(join(site, 'index.html'), 'utf8'), /<title>Release Site<\/title>/);
+  const verified = spawnSync(process.execPath, [validate, '--site-dir', site], { encoding: 'utf8' });
+  assert.equal(verified.status, 0, verified.stderr);
+  assert.match(verified.stdout, /worker=release-worker, domain=release.example.test/);
+
+  write('site/wrangler.jsonc', '{invalid-json');
+  const failed = spawnSync(process.execPath, [validate, '--site-dir', site, '--json'], { encoding: 'utf8' });
+  assert.equal(failed.status, 1, failed.stderr);
+  assert(JSON.parse(failed.stdout).errors.some(message => message.includes('Missing or invalid site/wrangler.jsonc')));
+  const readable = spawnSync(process.execPath, [validate, '--site-dir', site], { encoding: 'utf8' });
+  assert.equal(readable.status, 1);
+  assert.match(readable.stderr, /FAILED:[\s\S]*Missing or invalid site\/wrangler\.jsonc/);
+});
+
+test('deployment validation includes rulebook and OKF diagnostics with their independent controls', async t => {
+  const { root, site, write } = fixture(t);
+  write('site/deploy.config.json', { docs: { checkInCi: true }, rulebook: { checkInCi: true, hub: 'release-hub' } });
+  const configured = configureDeploy({ siteDir: site, repoRoot: root });
+  assert.equal(configured.ok, true);
+  assert(configured.validation.warnings.some(message => message.includes('Rulebook not initialized')));
+
+  write('.rules/config.json', { version: 2, hub: { name: 'previous-hub' } });
+  write('.rules/sync.mjs', 'process.exit(1);');
+  write('node_modules/@helms-ai/docs/node/check.mjs', [
+    'export async function checkDocsSite({ siteDir, repoRoot, deployConfig }) {',
+    '  if (siteDir !== repoRoot + "/site" || deployConfig.pluginName !== "sample-plugin") throw new Error("wrong fixture paths");',
+    '  return { ok: false, errors: ["Fixture docs error"], warnings: ["Fixture docs warning"],',
+    '    checkedBundles: ["fixture"], looseFiles: ["loose.md"] };',
+    '}',
+  ].join('\n'));
+  const invalid = await validateDeployConfigAsync({ siteDir: site });
+  assert.equal(invalid.ok, false);
+  assert(invalid.errors.includes('Fixture docs error'));
+  assert(invalid.errors.some(message => message.includes('Rulebook projections are out of sync')));
+  assert(invalid.warnings.includes('Fixture docs warning'));
+  assert(invalid.warnings.some(message => message.includes('legacy v1/v2')));
+  assert(invalid.warnings.some(message => message.includes('previous-hub') && message.includes('release-hub')));
+  assert.deepEqual(invalid.checks.find(row => row.check === 'okf-docs'), {
+    check: 'okf-docs', ok: false, bundles: 1, looseFiles: 1,
+  });
+
+  const docsOnly = await validateDeployConfigAsync({ siteDir: site, skipRulebook: true });
+  assert.deepEqual(docsOnly.errors, ['Fixture docs error']);
+  write('.rules/config.json', { version: 3, hubs: [{ name: 'release-hub' }, { name: 'disabled', enabled: false }] });
+  write('.rules/sync.mjs', 'if (process.argv[2] !== "--check") process.exit(1);');
+  const rulebookOnly = await validateDeployConfigAsync({ siteDir: site, skipDocs: true });
+  assert.deepEqual(rulebookOnly.errors, []);
+  assert.deepEqual(rulebookOnly.checks.find(row => row.check === 'rulebook-sync'), { check: 'rulebook-sync', ok: true });
+});
+
+test('deployment validation allows template preview and refuses mismatched GitHub origin for secret checks', t => {
+  const { root, site, write } = fixture(t);
+  const configured = configureDeploy({ siteDir: site, repoRoot: root });
+  assert.equal(configured.ok, true);
+  write('site/deploy.config.json', { ...configured.config, configured: false });
+  const preview = validateDeployConfig({ siteDir: site, allowTemplate: true, checkSecrets: true });
+  assert.equal(preview.ok, true);
+  assert.equal(preview.needsConfiguration, true);
+  assert.deepEqual(preview.checks.find(row => row.check === 'deploy-config'), {
+    check: 'deploy-config', ok: true, configured: false, templateMode: true,
+  });
+  assert(validateDeployConfig({ siteDir: site }).errors.some(message => message.includes('templated values')));
+
+  write('site/deploy.config.json', configured.config);
+  for (const args of ['init -q', 'remote add origin https://github.com/example-tools/other-plugin']) {
+    const git = spawnSync('git', args.split(' '), { cwd: root, encoding: 'utf8' });
+    assert.equal(git.status, 0, git.stderr);
+  }
+  const mismatch = validateDeployConfig({ siteDir: site, checkSecrets: true });
+  assert.equal(mismatch.ok, false);
+  assert(mismatch.errors.some(message => message.includes('GitHub origin matches')));
+  assert.deepEqual(mismatch.missingActionsSecrets, []);
 });
