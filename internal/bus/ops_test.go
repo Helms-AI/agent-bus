@@ -116,3 +116,47 @@ func TestSyncRoomsRefreshesVisibleRoomsAndPrunesStaleCache(t *testing.T) {
 		t.Fatalf("visible room metadata was not refreshed: %v, %v", room, err)
 	}
 }
+
+func TestArchiveSubjectClosesOnlyMatchingOpenRooms(t *testing.T) {
+	ctx := t.Context()
+	peer := conversationPeerFactory(t, false)("owner")
+	bc, err := peer.openContext(ctx, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = bc.Close() })
+
+	private := false
+	for _, fixture := range []struct{ name, subject string }{
+		{"review-one", "release review"},
+		{"review-two", "release review"},
+		{"support", "operator support"},
+	} {
+		if _, err := bc.Router.Rooms.Create(ctx, adapters.CreateRoomInput{
+			Name: fixture.name, Subject: &fixture.subject,
+		}, &private); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	first, err := bc.ArchiveSubject(ctx, "release review")
+	if err != nil || len(first) != 2 {
+		t.Fatalf("archive matching rooms = %v, %v; want two archived rooms", first, err)
+	}
+	want := map[string]bool{"review-one": true, "review-two": true}
+	for _, entry := range first {
+		name, _ := entry["room"].(string)
+		if !want[name] || entry["ok"] != true {
+			t.Fatalf("unexpected archive result: %v", entry)
+		}
+		delete(want, name)
+	}
+	repeated, err := bc.ArchiveSubject(ctx, "release review")
+	if err != nil || !reflect.DeepEqual(repeated, []map[string]any{}) {
+		t.Fatalf("repeated archive = %v, %v; want empty result", repeated, err)
+	}
+	remaining, err := bc.ArchiveSubject(ctx, "operator support")
+	if err != nil || !reflect.DeepEqual(remaining, []map[string]any{{"room": "support", "ok": true}}) {
+		t.Fatalf("archive unrelated subject = %v, %v; want the still-open support room", remaining, err)
+	}
+}

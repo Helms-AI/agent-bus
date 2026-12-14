@@ -1925,14 +1925,20 @@ func (c *Context) ArchiveSubject(ctx context.Context, subject string) ([]map[str
 	}
 	var out []map[string]any
 	for _, rm := range rooms {
-		if rm["subject"] == subject {
-			name, _ := rm["name"].(string)
-			_, err := c.Router.Rooms.Archive(ctx, name)
-			if err != nil {
-				out = append(out, map[string]any{"room": name, "ok": false, "error": err.Error()})
-			} else {
-				out = append(out, map[string]any{"room": name, "ok": true})
-			}
+		// Adapter-backed rows carry a pointer. Persisted rows carry a string.
+		value := rm["subject"]
+		if ptr, ok := value.(*string); ok && ptr != nil {
+			value = *ptr
+		}
+		if value != subject {
+			continue
+		}
+		name, _ := rm["name"].(string)
+		_, err := c.Router.Rooms.Archive(ctx, name)
+		if err != nil {
+			out = append(out, map[string]any{"room": name, "ok": false, "error": err.Error()})
+		} else {
+			out = append(out, map[string]any{"room": name, "ok": true})
 		}
 	}
 	if out == nil {
