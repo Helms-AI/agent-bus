@@ -487,6 +487,38 @@ describe('ExtensionHost v2: transactional inbound commit, push ingress & lifecyc
     }
   });
 
+  it('closes other workers and the event source when a worker and the store reject shutdown', async () => {
+    const stopped = [];
+    const released = [];
+    class ObservedWorker extends FakeExtension {
+      async stop() {
+        stopped.push(this.name);
+        await super.stop();
+        if (this.name === 'failing') throw new Error('Worker shutdown failed');
+      }
+    }
+    class FailingStore extends MemoryExtensionStore {
+      async close() {
+        released.push('store');
+        throw new Error('Store shutdown failed');
+      }
+    }
+    const source = {
+      ...makeTrackedSource('nats'),
+      async close() { released.push('source'); },
+    };
+    const host = new ExtensionHost({
+      extensions: ['failing', 'healthy'].map((name) => new ObservedWorker({ name, mode: 'tap' })),
+      eventSource: source,
+      store: new FailingStore(),
+      pollMs: 0,
+    });
+    await host.start();
+    await host.close();
+    assert.deepEqual(stopped.sort(), ['failing', 'healthy']);
+    assert.deepEqual(released.sort(), ['source', 'store']);
+  });
+
   it('persists extension controls and isolates lifecycle hook failures', async () => {
     class FailingHooks extends FakeExtension {
       async onPause() {
