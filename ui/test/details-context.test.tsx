@@ -102,6 +102,46 @@ describe('Console detail selection and context', () => {
     expect(view.getByText('Waiting for the bus.')).toBeTruthy();
   });
 
+  it('keeps a failed room invite editable and confirms archive before mutating the room', async () => {
+    const action = vi.spyOn(busApi, 'executeAction')
+      .mockRejectedValueOnce(new Error('Invitation could not be delivered'))
+      .mockResolvedValue({});
+    show('#/room/review?sel=room%3Areview');
+    const view = render(<DetailsContext />);
+    const target = view.getByRole('textbox', { name: 'Invite an identity' });
+    fireEvent.input(target, { target: { value: 'agent-review' } });
+    const invite = view.getByRole('button', { name: 'Invite' });
+    await act(async () => { fireEvent.click(invite); });
+    expect(action).toHaveBeenNthCalledWith(1, 'room_invite', { room: 'review', member: 'agent-review' });
+    expect(target).toHaveProperty('value', 'agent-review');
+
+    await act(async () => { fireEvent.click(invite); });
+    expect(action).toHaveBeenNthCalledWith(2, 'room_invite', { room: 'review', member: 'agent-review' });
+    await waitFor(() => expect(view.getByRole('textbox', { name: 'Invite an identity' })).toHaveProperty('value', ''));
+
+    fireEvent.click(view.getByRole('button', { name: 'Archive room' }));
+    expect(view.getByText('Archive #review?')).toBeTruthy();
+    expect(action).toHaveBeenCalledTimes(2);
+    await act(async () => { fireEvent.click(view.getByRole('button', { name: 'Archive' })); });
+    expect(action).toHaveBeenNthCalledWith(3, 'room_archive', { room: 'review' });
+  });
+
+  it('opens the selected envelope in its thread and acknowledges only a direct mailbox message', async () => {
+    const action = vi.spyOn(busApi, 'executeAction').mockResolvedValue({});
+    const direct: EnvelopeRecord = { ...message, id: 'direct-envelope', room: null, to: 'reviewer', subject: 'Direct package check' };
+    snapshotSignal.value = operatorSnapshot({ rooms: [room], envelopes: [message, direct], identities: [peer] });
+    show('#/room/review?sel=env%3Areview-envelope');
+    const view = render(<DetailsContext />);
+    expect(view.queryByRole('button', { name: 'Ack' })).toBeNull();
+    fireEvent.click(view.getByRole('button', { name: 'Show thread' }));
+    expect(routeSignal.value).toMatchObject({ trace: { kind: 'room', name: 'review' }, selection: null, params: { thread: 'review-thread' } });
+
+    show('#/inbox?sel=env%3Adirect-envelope');
+    expect(view.getByText('Direct package check')).toBeTruthy();
+    await act(async () => { fireEvent.click(view.getByRole('button', { name: 'Ack' })); });
+    expect(action).toHaveBeenCalledExactlyOnceWith('ack', { id: 'direct-envelope' });
+  });
+
   it('keeps stale extension selection errors local to the details panel', async () => {
     const api = vi.spyOn(busApi, 'getExtensionDetail').mockRejectedValue(new Error('Extension removed'));
     show('#/extensions?sel=extension%3Aremoved');
