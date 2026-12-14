@@ -654,6 +654,90 @@ describe('NatsKvClient & NatsConnectionPool (lib/kv-nats.mjs)', () => {
     await assert.rejects(readonly.watch('row', () => {}), { code: 'bad_config' });
   });
 
+  it('keeps KV watch events ordered and reports callback faults without losing later changes', { timeout: 2000 }, async () => {
+    const finish = Promise.withResolvers();
+    const stopped = Promise.withResolvers();
+    const consumerError = new Error('consumer could not apply first value');
+    const faults = [];
+    const events = [];
+    let stopCalls = 0;
+    const client = new NatsKvClient({
+      bucket: 'TEST_BUCKET',
+      kv: {
+        async get() { return null; },
+        async watch(options) {
+          assert.deepEqual(options, { key: 'rooms.>', include: 'updates', ignoreDeletes: false });
+          return {
+            stop() { stopCalls += 1; stopped.resolve(); },
+            async *[Symbol.asyncIterator]() {
+              yield { key: 'rooms.one', value: Buffer.from('{"active":true}'), revision: 3, operation: 'PUT' };
+              yield { key: 'rooms.one', value: Buffer.from('invalid JSON'), revision: 4, operation: 'PUT', isUpdate: true };
+              yield { key: 'rooms.one', value: Buffer.from('{"active":true}'), revision: 5, operation: 'PURGE', isUpdate: true };
+              await stopped.promise;
+            },
+          };
+        },
+      },
+    });
+    const subscription = await client.watch('rooms.', async event => {
+      events.push(event);
+      if (event.rev === 3) throw consumerError;
+      if (event.rev === 5) finish.resolve();
+    }, {
+      include: 'updates',
+      ignoreDeletes: false,
+      onError(error) { faults.push(error); throw new Error('error observer also failed'); },
+    });
+    await finish.promise;
+    await subscription.close();
+    await subscription.close();
+    assert.equal(stopCalls, 1);
+    assert.deepEqual(faults, [consumerError]);
+    assert.deepEqual(events.map(({ rev, operation, value, isUpdate }) => ({ rev, operation, value, isUpdate })), [
+      { rev: 3, operation: 'PUT', value: { active: true }, isUpdate: false },
+      { rev: 4, operation: 'PUT', value: null, isUpdate: true },
+      { rev: 5, operation: 'PURGE', value: null, isUpdate: true },
+    ]);
+  });
+
+  it('flushes subject-only subscriptions and maps their events without inventing a revision', async () => {
+    const faults = [];
+    const events = [];
+    let callback;
+    let flushes = 0;
+    let unsubscribes = 0;
+    const client = new NatsKvClient({
+      bucket: 'TEST_BUCKET',
+      kv: {
+        async get() { return null; },
+        async watch() { assert.fail('subject-only watcher used the KV consumer'); },
+      },
+      nc: {
+        subscribe(subject, options) {
+          assert.equal(subject, '$KV.TEST_BUCKET.rooms.>');
+          callback = options.callback;
+          return { unsubscribe() { unsubscribes += 1; } };
+        },
+        async flush() { flushes += 1; },
+      },
+    });
+    const watcher = await client.watch('rooms', event => { events.push(event); }, {
+      subjectOnly: true, onError: error => { faults.push(error); },
+    });
+    assert.equal(flushes, 1);
+    const error = new Error('subscription unavailable');
+    callback(error);
+    callback(null, { subject: '$KV.TEST_BUCKET.rooms.one', data: Buffer.from('{"active":true}') });
+    callback(null, { subject: '$KV.TEST_BUCKET.rooms.two', data: Buffer.from('invalid JSON') });
+    watcher.close();
+    assert.equal(unsubscribes, 1);
+    assert.deepEqual(faults, [error]);
+    assert.deepEqual(events, [
+      { key: 'rooms.one', rev: null, operation: 'PUT', value: { active: true }, isUpdate: true },
+      { key: 'rooms.two', rev: null, operation: 'PUT', value: null, isUpdate: true },
+    ]);
+  });
+
   it('integrates NatsConnectionPool and NatsKvClient against real nats-server JetStream', async (t) => {
     if (!natsBinary) {
       t.skip('AGENT_BUS_NATS_SERVER is not set');
