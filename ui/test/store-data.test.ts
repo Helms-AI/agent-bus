@@ -1,15 +1,29 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { busApi } from '../src/api/client';
-import type { DoctorReport, ExtensionLogsPayload, NatsTopology, RoomRecord } from '../src/domain/types';
+import type { DoctorReport, EnvelopeRecord, ExtensionLogsPayload, NatsTopology, RoomRecord } from '../src/domain/types';
+import { EMPTY_DRAFT } from '../src/organisms/Composer';
 import {
+  clearDraft,
+  composerNoticesSignal,
   configStateSignal,
+  detailsOpenSignal,
+  draftsSignal,
   doctorStateSignal,
   extensionLogsSignal,
   loadArchivedRooms,
   loadConfigAndTopology,
   loadDoctor,
   loadExtensionLogs,
+  messageJumpSignal,
+  navigateTab,
+  navigateTrace,
+  openMessageThread,
+  replyTargetIdSignal,
   resetExtensionLogs,
+  routeSignal,
+  saveDraft,
+  selectItem,
+  setQueryParam,
   sentenceLimitSignal,
   snapshotSignal,
   startStoreLifecycle,
@@ -56,6 +70,65 @@ describe('Console data requests', () => {
     window.history.replaceState(null, '', '#/inbox');
     vi.restoreAllMocks();
     vi.unstubAllGlobals();
+  });
+
+  it('opens a message in its conversation and resets only the relevant filters and composer state', () => {
+    const post: EnvelopeRecord = {
+      id: 'question', seq: 1, ts: fixtureTime, from: 'reviewer', fromAlias: 'reviewer',
+      actorKind: 'operator', operator: { handle: 'reviewer', name: 'Reviewer' }, signatureState: 'verified',
+      to: 'peer', room: null, thread: 'delivery', marker: 'QUESTION', subject: 'Review', body: 'Ready?',
+      needs: 'answer', replyTo: null, refs: [], ttl: null, expiresAt: null,
+      via: [], protocol: null, fields: {}, handled: true, held: false, timedOut: false,
+    };
+    snapshotSignal.value = operatorSnapshot({ envelopes: [post, { ...post, id: 'room-post', to: 'ops', room: 'ops', thread: '' }] });
+    navigateTrace({ kind: 'requests' });
+    setQueryParam('filter', 'unanswered');
+    selectItem({ kind: 'env', id: 'question' });
+    expect(detailsOpenSignal.value).toBe(true);
+    replyTargetIdSignal.value = 'old-reply';
+    openMessageThread('unknown');
+    expect(routeSignal.value.selection).toEqual({ kind: 'env', id: 'question' });
+
+    openMessageThread('question');
+    expect(routeSignal.value).toMatchObject({ trace: { kind: 'direct', peer: 'peer' }, selection: null, params: { thread: 'delivery' } });
+    expect(messageJumpSignal.value).toBe('question');
+    expect(replyTargetIdSignal.value).toBeNull();
+
+    replyTargetIdSignal.value = 'question';
+    composerNoticesSignal.value = ['Previous submission notice'];
+    setQueryParam('thread', '');
+    expect(routeSignal.value.params).toEqual({});
+    expect(composerNoticesSignal.value).toEqual([]);
+    expect(replyTargetIdSignal.value).toBe('question');
+
+    openMessageThread('room-post');
+    expect(routeSignal.value).toMatchObject({ trace: { kind: 'room', name: 'ops' }, selection: null, params: {} });
+    expect(messageJumpSignal.value).toBe('room-post');
+    expect(replyTargetIdSignal.value).toBeNull();
+  });
+
+  it('keeps independent drafts and selects an open room for a readonly viewer without a mailbox', () => {
+    draftsSignal.value = {};
+    const first = { ...EMPTY_DRAFT, body: 'Draft for the room' };
+    const second = { ...EMPTY_DRAFT, body: 'Draft for the direct message' };
+    saveDraft('room:ops', first);
+    saveDraft('direct:peer', second);
+    clearDraft('room:unknown');
+    expect(draftsSignal.value).toEqual({ 'room:ops': first, 'direct:peer': second });
+    clearDraft('room:ops');
+    expect(draftsSignal.value).toEqual({ 'direct:peer': second });
+    clearDraft('direct:peer');
+
+    snapshotSignal.value = operatorSnapshot({
+      mode: 'readonly', rooms: [room('archived', 'archived'), room('live', 'open')],
+    });
+    navigateTrace({ kind: 'inbox' });
+    selectItem({ kind: 'room', name: 'archived' });
+    setQueryParam('filter', 'former');
+    navigateTab('records');
+    navigateTab('rooms');
+    expect(routeSignal.value).toMatchObject({ trace: { kind: 'room', name: 'live' }, selection: null, params: {} });
+    expect(window.location.hash).toBe('#/room/live');
   });
 
   it('retries archived-room failures and coalesces concurrent reads before merging the room list', async () => {
