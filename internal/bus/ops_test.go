@@ -531,3 +531,58 @@ func TestExtensionPauseUpdatesSharedCheckpoint(t *testing.T) {
 		}
 	}
 }
+
+func TestExtensionDeadLettersMergeAndPurgeAcrossStores(t *testing.T) {
+	ctx := t.Context()
+	route := conversationBroker(t)
+	cfg := &config.Config{Raw: map[string]any{
+		"root": t.TempDir(),
+		"adapters": map[string]any{"nats": map[string]any{
+			"servers": route.Servers, "namespace": route.Namespace, "provision": true,
+		}},
+		"extensions": map[string]any{"relay": map[string]any{}, "audit": map[string]any{}},
+	}}
+	pool := natsutil.NewConnectionPool()
+	t.Cleanup(pool.CloseAll)
+	remote, release, err := openNatsKVExtensionStore(ctx, cfg, nil, pool)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(release)
+	local := extensions.NewFileExtensionStore(filepath.Join(cfg.Root(), "state"), false)
+	t.Cleanup(func() { _ = local.Close() })
+	add := func(store extensions.Store, name, id string) {
+		t.Helper()
+		if _, err := store.AddDeadLetter(ctx, name, extensions.DeadLetterRecord{
+			ID: id, Extension: name, Attempts: 1,
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	add(local, "relay", "shared")
+	add(remote, "relay", "shared")
+	add(remote, "relay", "remote")
+	add(local, "audit", "shared")
+
+	check := func(name string, limit int, want []string) {
+		t.Helper()
+		rows, err := ListExtensionDeadLetters(ctx, cfg, nil, pool, name, limit)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := make([]string, 0, len(rows))
+		for _, row := range rows {
+			got = append(got, row.Extension+"/"+row.ID)
+		}
+		if !reflect.DeepEqual(got, want) {
+			t.Fatalf("list %q (limit %d) = %v; want %v", name, limit, got, want)
+		}
+	}
+	check("", 0, []string{"audit/shared", "relay/shared", "relay/remote"})
+	check("relay", 1, []string{"relay/shared"})
+	if _, err := PurgeExtensionDeadLetters(ctx, cfg, nil, pool, "relay"); err != nil {
+		t.Fatal(err)
+	}
+	check("relay", 0, []string{})
+	check("", 0, []string{"audit/shared"})
+}
