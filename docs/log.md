@@ -2,6 +2,8 @@
 
 ## 2026-12-14
 
+- Set the [CI coverage minimum](architecture/go-runtime-rfc.md#coverage-in-ci) to 80% per metric for Node, Go, and Console. Regression tests cover room subjects from live adapters and protocol rules in Markdown fences without a language tag.
+
 - Fixed duplicate shutdown of a [Node JetStream connection](backbone/nats-jetstream.md) that finishes opening after its pool is closed.
 
 - Added [exact-count coverage checks](architecture/go-runtime-rfc.md#coverage-in-ci) and coverage for the Console health controls, version metadata, and generated Protobuf codecs.

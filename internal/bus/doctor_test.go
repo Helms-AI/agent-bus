@@ -5,9 +5,11 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
+	"github.com/Helms-AI/agent-bus/internal/adapters"
 	"github.com/Helms-AI/agent-bus/internal/config"
 	"github.com/Helms-AI/agent-bus/internal/errors"
 	"github.com/Helms-AI/agent-bus/internal/spi"
@@ -812,5 +814,158 @@ func TestDoctorAdapterFailureUsesConfiguredEnvironmentAndEnrollmentEvidence(t *t
 	_, _, fix = diagnoseAdapterFailure(cfg, env, "nats", nil, "connection refused", true)
 	if fix != "check adapter connectivity/credentials" {
 		t.Fatalf("connection failure should report a connectivity check: %q", fix)
+	}
+}
+
+func TestDoctorHarnessDiscoveryUsesCachedPluginsAndConfigOverrides(t *testing.T) {
+	for _, tc := range []struct {
+		name, envKey, mcpFile string
+		detect                func(map[string]string, string) (HarnessInfo, bool)
+	}{
+		{"cursor", "CURSOR_CONFIG_DIR", "mcp.json", detectCursorHarness},
+		{"opencode", "OPENCODE_CONFIG_DIR", "mcp.json", detectOpenCodeHarness},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			home := t.TempDir()
+			override := filepath.Join(home, "override")
+			env := map[string]string{tc.envKey: override}
+			if _, found := tc.detect(env, home); found {
+				t.Fatal("missing override looked installed")
+			}
+			cache := filepath.Join(override, "plugins", "cache", "fixture-market", "agent-bus")
+			if err := os.MkdirAll(filepath.Join(cache, "1.3.0"), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			writeTestJSON(t, filepath.Join(cache, "fixture-build", ".claude-plugin", "plugin.json"), struct {
+				Version string `json:"version"`
+			}{"1.10.0"})
+			info, found := tc.detect(env, home)
+			if !found || !info.Configured || info.ConfigPath != cache ||
+				info.InstalledVersion != "1.10.0" || info.CachedPluginCount != 2 {
+				t.Fatalf("cache-only harness discovery = %+v (found=%v)", info, found)
+			}
+
+			direct := filepath.Join(override, "plugins", "agent-bus")
+			writeTestJSON(t, filepath.Join(direct, ".claude-plugin", "plugin.json"), struct {
+				Version string `json:"version"`
+			}{"2.0.0"})
+			info, _ = tc.detect(env, home)
+			if info.ConfigPath != direct || info.InstalledVersion != "2.0.0" || info.CachedPluginCount != 2 {
+				t.Fatalf("direct install did not take precedence: %+v", info)
+			}
+
+			wireConfig := filepath.Join(override, tc.mcpFile)
+			writeTestJSON(t, wireConfig, map[string]map[string]map[string]string{
+				"mcpServers": {"agent-bus": {"command": "agent-bus"}},
+			})
+			info, _ = tc.detect(env, home)
+			if info.ConfigPath != wireConfig || info.InstalledVersion != "2.0.0" || info.Fix != "" {
+				t.Fatalf("explicit wiring and direct plugin metadata were not combined: %+v", info)
+			}
+		})
+	}
+}
+
+func TestDoctorReportsOnlyRequiredMissingAdapterInputs(t *testing.T) {
+	ad := adapters.NewSlackAdapter(adapters.SlackOptions{})
+	cfg := &config.Config{Raw: map[string]any{
+		"root": t.TempDir(),
+		"adapters": map[string]any{"relay": map[string]any{
+			"bot_token_env": " " + adapters.SlackEnvBot + " ",
+			"token_env":     "RELAY_LOGIN",
+			"user_env":      42,
+			"password_env":  "  ",
+		}},
+	}}
+	if got := missingAdapterCredEnvs(cfg, ad, "relay", nil); !slices.Equal(got, []string{"RELAY_LOGIN", adapters.SlackEnvBot}) {
+		t.Fatalf("missing inputs = %v; want configured name plus required adapter input once", got)
+	}
+	env := map[string]string{"RELAY_LOGIN": "configured", adapters.SlackEnvBot: "configured"}
+	if got := missingAdapterCredEnvs(cfg, ad, "relay", env); len(got) != 0 {
+		t.Fatalf("optional app input or malformed config leaked into diagnostics: %v", got)
+	}
+	if got := missingAdapterCredEnvs(nil, ad, "relay", nil); !slices.Equal(got, []string{adapters.SlackEnvBot}) {
+		t.Fatalf("required input unavailable without project config: %v", got)
+	}
+}
+
+func TestDoctorVersionOrderingUsesSemanticVersions(t *testing.T) {
+	for _, tc := range []struct{ older, newer string }{
+		{"v2.8.0", "2.10.0"},
+		{"2.10.9", "2.10.10"},
+		{"2.99.0", "3.0.0"},
+		{"3.0.0-preview", "3.0.0-rc"},
+		{"3.0.0-rc", "3.0.0"},
+	} {
+		t.Run(tc.older, func(t *testing.T) {
+			if !isOlderVersion(tc.older, tc.newer) || isOlderVersion(tc.newer, tc.older) {
+				t.Fatalf("Doctor ordered %q and %q incorrectly", tc.older, tc.newer)
+			}
+			if got := pickHigherVersion(tc.newer, tc.older); got != tc.newer {
+				t.Fatalf("cache chose %q instead of %q", got, tc.newer)
+			}
+		})
+	}
+	if isOlderVersion("2.10.0+cache", "v2.10.0") {
+		t.Fatal("build metadata should not make a matching release stale")
+	}
+	if !isOlderVersion("1.99.0", "development") || isOlderVersion("2.0.0", "development") {
+		t.Fatal("development builds should only flag recognized legacy releases")
+	}
+	for _, version := range []string{"invalid", strings.Repeat("9", 60) + ".1.0"} {
+		if _, ok := parseSemverParts(version); ok {
+			t.Errorf("accepted unreadable version %q", version)
+		}
+	}
+}
+
+func TestDoctorReadsLegacyAndScopedPluginRegistrations(t *testing.T) {
+	for _, tc := range []struct {
+		name, document   string
+		installed        bool
+		installedVersion string
+	}{
+		{"scoped records", `{"plugins":{"agent-bus@fixture":[null,{},{"version":"1.9.0"},{"version":"1.10.0"}]},"agent-bus":{"version":"3.0.0"}}`, true, "1.10.0"},
+		{"legacy direct record", `{"plugins":{},"Agent-Bus":{"version":"2.0.0"}}`, true, "2.0.0"},
+		{"legacy boolean", `{"agent-bus":true}`, true, ""},
+		{"unversioned direct record", `{"agent-bus":{}}`, true, ""},
+		{"disabled and unrelated records", `{"plugins":{"agent-bus@fixture":[]},"agent-bus":false,"agent-bus-extra":{"version":"2.0.0"}}`, false, ""},
+		{"wrong container type", `{"plugins":"invalid","agent-bus":"invalid"}`, false, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "installed_plugins.json")
+			if err := os.WriteFile(path, []byte(tc.document), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			installed, version := inspectInstalledPluginsDoc(readJSONMap(path))
+			if installed != tc.installed || version != tc.installedVersion {
+				t.Fatalf("registration = (%t, %q), want (%t, %q)",
+					installed, version, tc.installed, tc.installedVersion)
+			}
+		})
+	}
+}
+
+func TestDoctorFlagsOnlyLongRunningAgentBusProcesses(t *testing.T) {
+	for _, tc := range []struct{ command, kind, remediation string }{
+		{"/opt/cache/agent-bus/2.2.0/bin/agent-bus.exe service run", "stale_version_service", "service restart"},
+		{"nodejs /opt/cache/agent-bus/2.2.0/lib/mcp.mjs", "legacy_node", "restart the harness session"},
+		{"node.exe /opt/cache/agent-bus/2.2.0/scripts/mcp-launch.mjs", "stale_version_mcp", "restart the harness session"},
+		{"/opt/cache/agent-bus/2.2.0/bin/agent-bus 'mcp'", "stale_version_mcp", "restart the harness session"},
+		{"/opt/cache/agent-bus/2.2.0/bin/agent-bus service status", "", ""},
+		{"/opt/cache/agent-bus/2.2.0/bin/agent-bus room list", "", ""},
+		{"node /opt/cache/agent-bus/2.2.0/scripts/prepare.mjs", "", ""},
+		{"node /opt/cache/agent-bus/2.4.0/scripts/mcp-launch.mjs", "", ""},
+		{"npm test -- agent-bus service run", "", ""},
+		{"node /test/node_modules/vitest agent-bus service run", "", ""},
+		{"node /opt/cache/agent-bus/contract.test service run", "", ""},
+		{"python3 /opt/cache/agent-bus/2.2.0/worker.py", "", ""},
+	} {
+		t.Run(tc.command, func(t *testing.T) {
+			stale, found := classifyStaleProcess(1234, tc.command, "2.3.0")
+			if found != (tc.kind != "") || stale.Kind != tc.kind || !strings.Contains(stale.Fix, tc.remediation) {
+				t.Fatalf("classification = %+v, %t; want kind %q with %q", stale, found, tc.kind, tc.remediation)
+			}
+		})
 	}
 }

@@ -214,7 +214,13 @@ func (h *MultiContractSPIHandler) registerMessagingOps() {
 				continue
 			}
 			var topicPtr *string
-			if sub, ok := item["subject"].(string); ok && sub != "" {
+			// Cached rooms decode the subject as a string. Live adapters
+			// preserve the optional *string from adapters.Room.
+			sub, _ := item["subject"].(string)
+			if live, ok := item["subject"].(*string); ok && live != nil {
+				sub = *live
+			}
+			if sub != "" {
 				topicPtr = &sub
 			} else if purp, ok := item["purpose"].(string); ok && purp != "" {
 				topicPtr = &purp

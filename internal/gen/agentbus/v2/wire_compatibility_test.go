@@ -3,6 +3,7 @@ package agentbusv2
 import (
 	"testing"
 
+	"google.golang.org/protobuf/encoding/prototext"
 	"google.golang.org/protobuf/encoding/protowire"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/reflect/protoreflect"
@@ -11,6 +12,8 @@ import (
 
 type fastWireMessage interface {
 	proto.Message
+	String() string
+	Reset()
 	MarshalVT() ([]byte, error)
 	MarshalToVT([]byte) (int, error)
 	UnmarshalVT([]byte) error
@@ -126,6 +129,19 @@ func assertFastCodecInterchange(t *testing.T, source fastWireMessage) {
 			t.Fatalf("%s did not survive codec interchange", descriptor.FullName())
 		}
 	}
+	// Diagnostic consumers use the generated String method after either decoder.
+	if got, want := source.String(), (prototext.MarshalOptions{EmitUnknown: true}).Format(source); got != want {
+		t.Fatalf("generated diagnostic text does not match the standard formatter: %q", got)
+	}
+	reused := fastMessage(t, descriptor)
+	if err := reused.UnmarshalVT(fast); err != nil {
+		t.Fatal(err)
+	}
+	reused.Reset()
+	if !proto.Equal(reused, fastMessage(t, descriptor)) || reused.SizeVT() != 0 {
+		t.Fatal("reset left data in a reusable message")
+	}
+
 	clone := source.CloneMessageVT()
 	if !proto.Equal(source, clone) {
 		t.Fatal("fast clone changed the wire message")
@@ -156,6 +172,23 @@ func assertFastCodecInterchange(t *testing.T, source fastWireMessage) {
 	}
 }
 
+// Exercise encodings a newer peer can send before an older relay knows their field descriptors.
+func unknownCompatibilityFields() []byte {
+	const first = 50000
+	raw := protowire.AppendTag(nil, first, protowire.VarintType)
+	raw = protowire.AppendVarint(raw, 301)
+	raw = protowire.AppendTag(raw, first+1, protowire.Fixed32Type)
+	raw = protowire.AppendFixed32(raw, 0x80abcdef)
+	raw = protowire.AppendTag(raw, first+2, protowire.Fixed64Type)
+	raw = protowire.AppendFixed64(raw, 0xff0123456789abcd)
+	raw = protowire.AppendTag(raw, first+3, protowire.BytesType)
+	raw = protowire.AppendBytes(raw, []byte{0x00, 0xff, 0x80})
+	raw = protowire.AppendTag(raw, first+4, protowire.StartGroupType)
+	raw = protowire.AppendTag(raw, 1, protowire.BytesType)
+	raw = protowire.AppendString(raw, "legacy nested field")
+	return protowire.AppendTag(raw, first+4, protowire.EndGroupType)
+}
+
 func TestGeneratedFastCodecInterchange(t *testing.T) {
 	for _, file := range []protoreflect.FileDescriptor{
 		File_agentbus_v2_backbone_proto,
@@ -167,14 +200,36 @@ func TestGeneratedFastCodecInterchange(t *testing.T) {
 		for i := 0; i < messages.Len(); i++ {
 			descriptor := messages.Get(i)
 			t.Run(string(descriptor.Name()), func(t *testing.T) {
+				t.Run("absent_optional_message", func(t *testing.T) {
+					constructor, err := protoregistry.GlobalTypes.FindMessageByName(descriptor.FullName())
+					if err != nil {
+						t.Fatal(err)
+					}
+					absent, ok := constructor.Zero().Interface().(fastWireMessage)
+					if !ok || absent.ProtoReflect().IsValid() {
+						t.Fatal("expected an absent message implementing the generated codec")
+					}
+					if absent.SizeVT() != 0 {
+						t.Fatal("an absent optional message occupies wire space")
+					}
+					if encoded, err := absent.MarshalVT(); err != nil || encoded != nil {
+						t.Fatalf("marshal absent message = %x, %v", encoded, err)
+					}
+					buffer := []byte{0x7e}
+					if count, err := absent.MarshalToVT(buffer); err != nil || count != 0 || buffer[0] != 0x7e {
+						t.Fatalf("marshal absent message into buffer = %d, %v, %x", count, err, buffer)
+					}
+					if clone := absent.CloneMessageVT(); clone.ProtoReflect().IsValid() {
+						t.Fatal("cloning an absent optional message instantiated it")
+					}
+				})
 				t.Run("empty", func(t *testing.T) {
 					assertFastCodecInterchange(t, fastMessage(t, descriptor))
 				})
 				t.Run("all_fields_and_unknown", func(t *testing.T) {
 					message := fastMessage(t, descriptor)
 					populateWireMessage(t, message.ProtoReflect(), nil)
-					unknown := protowire.AppendTag(nil, 50000, protowire.VarintType)
-					message.ProtoReflect().SetUnknown(protowire.AppendVarint(unknown, 301))
+					message.ProtoReflect().SetUnknown(unknownCompatibilityFields())
 					assertFastCodecInterchange(t, message)
 				})
 				groups := descriptor.Oneofs()
@@ -273,5 +328,83 @@ func TestGeneratedFastCodecRejectsMalformedFields(t *testing.T) {
 				}
 			}
 		}
+	}
+}
+
+func TestGeneratedFastCodecMergesRepeatedOneofMessages(t *testing.T) {
+	for _, file := range []protoreflect.FileDescriptor{
+		File_agentbus_v2_backbone_proto, File_agentbus_v2_envelope_proto,
+		File_agentbus_v2_protocol_proto, File_agentbus_v2_rpc_proto,
+	} {
+		messages := file.Messages()
+		for i := 0; i < messages.Len(); i++ {
+			descriptor := messages.Get(i)
+			fields := descriptor.Fields()
+			for j := 0; j < fields.Len(); j++ {
+				field := fields.Get(j)
+				oneof := field.ContainingOneof()
+				if oneof == nil || oneof.IsSynthetic() || field.Kind() != protoreflect.MessageKind {
+					continue
+				}
+				t.Run(string(field.FullName()), func(t *testing.T) {
+					child := fastMessage(t, field.Message())
+					populateWireMessage(t, child.ProtoReflect(), nil)
+					payload, err := child.MarshalVT()
+					if err != nil {
+						t.Fatal(err)
+					}
+					number := protowire.Number(field.Number())
+					wire := protowire.AppendTag(nil, number, protowire.BytesType)
+					wire = protowire.AppendBytes(wire, payload)
+					wire = protowire.AppendTag(wire, number, protowire.BytesType)
+					wire = protowire.AppendBytes(wire, nil)
+					decoded := fastMessage(t, descriptor)
+					if err := decoded.UnmarshalVT(wire); err != nil {
+						t.Fatal(err)
+					}
+					choice := decoded.ProtoReflect().WhichOneof(oneof)
+					if choice != field || !proto.Equal(decoded.ProtoReflect().Get(field).Message().Interface(), child) {
+						t.Fatalf("repeated empty %s replaced previously decoded fields", field.Name())
+					}
+				})
+			}
+		}
+	}
+}
+
+func TestGeneratedEnvelopeMergesProtocolFieldMaps(t *testing.T) {
+	first := &Envelope{ProtocolFields: map[string]*FieldValue{
+		"review":  {Value: &FieldValue_StringValue{StringValue: "draft"}},
+		"attempt": {Value: &FieldValue_IntValue{IntValue: 1}},
+	}}
+	second := &Envelope{ProtocolFields: map[string]*FieldValue{
+		"review":  {Value: &FieldValue_StringValue{StringValue: "approved"}},
+		"visible": {Value: &FieldValue_BoolValue{BoolValue: true}},
+	}}
+	var encoded []byte
+	for _, frame := range []*Envelope{first, second} {
+		part, err := frame.MarshalVT()
+		if err != nil {
+			t.Fatal(err)
+		}
+		encoded = append(encoded, part...)
+	}
+	fast, standard := new(Envelope), new(Envelope)
+	if err := fast.UnmarshalVT(encoded); err != nil {
+		t.Fatal(err)
+	}
+	if err := proto.Unmarshal(encoded, standard); err != nil {
+		t.Fatal(err)
+	}
+	fields := fast.GetProtocolFields()
+	if !proto.Equal(fast, standard) || len(fields) != 3 || fields["review"].GetStringValue() != "approved" ||
+		fields["attempt"].GetIntValue() != 1 || !fields["visible"].GetBoolValue() {
+		t.Fatalf("duplicate map key lost the last value or an unrelated entry: %v", fast)
+	}
+	clone := fast.CloneVT()
+	clone.ProtocolFields["review"].Value = &FieldValue_StringValue{StringValue: "changed"}
+	delete(clone.ProtocolFields, "visible")
+	if !proto.Equal(fast, standard) {
+		t.Fatal("updating a cloned protocol field mutated the original message")
 	}
 }

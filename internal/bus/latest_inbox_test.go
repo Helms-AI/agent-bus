@@ -133,6 +133,22 @@ func TestLatestInboxPageDoesNotHideNewArrivalsOrPartialReads(t *testing.T) {
 		}
 	}
 	check(1)
+	metadata := opts
+	metadata.MetadataOnly = true
+	batch, rows, err := bc.Inbox(t.Context(), metadata)
+	if err != nil || batch == nil || len(rows) != limit {
+		t.Fatalf("metadata inbox returned %d rows, err=%v", len(rows), err)
+	}
+	last := rows[limit-1]
+	if last["id"] != ids[limit] || last["subject"] != "Update" || last["marker"] != "PROGRESS" {
+		t.Fatalf("latest metadata omitted identifiers: %v", last)
+	}
+	if _, includesBody := last["body"]; includesBody {
+		t.Fatal("metadata-only inbox disclosed the post body")
+	}
+	if batch.Messages[limit-1].Handled {
+		t.Fatal("reading latest metadata handled the message")
+	}
 	store.handledErr = buserr.New("network", "disposition unavailable")
 	if batch, rows, err := bc.Inbox(t.Context(), opts); !buserr.HasCode(err, "network") || batch != nil || rows != nil {
 		t.Fatalf("partial page returned %d rows with error %v", len(rows), err)

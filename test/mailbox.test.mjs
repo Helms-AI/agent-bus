@@ -257,3 +257,176 @@ test('KVRows.leased preserves fn error when finally release fails and KVRecordSi
   assert.equal((await a.sink.write(env)).duplicate,true);
   assert.ok(mem.opens.length >= 2);
 });
+
+test('mailbox room merges keep archive state, references and monotonic activity', async (t) => {
+  const { ctx } = mailboxFixture(t);
+  const first = ctx('alice');
+  const second = ctx('alice');
+  const name = 'review';
+  const archivedAt = '2025-01-02T00:00:00.000Z';
+  assert.equal(await first.state.getRoom(name), null);
+  assert.equal((await first.state.mergeRoom({
+    name,
+    state: 'active',
+    refs: ['initial'],
+    adapters: { local: 'local-room' },
+  })).created, true);
+  assert.equal((await second.state.mergeRoom({
+    name,
+    state: 'archived',
+    archived_at: archivedAt,
+    adapters: { nats: 'remote-room' },
+  })).created, false);
+  await first.state.mergeRoom({ name, state: 'active', archived_at: '2025-01-03T00:00:00.000Z' });
+  const archived = await second.state.getRoom(name);
+  assert.equal(archived.state, 'archived');
+  assert.equal(archived.archived_at, archivedAt);
+  assert.deepEqual(archived.adapters, { local: 'local-room', nats: 'remote-room' });
+  assert.deepEqual(archived.refs, ['initial']);
+  archived.refs.push('local-edit');
+  assert.deepEqual((await first.state.listRooms({ state: 'archived' }))[0].refs, ['initial']);
+  assert.deepEqual(await second.state.listRooms({ state: 'active' }), []);
+  await first.state.touchRoom(name, archivedAt);
+  await second.state.touchRoom(name, '2025-01-01T00:00:00.000Z');
+  assert.equal(await first.state.lastActivity(name), archivedAt);
+});
+
+test('mailbox control events and durable dispositions remain consistent across clients', async (t) => {
+  const { ctx } = mailboxFixture(t);
+  const first = ctx('alice');
+  const second = ctx('alice');
+  const events = [];
+  first.state.events = { emit: (event) => events.push(event) };
+  first.state.scrubber = {
+    redactDeep: ({ paused }) => ({ target: '[redacted]', paused }),
+  };
+
+  await first.state.setPaused('ALL', true);
+  await first.state.setPaused('local', true);
+  assert.equal(await second.state.isPaused('nats'), true);
+  await first.state.setPaused('ALL', false);
+  assert.equal(await second.state.isPaused('local'), true);
+  assert.equal(await second.state.isPaused('nats'), false);
+  assert.deepEqual(await second.state.pausedList(), ['local']);
+  await first.state.setPaused('local', false);
+  assert.deepEqual(await second.state.pausedList(), []);
+  assert.deepEqual(events.map(({ type, actor, data }) => [type, actor, data]), [
+    ['control.paused', 'alice', { target: '[redacted]', paused: true }],
+    ['control.paused', 'alice', { target: '[redacted]', paused: true }],
+    ['control.resumed', 'alice', { target: '[redacted]', paused: false }],
+    ['control.resumed', 'alice', { target: '[redacted]', paused: false }],
+  ]);
+
+  const id = (await first.router.send({
+    to: 'bob',
+    marker: 'QUESTION',
+    subject: 'Review request',
+    body: 'Are you ready?',
+  })).envelope.id;
+  assert.equal(await second.state.isTimedOut('alice', id), false);
+  assert.equal(await first.state.markTimedOut('alice', id), true);
+  assert.equal(await second.state.markTimedOut('alice', id), false);
+  assert.equal(await second.state.isTimedOut('alice', id), true);
+  assert.equal(await first.state.rejection('alice', 'local', 'cursor'), null);
+  assert.equal(await first.state.rejection('alice', 'local', 'cursor', 'invalid'), 'invalid');
+  assert.equal(await second.state.rejection('alice', 'local', 'cursor', 'changed'), 'invalid');
+});
+
+test('mailbox reconnects after a failed first open and fences duplicate ACK intents', async (t) => {
+  const { ctx, mem } = mailboxFixture(t);
+  let attempts = 0;
+  const first = ctx('alice', {
+    connectMailbox: async (...args) => {
+      attempts += 1;
+      if (attempts === 1) throw new Error('fixture broker unavailable');
+      return mem.connect(...args);
+    },
+  });
+  await assert.rejects(first.state.isPaused('local'), /fixture broker unavailable/);
+  assert.equal(await first.state.isPaused('local'), false);
+  assert.equal(attempts, 2);
+  assert.deepEqual(await first.state.health(), { ok: true, type: 'nats', agent: 'alice' });
+  assert.equal(first.state.hasEnrollPending('alice'), false);
+
+  const second = ctx('alice');
+  const id = (await first.router.send({ to: 'bob', marker: 'QUESTION', subject: 'Retry review' })).envelope.id;
+  const intent = { to: 'bob', marker: 'ACK', reply_to: id };
+  const created = await Promise.all([
+    first.state.queueAck('alice', id, intent),
+    second.state.queueAck('alice', id, intent),
+  ]);
+  assert.equal(created.filter(Boolean).length, 1);
+  assert.deepEqual(await first.state.pendingAcks('alice'), [intent]);
+  await second.state.removeAck('alice', id);
+  assert.deepEqual(await first.state.pendingAcks('alice'), []);
+});
+
+test('mailbox chooses default record backends when record type is absent', async (t) => {
+  const { ctx, config } = mailboxFixture(t);
+  delete config.record.type;
+  const remote = ctx('alice');
+  const remoteResult = await remote.router.send({
+    to: 'bob',
+    marker: 'PROGRESS',
+    subject: 'PROJ-9',
+    record: true,
+  });
+  assert.ok(await remote.sink.get(remoteResult.envelope.id));
+  assert.equal(fs.existsSync(config.record.queue_dir), false);
+
+  const offline = createContext({ config: { ...config, mailbox: undefined }, agent: 'alice' });
+  t.after(() => offline.close());
+  const offlineResult = await offline.router.send({
+    to: 'bob',
+    marker: 'PROGRESS',
+    subject: 'PROJ-9',
+    record: true,
+  });
+  assert.ok(await offline.sink.get(offlineResult.envelope.id));
+  assert.equal(fs.existsSync(config.record.queue_dir), true);
+  assert.equal(await offline.sink.get(remoteResult.envelope.id), null);
+});
+
+test('mailbox keeps detection cursors and one-shot notices consistent after a client restart', async (t) => {
+  const { ctx } = mailboxFixture(t);
+  const initial = ctx('alice');
+  await initial.state.setFloor('alice', 'local', 'first');
+  assert.equal(await initial.state.once('startup-notice'), true);
+  await initial.state.putRoom({ name: 'new-room', state: 'active', refs: ['record'] });
+
+  const reopened = ctx('alice');
+  assert.equal(await reopened.state.floor('alice', 'local'), 'first');
+  await reopened.state.advanceFloor('alice', 'local', 'first', undefined);
+  assert.equal(await reopened.state.floor('alice', 'local'), 'first');
+  await reopened.state.advanceFloor('alice', 'local', 'first', 'second');
+  await initial.state.advanceFloor('alice', 'local', 'first', 'stale');
+  assert.equal(await initial.state.floor('alice', 'local'), 'second');
+  assert.equal(await reopened.state.once('startup-notice'), false);
+
+  await reopened.state.putRoom({ name: 'new-room', adapters: { local: 'room-pointer' } });
+  await reopened.state.putRoom({ name: 'empty-room', state: 'active' });
+  assert.deepEqual((await initial.state.listRooms()).map(({ name, refs }) => [name, refs]), [
+    ['empty-room', []],
+    ['new-room', ['record']],
+  ]);
+  assert.deepEqual((await initial.state.getRoom('new-room')).adapters, { local: 'room-pointer' });
+  assert.throws(() => mailboxBuckets({ bucket: 'invalid bucket' }, 'alice'), { code: 'bad_key' });
+  await assert.rejects(initial.state.getRoom('invalid room'), { code: 'bad_key' });
+});
+
+test('a mailbox without a session identity reports health and rejects scoped reads', async (t) => {
+  const { ctx } = mailboxFixture(t);
+  const anonymous = ctx(null);
+  assert.equal((await anonymous.state.health()).agent, null);
+  await assert.rejects(anonymous.state.floor('alice', 'local'), { code: 'mailbox_identity' });
+  const events = [];
+  const first = ctx('alice', { events: { emit: (event) => events.push(event) } });
+  await first.state.setPaused('local', true);
+  assert.deepEqual(events[0].data, { target: 'local', paused: true });
+  assert.match(mailboxBuckets({}, 'alice').mailbox, /^AGENT_BUS_MAILBOX_[0-9a-f]{32}$/);
+  assert.deepEqual(await first.state.claimAnnouncements('alice', [{ group: [] }], 0), []);
+
+  await first.state.mergeRoom({ name: 'new-archive', state: 'archived' });
+  assert.deepEqual((await first.state.getRoom('new-archive')).refs, []);
+  assert.equal((await first.state.getRoom('new-archive')).archived_at, null);
+});

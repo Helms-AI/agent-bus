@@ -74,6 +74,10 @@ rl.on('line', (line) => {
       state.initialized = msg.params;
       persist();
       const c = msg.params?.config ?? {};
+      if (Object.hasOwn(c, 'initializeResponse')) {
+        reply(msg.id, c.initializeResponse);
+        return;
+      }
       if (c.badCaps) {
         reply(msg.id, { protocol_version: 1, capabilities: { replicate: false, ingest: false, rooms: false, tap: false, ui_enhance: false } });
         return;
@@ -127,6 +131,15 @@ rl.on('line', (line) => {
       return;
     }
     case 'health': {
+      if (cfg.oversizedHealth) {
+        reply(msg.id, { ok: true, detail: 'x'.repeat(2048) });
+        return;
+      }
+      if (cfg.ignoreHealth) return;
+      if (cfg.healthError) {
+        fail(msg.id, cfg.healthError, 'probe_failed');
+        return;
+      }
       reply(msg.id, { ok: true, received: state.events.length, acks: state.acks.length });
       return;
     }
@@ -178,6 +191,38 @@ function makeEnvelope(over = {}) {
 }
 
 describe('SubprocessExtension (Tier 3 Out-of-Process Protocol v1)', () => {
+  it('validates the worker timing, framing and environment options before creating a subprocess', () => {
+    const base = { name: 'fixture', command: process.execPath };
+    for (const [override, message] of [
+      [{ command: ' ' }, /non-empty command/],
+      [{ args: [1] }, /array of strings/],
+      [{ cwd: 1 }, /cwd must be a non-empty string/],
+      [{ sha256: 'invalid' }, /lowercase hex digest/],
+      [{ envVars: ['NOT A VARIABLE'] }, /valid environment variable names/],
+      [{ projection: 'metrics' }, /requires tap mode/],
+      [{ timeoutMs: Number.POSITIVE_INFINITY }, /timeoutMs must be a positive number/],
+      [{ timeoutMs: 0 }, /timeoutMs must be a positive number/],
+      [{ shutdownTimeoutMs: Number.NaN }, /shutdownTimeoutMs must be a positive number/],
+      [{ shutdownTimeoutMs: -1 }, /shutdownTimeoutMs must be a positive number/],
+      [{ maxFrameBytes: 1023 }, /maxFrameBytes must be an integer/],
+      [{ maxFrameBytes: 1024.5 }, /maxFrameBytes must be an integer/],
+      [{ maxInboundQueue: 0 }, /maxInboundQueue must be a positive integer/],
+      [{ maxInboundQueue: 1.5 }, /maxInboundQueue must be a positive integer/],
+    ]) {
+      assert.throws(() => new SubprocessExtension({ ...base, ...override }), { code: 'bad_config', message });
+    }
+    const worker = new SubprocessExtension({
+      ...base, mode: 'tap', projection: 'metrics',
+      timeout_ms: 100, timeoutMs: 200, shutdown_timeout_ms: 250,
+      max_frame_bytes: 1024, max_inbound_queue: 1,
+    });
+    assert.equal(worker.projection, 'metrics');
+    assert.equal(worker.timeoutMs, 200);
+    assert.equal(worker.shutdownTimeoutMs, 250);
+    assert.equal(worker.maxFrameBytes, 1024);
+    assert.equal(worker.maxInboundQueue, 1);
+  });
+
   it('verifies sha256 digest pin (passing match and rejecting mismatch before spawn)', async () => {
     const fx = createWorkerFixture();
     try {
@@ -221,6 +266,44 @@ describe('SubprocessExtension (Tier 3 Out-of-Process Protocol v1)', () => {
     }
   });
 
+  it('resolves explicit pins in the worker directory and rejects unusable pin targets before launch', async () => {
+    const fixture = createWorkerFixture();
+    const cwd = path.dirname(fixture.scriptPath);
+    const script = path.basename(fixture.scriptPath);
+    const settings = {
+      name: 'relative-pin', mode: 'replicate', command: process.execPath,
+      cwd, args: [script], sha256: fixture.sha256,
+      env_vars: ['WORKER_STATE_FILE'],
+      env: { ...process.env, WORKER_STATE_FILE: fixture.stateFile },
+    };
+    try {
+      for (const [override, diagnostic] of [
+        [{ args: ['--no-warnings'] }, /without a script path/],
+        [{ sha256File: 'missing.mjs' }, /could not read pinned extension target/],
+        [{ sha256File: '.' }, /not a regular file/],
+      ]) {
+        const worker = new SubprocessExtension({ ...settings, ...override });
+        try {
+          await assert.rejects(worker.start(), { code: 'digest_mismatch', message: diagnostic });
+          assert.equal((await worker.health()).code, 'process_exited');
+          assert.equal(fixture.readState(), null);
+        } finally {
+          await worker.stop();
+        }
+      }
+      const valid = new SubprocessExtension({ ...settings, sha256File: script });
+      try {
+        await valid.start();
+        assert.equal((await valid.health()).ok, true);
+        assert.equal(fixture.readState().initialized.protocol_version, SUBPROCESS_PROTOCOL_VERSION);
+      } finally {
+        await valid.stop();
+      }
+    } finally {
+      fixture.cleanup();
+    }
+  });
+
   it('isolates parent environment variables and rejects incompatible capabilities', async () => {
     const fx = createWorkerFixture();
     try {
@@ -259,6 +342,55 @@ describe('SubprocessExtension (Tier 3 Out-of-Process Protocol v1)', () => {
       );
     } finally {
       fx.cleanup();
+    }
+  });
+
+  it('reports an executable that cannot launch without leaving the worker marked running', async () => {
+    const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'bus-missing-worker-'));
+    const worker = new SubprocessExtension({
+      name: 'missing-worker',
+      mode: 'replicate',
+      command: path.join(directory, 'absent-worker'),
+      shutdown_timeout_ms: 100,
+    });
+    try {
+      await assert.rejects(worker.start(), { code: 'process_exited', message: /absent-worker/ });
+      const health = await worker.health();
+      assert.equal(health.ok, false);
+      assert.equal(health.code, 'process_exited');
+      assert.match(health.detail, /absent-worker/);
+    } finally {
+      await worker.stop();
+      fs.rmSync(directory, { recursive: true, force: true });
+    }
+  });
+
+  it('shuts down workers that return unusable handshake responses', async () => {
+    const capabilities = { replicate: true, ingest: false, rooms: true, tap: false, ui_enhance: false };
+    for (const [mode, initializeResponse, code, message] of [
+      ['replicate', [], 'bad_extension', /invalid initialize response/],
+      ['replicate', { protocol_version: 2, capabilities }, 'unsupported_protocol', /protocol_version 2/],
+      ['tap', { protocol_version: 1, capabilities }, 'bad_extension', /tap mode requires/],
+      ['bridge', { protocol_version: 1, capabilities }, 'bad_extension', /bridge mode requires/],
+    ]) {
+      const fixture = createWorkerFixture();
+      const worker = new SubprocessExtension({
+        name: 'handshake-worker',
+        mode,
+        command: process.execPath,
+        args: [fixture.scriptPath],
+        env_vars: ['WORKER_STATE_FILE'],
+        env: { ...process.env, WORKER_STATE_FILE: fixture.stateFile },
+        config: { initializeResponse },
+      });
+      try {
+        await assert.rejects(worker.start(), { code, message });
+        assert.equal(fixture.readState().shutdownCalled, true);
+        assert.equal((await worker.health()).code, 'process_exited');
+      } finally {
+        await worker.stop();
+        fixture.cleanup();
+      }
     }
   });
 
@@ -309,6 +441,130 @@ describe('SubprocessExtension (Tier 3 Out-of-Process Protocol v1)', () => {
     } finally {
       unregisterSecret(runtimeVal);
       fx.cleanup();
+    }
+  });
+
+  it('falls back to individual delivery for a worker without batches and retains deduplication', async () => {
+    const fixture = createWorkerFixture();
+    const worker = new SubprocessExtension({
+      name: 'individual-worker',
+      mode: 'replicate',
+      command: process.execPath,
+      args: [fixture.scriptPath],
+      env_vars: ['WORKER_STATE_FILE'],
+      env: { ...process.env, WORKER_STATE_FILE: fixture.stateFile },
+      config: { batch: false },
+    });
+    const first = { kind: 'post', envelope: makeEnvelope({ body: 'First delivery' }) };
+    const second = { kind: 'runtime', id: 'runtime-event', data: { count: 1 } };
+    const loop = { kind: 'post', envelope: worker.stampEnvelope(makeEnvelope()) };
+    try {
+      await assert.rejects(worker.onEvent(first), { code: 'process_exited' });
+      assert.deepEqual(await worker.pollInbound(), []);
+      await worker.start({ backbone: 'nats' });
+      assert.equal(worker.supportsBatch, false);
+      await assert.rejects(worker.onEvent(null), { code: 'bad_extension' });
+      await assert.rejects(worker.onBatch(null), { code: 'bad_extension' });
+      assert.deepEqual(await worker.onEvent(loop), { skipped: true, reason: 'loop' });
+      assert.deepEqual(await worker.onBatch([null, loop, first, first, second]), { delivered: 2 });
+      assert.deepEqual(await worker.onEvent(first), { skipped: true, duplicate: true });
+      assert.deepEqual(await worker.onBatch([first, second, loop]), { delivered: 0 });
+
+      const state = fixture.readState();
+      assert.deepEqual(state.batches, []);
+      assert.deepEqual(state.events.map(({ kind }) => kind), ['post', 'runtime']);
+      assert.equal(state.events[0].envelope.id, first.envelope.id);
+      assert.equal(state.events[1].id, second.id);
+      await worker.stop();
+      await assert.rejects(worker.onBatch([first]), { code: 'process_exited' });
+    } finally {
+      await worker.stop();
+      fixture.cleanup();
+    }
+  });
+
+  it('reports a failed health request without stopping event delivery', async () => {
+    const fixture = createWorkerFixture();
+    const marker = 'health-fixture-value-9821';
+    registerSecret(marker);
+    const worker = new SubprocessExtension({
+      name: 'health-worker',
+      mode: 'replicate',
+      command: process.execPath,
+      args: [fixture.scriptPath],
+      config: { healthError: `Probe unavailable: ${marker}` },
+    });
+    try {
+      await worker.start({ backbone: 'nats' });
+      const health = await worker.health();
+      assert.equal(health.ok, false);
+      assert.equal(health.code, 'probe_failed');
+      assert.match(health.detail, /Probe unavailable/);
+      assert.equal(health.detail.includes(marker), false);
+      assert.deepEqual(await worker.onEvent({ kind: 'post', envelope: makeEnvelope() }), { delivered: true, count: 1 });
+    } finally {
+      await worker.stop();
+      unregisterSecret(marker);
+      fixture.cleanup();
+    }
+  });
+
+  it('times out an unanswered worker health request and handles the next response', async () => {
+    const fixture = createWorkerFixture();
+    const worker = new SubprocessExtension({
+      name: 'slow-health',
+      mode: 'replicate',
+      command: process.execPath,
+      args: [fixture.scriptPath],
+      timeout_ms: 500,
+      config: { ignoreHealth: true },
+    });
+    try {
+      await worker.start();
+      const health = await worker.health();
+      assert.equal(health.ok, false);
+      assert.equal(health.code, 'timeout');
+      assert.match(health.detail, /timed out on "health"/);
+      const delivered = await worker.onEvent({ kind: 'post', envelope: makeEnvelope() });
+      assert.equal(delivered.delivered, true);
+      assert.equal(delivered.count, 1);
+    } finally {
+      await worker.stop();
+      fixture.cleanup();
+    }
+  });
+
+  it('rejects oversized outbound frames and closes workers that send oversized replies', async () => {
+    const fixture = createWorkerFixture();
+    const worker = new SubprocessExtension({
+      name: 'bounded-worker', mode: 'replicate', command: process.execPath,
+      args: [fixture.scriptPath], max_frame_bytes: 1024,
+      env_vars: ['WORKER_STATE_FILE'],
+      env: { ...process.env, WORKER_STATE_FILE: fixture.stateFile },
+      config: { oversizedHealth: true },
+    });
+    try {
+      await worker.start();
+      await assert.rejects(worker.onEvent({ kind: 'runtime', data: { detail: 'π'.repeat(800) } }), {
+        code: 'frame_too_large', message: /outbound frame/,
+      });
+      assert.deepEqual(fixture.readState().events, []);
+      const delivered = await worker.onEvent({ kind: 'runtime', id: 'small-event', data: { count: 1 } });
+      assert.equal(delivered.delivered, true);
+      await worker.ackInbound(['a'.repeat(2048)]);
+      await worker.ackInbound([null, { id: '' }, { envelope: { id: 'small-ack' } }]);
+      await worker.nackInbound(null);
+      await worker.nackInbound({ id: 'small-nack' }, 'Rejected input');
+      await worker.onEvent({ kind: 'runtime', id: 'after-notifications' });
+      assert.deepEqual(fixture.readState().acks, ['small-ack']);
+      assert.deepEqual(fixture.readState().nacks, [{ id: 'small-nack', reason: 'Rejected input' }]);
+      const health = await worker.health();
+      assert.equal(health.ok, false);
+      assert.equal(health.code, 'frame_too_large');
+      await assert.rejects(worker.onEvent({ kind: 'runtime', id: 'later-event' }), { code: 'process_exited' });
+    } finally {
+      await worker.stop();
+      fixture.cleanup();
     }
   });
 

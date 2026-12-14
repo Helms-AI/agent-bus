@@ -5,6 +5,7 @@ import (
 	"crypto/ed25519"
 	"encoding/base64"
 	"encoding/json"
+	"math"
 	"reflect"
 	"strings"
 	"testing"
@@ -18,8 +19,8 @@ import (
 	"github.com/Helms-AI/agent-bus/internal/natsutil"
 )
 
-func strPtr(s string) *string    { return &s }
-func f64Ptr(v float64) *float64  { return &v }
+func strPtr(s string) *string   { return &s }
+func f64Ptr(v float64) *float64 { return &v }
 
 func sampleHex64(ch byte) string {
 	return strings.Repeat(string(ch), 64)
@@ -1542,5 +1543,105 @@ func BenchmarkSignSignedFrameV2(b *testing.B) {
 		if _, err := UnmarshalAndVerifyFrame(wireBytes, DomainEnvelopeV2, kp.PublicKey); err != nil {
 			b.Fatal(err)
 		}
+	}
+}
+
+func TestBackboneRoomUpdatePreservesOmittedAndClearedFields(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		changes string
+	}{
+		{name: "leave previous metadata intact", changes: `{}`},
+		{name: "clear optional metadata", changes: `{"subject":null,"refs":[]}`},
+		{name: "replace metadata", changes: `{"purpose":"Review changes","subject":"Review","refs":["urn:example:review"]}`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			raw := []byte(`{"kind":"update","name":"review","seq":4,"v":2,"changes":` + tc.changes + `}`)
+			decoded, err := BackboneEventFromJSON(19, raw)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if decoded.GetSeq() != 19 || decoded.GetV() != 2 || decoded.GetCursor() != natsutil.CursorFor(19) {
+				t.Fatalf("metadata did not use the broker sequence: %v", decoded)
+			}
+			binary, err := decoded.MarshalVT()
+			if err != nil {
+				t.Fatal(err)
+			}
+			restored := new(agentbusv2.BackboneEvent)
+			if err := restored.UnmarshalVT(binary); err != nil {
+				t.Fatal(err)
+			}
+			got, err := json.Marshal(BackboneEventToMap(restored)["changes"])
+			if err != nil {
+				t.Fatal(err)
+			}
+			var wantMap, gotMap map[string]json.RawMessage
+			if err := json.Unmarshal([]byte(tc.changes), &wantMap); err != nil {
+				t.Fatal(err)
+			}
+			if err := json.Unmarshal(got, &gotMap); err != nil {
+				t.Fatal(err)
+			}
+			if !reflect.DeepEqual(gotMap, wantMap) {
+				t.Fatalf("projected changes = %s; want %s", got, tc.changes)
+			}
+		})
+	}
+}
+
+func TestProtocolFieldIntegersKeepTheirValueAcrossGoAndJSON(t *testing.T) {
+	for _, number := range []struct {
+		value any
+		want  int64
+	}{
+		{int(-42), -42}, {int8(-128), -128}, {int16(-32768), -32768},
+		{int32(math.MinInt32), math.MinInt32}, {int64(math.MinInt64), math.MinInt64},
+		{uint(42), 42}, {uint8(math.MaxUint8), math.MaxUint8}, {uint16(math.MaxUint16), math.MaxUint16},
+		{uint32(math.MaxUint32), math.MaxUint32}, {uint64(math.MaxInt64), math.MaxInt64},
+		{json.Number("9e2"), 900}, {json.Number("-9007199254740991"), -9007199254740991},
+	} {
+		encoded, err := FieldValueToProto(number.value)
+		if err != nil || FieldValueFromProto(encoded) != number.want {
+			t.Errorf("encode %T(%v) = %v, %v; want %d", number.value, number.value, encoded, err, number.want)
+		}
+	}
+	for _, value := range []any{
+		uint64(math.MaxInt64) + 1, math.NaN(), math.Inf(1), math.Inf(-1), float64(9007199254740992),
+		json.Number("-9007199254740992"), json.Number("1e400"), json.Number("2e-1"), json.Number("invalid"),
+	} {
+		if encoded, err := FieldValueToProto(value); err == nil || encoded != nil {
+			t.Errorf("unsafe numeric field %T(%v) = %v, %v; want rejection", value, value, encoded, err)
+		}
+	}
+}
+
+func TestRuntimeEventProjectionAcceptsLegacyDataAndPreservesTypes(t *testing.T) {
+	for _, tc := range []struct {
+		name, payload, want string
+	}{
+		{"structured data wins", `,"data":{"count":7,"healthy":false},"data_json":"{}"`, `{"count":7,"healthy":false}`},
+		{"legacy data", `,"data_json":"{\"count\":7,\"check\":[true,null]}"`, `{"check":[true,null],"count":7}`},
+		{"legacy invalid data", `,"data_json":"broken"`, `{}`},
+		{"legacy null data", `,"data_json":"null"`, `{}`},
+		{"no data", "", `{}`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			const header = `{"kind":"runtime","id":"review","event_type":"worker.status","tier":"runtime"`
+			decoded, err := BackboneEventFromJSON(1, []byte(header+tc.payload+"}"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			projected := BackboneEventToMap(decoded)
+			if projected["id"] != "review" || projected["event_type"] != "worker.status" || projected["tier"] != "runtime" {
+				t.Fatalf("runtime event identity was lost: %v", projected)
+			}
+			if _, hasActor := projected["actor"]; hasActor {
+				t.Fatal("an omitted actor should remain absent")
+			}
+			if got, err := json.Marshal(projected["data"]); err != nil || string(got) != tc.want {
+				t.Fatalf("projected data = %s, %v; want %s", got, err, tc.want)
+			}
+		})
 	}
 }

@@ -5,7 +5,7 @@ import path from 'node:path';
 import { describe, it } from 'node:test';
 import { inspect } from 'node:util';
 import { createAdapter } from '../lib/adapters/index.mjs';
-import { SlackAdapter, checkApiBase, cmpTs, escapeText, makeTopic, parseTopic, tsMinus, unescapeText } from '../lib/adapters/slack.mjs';
+import { SlackAdapter, checkApiBase, cmpTs, escapeText, makeTopic, parseTopic, tsMinus, tsToIso, unescapeText } from '../lib/adapters/slack.mjs';
 import { checkCapabilities } from '../lib/adapters/base.mjs';
 import { AGENTS, conformanceSuite, mk, routerConformance, routerFor } from './helpers/conformance.mjs';
 import { createContext } from '../lib/context.mjs';
@@ -1280,4 +1280,489 @@ it('persists and updates room refs via Slack metadata without leaking into inbox
     assert.deepEqual((await b.listRooms()).find((r) => r.name === 'work-slack-refs').refs, ['https://example.test/issues/7']);
     assert.deepEqual(await b.history({ address: AGENTS.b, room: 'work-slack-refs' }), []);
   } finally { await w.cleanup(); }
+});
+
+describe('Slack Web API recovery boundaries', () => {
+  const response = (data, status = 200, headers = {}) => new Response(JSON.stringify(data), { status, headers });
+
+  it('retries transient reads while leaving writes and malformed successful responses visible', async (t) => {
+    const scripted = [];
+    const requests = [];
+    const waits = [];
+    const adapter = new SlackAdapter({
+      agent: AGENTS.a, env: ENV, channel: 'agent-bus', apiBase: 'http://127.0.0.1:1/api',
+      fetchImpl: async (url, request) => {
+        requests.push({ method: new URL(url).pathname.split('/').at(-1), body: new URLSearchParams(request.body) });
+        const upcoming = scripted.shift();
+        assert.notEqual(upcoming, undefined, 'unexpected Slack HTTP call');
+        if (typeof upcoming === 'function') return upcoming();
+        return upcoming;
+      },
+      randomImpl: () => 0, sleepImpl: async (ms) => { waits.push(ms); },
+    });
+    t.after(() => adapter.close());
+    scripted.push(response({ ok: false, error: 'gateway' }, 502), new Response('upstream HTML', { status: 503 }), response({ ok: true }));
+    assert.equal((await adapter.health()).ok, true);
+    assert.deepEqual(waits.splice(0), [100, 200]);
+    scripted.push(() => { throw Error('fixture connection reset'); }, response({ ok: true }));
+    assert.equal((await adapter.health()).ok, true);
+    assert.deepEqual(waits.splice(0), [100]);
+    scripted.push(response({ ok: false, error: 'ratelimited' }), response({ ok: true }));
+    assert.equal((await adapter.health()).ok, true);
+    assert.deepEqual(waits.splice(0), [1000]);
+    scripted.push(response({ ok: false }, 500));
+    const failed = await adapter.health();
+    assert.equal(failed.code, 'slack_error');
+    assert.match(failed.detail, /http_500/);
+    scripted.push(response({ ok: false, error: 'unexpected server text with spaces' }));
+    assert.match((await adapter.health()).detail, /unknown_error/);
+    scripted.push(new Response('not JSON', { status: 200 }));
+    assert.equal((await adapter.health()).code, 'bad_response');
+    scripted.push(() => { throw undefined; });
+    await assert.rejects(adapter._api('chat.postMessage', {
+      channel: 'fixture', metadata: { fixture: true }, unfurl_links: false, optional: null,
+    }), (error) => error.code === 'network' && error.message.includes('(error)'));
+    assert.equal(requests.at(-1).body.get('metadata'), '{"fixture":true}');
+    assert.equal(requests.at(-1).body.get('unfurl_links'), 'false');
+    assert.equal(requests.at(-1).body.has('optional'), false);
+    assert.deepEqual(waits, []);
+  });
+
+  it('detects repeated cursors even when Slack omits an empty page', async (t) => {
+    const requested = [];
+    const pages = [
+      { ok: true, response_metadata: { next_cursor: 'first' } },
+      { ok: true, channels: [{ id: 'fixture' }], response_metadata: { next_cursor: 'first' } },
+    ];
+    const adapter = new SlackAdapter({
+      agent: AGENTS.a, env: ENV, apiBase: 'http://127.0.0.1:1/api',
+      fetchImpl: async (_url, options) => {
+        requested.push(new URLSearchParams(options.body).get('cursor'));
+        return response(pages.shift());
+      },
+    });
+    t.after(() => adapter.close());
+    await assert.rejects(adapter._listChannels(), { code: 'pagination_stalled' });
+    assert.deepEqual(requested, [null, 'first']);
+  });
+
+  it('keeps enrollment display fields and rejects malformed inputs before any API calls', async (t) => {
+    const iconEmoji = ':fixture:';
+    const humanTo = AGENTS.b;
+    const adapter = new SlackAdapter({
+      agent: AGENTS.a, env: ENV, displayNames: null, users: null, iconEmoji, humanTo,
+      fetchImpl: async () => assert.fail('enrollment config should not hit Slack'),
+    });
+    t.after(() => adapter.close());
+    assert.throws(() => new SlackAdapter({ agent: 'not an agent' }), { code: 'bad_config' });
+    assert.throws(() => new SlackAdapter({ name: 'not an adapter' }), { code: 'bad_config' });
+    const issued = await adapter.issue({}, { get: () => BOT });
+    assert.deepEqual(issued.config, { icon_emoji: iconEmoji, human_to: humanTo });
+    const result = await adapter.onEnroll({ agent: AGENTS.b, config: { ...issued.config, api_base: 'https://example.test' } });
+    assert.deepEqual(result.config, issued.config);
+    assert.match(result.steps[0], /the shared channel/);
+    for (const config of [
+      { users: null }, { users: [] }, { users: { fixture: false } },
+      { display_names: 'invalid' }, { display_names: { fixture: 'line\nbreak' } },
+      { icon_emoji: 'invalid' }, { human_to: 42 }, { channel: 'Invalid Channel' },
+    ]) {
+      await assert.rejects(adapter.onEnroll({ agent: AGENTS.b, config }), { code: 'grant_malformed' });
+    }
+  });
+});
+
+describe('Slack delivery and room recovery boundaries', () => {
+  it('reconciles exact recipients using historical and thread-location delivery records', async (t) => {
+    const w = await workspace();
+    t.after(w.cleanup);
+    const a = w.make(AGENTS.a);
+    const root = mk({ thread: 'fixture-reconcile' });
+    const rootLocation = await a.deliveryLocation(root);
+    assert.equal(rootLocation.threadTs, null);
+    await a.send(root, { recipients: [AGENTS.b], location: rootLocation });
+    const reply = mk({ thread: root.thread, body: 'Different envelope in the same thread' });
+    const location = await a.deliveryLocation(reply);
+    assert.ok(location.threadTs);
+    await a.send(reply, { recipients: [AGENTS.b], location });
+    const reopened = w.reopen(a);
+    for (const where of [undefined, location]) {
+      const found = await reopened.reconcileDelivery(reply, { recipients: [AGENTS.b], location: where });
+      assert.equal(found.id, reply.id);
+      assert.equal(found.duplicate, true);
+      await assert.rejects(reopened.reconcileDelivery(reply, {
+        recipients: [AGENTS.c], location: where,
+      }), { code: 'unconfirmed_recipient' });
+    }
+    assert.equal(await reopened.reconcileDelivery(mk(), { recipients: [AGENTS.b], location }), null);
+    await assert.rejects(a.send(reply, { recipients: [AGENTS.c] }), { code: 'unconfirmed_recipient' });
+    await assert.rejects(a.send(mk(), { recipients: ['bad address'] }), { code: 'bad_address' });
+    await assert.rejects(a.send(mk(), { location: { channelId: 'wrong-channel', threadTs: null } }), { code: 'room_conflict' });
+  });
+
+  it('joins a public shared channel, rejects missing destinations and blocks writes to archived rooms', async (t) => {
+    const w = await workspace({ readCacheMs: 20, stateTtlMs: 2000 });
+    t.after(w.cleanup);
+    const a = w.make(AGENTS.a);
+    const unknown = w.make(AGENTS.b, { channel: 'missing' });
+    await assert.rejects(unknown.send(mk({ from: AGENTS.b })), { code: 'no_channel' });
+    const publicChannel = w.fake.addChannel({ name: 'public-fixture', members: [] });
+    const publicAdapter = w.make(AGENTS.a, { channel: publicChannel.name });
+    const send = await publicAdapter.send(mk());
+    assert.match(send.ref, /^slack:/);
+    assert.ok(publicChannel.members.has(w.fake.ids.user));
+
+    await assert.rejects(a.createRoom({}), { code: 'bad_room_name' });
+    await assert.rejects(a.members('Not A Room'), { code: 'bad_room_name' });
+    const { room } = await a.createRoom({ name: 'fixture-archived', purpose: 'Fixture purpose', refs: ['https://example.test/sample'] });
+    await a.updateRoom({ name: room.name, purpose: 'Updated purpose' });
+    assert.deepEqual((await a.listRooms({ state: 'open' })).find(({ name }) => name === room.name).refs, room.refs);
+    const envelope = mk({ room: room.name });
+    assert.ok((await a.deliveryLocation(envelope)).channelId);
+    await a.archive(room.name);
+    await assert.rejects(a.updateRoom({ name: room.name, purpose: 'Rejected' }), { code: 'room_archived' });
+    await assert.rejects(a.send(envelope), { code: 'room_archived' });
+    await assert.rejects(w.make(AGENTS.a, { channel: null }).send(envelope, { system: true }), { code: 'room_archived' });
+    assert.match((await a.send(envelope, { system: true })).ref, /^slack:/);
+  });
+});
+
+describe('Slack inbound message and socket boundaries', () => {
+  it('respects Slack-authenticated metadata and drops unreadable or unaddressed chat', async (t) => {
+    const w = await workspace();
+    t.after(w.cleanup);
+    const user = 'U0HUMAN001';
+    const reader = w.make(AGENTS.b, { users: { person: user }, agentIds: [AGENTS.b], humanTo: null });
+    const ch = w.fake.byName('agent-bus');
+    const target = { id: ch.id, roomName: null };
+    assert.equal(await reader._decode(null, target), null);
+    assert.equal(await reader._decode({ ts: 'invalid' }, target), null);
+    assert.equal(await reader._decode({ ts: w.fake.tsNow(), subtype: 'message_deleted' }, target), null);
+    assert.equal(await reader._decode({ ts: w.fake.tsNow(), text: 'ordinary foreign bot chat', bot_id: 'B0FOREIGN' }, target), null);
+    for (const text of ['', 'person: I need help', 'person: ASK to={}']) {
+      assert.equal(await reader._decode({ ts: w.fake.tsNow(), user, text }, target), null);
+    }
+    const human = await reader._decode({ ts: w.fake.tsNow(), user, text: `@${AGENTS.b} review this` }, target);
+    assert.equal(human.envelope.from, 'person');
+    assert.equal(human.envelope.to, AGENTS.b);
+    assert.equal(human.raw.bot_id, null);
+
+    const sender = w.make(AGENTS.a);
+    const posted = mk({ body: 'Metadata fixture' });
+    await sender.send(posted);
+    const wire = ch.messages.at(-1);
+    const bodyOnly = { ...wire, user: undefined, edited: { ts: w.fake.tsNow() } };
+    const decoded = await reader._decode(bodyOnly, target);
+    assert.equal(decoded.raw.user, null);
+    assert.ok(reader.admittedAt(decoded.raw) >= Number(wire.ts) * 1000);
+    assert.ok(Number.isNaN(reader.admittedAt({ ts: 'invalid' })));
+    for (const metadata of [
+      { event_type: 'agent_bus_envelope' },
+      { event_type: 'agent_bus_envelope', event_payload: { envelope: 42 } },
+      { event_type: 'agent_bus_envelope', event_payload: { envelope: '{}' } },
+      { event_type: 'agent_bus_envelope', event_payload: { envelope: '{' } },
+    ]) {
+      assert.equal(await reader._decode({ ...wire, metadata }, target), null);
+    }
+    const legacy = structuredClone(wire);
+    legacy.metadata.event_payload.recipients = [false];
+    assert.equal((await reader._decode(legacy, target)).recipients, null);
+  });
+
+  it('drops one permanently unavailable thread and an inaccessible channel without losing other messages', async (t) => {
+    const w = await workspace();
+    t.after(w.cleanup);
+    const a = w.make(AGENTS.a);
+    const b = w.make(AGENTS.b);
+    const room = await a.createRoom({ name: 'fixture-deleted' });
+    const roomCh = w.fake.byName(room.room.name);
+    const root = mk({ thread: 'fixture-old-thread' });
+    await a.send(root);
+    await a.send(mk({ thread: root.thread }));
+    const unaffected = mk({ thread: 'fixture-unaffected' });
+    await a.send(unaffected);
+
+    const originalHistory = w.fake.m_conversations_history.bind(w.fake);
+    t.mock.method(w.fake, 'm_conversations_history', (params) => (
+      params.channel === roomCh.id ? { ok: false, error: 'channel_not_found' } : originalHistory(params)
+    ));
+    t.mock.method(w.fake, 'm_conversations_replies', () => ({ ok: false, error: 'thread_not_found' }));
+    const retained = await b.history();
+    assert.deepEqual(retained.map((item) => item.envelope.id), [root.id, unaffected.id]);
+    assert.equal((await b.history({ room: room.room.name })).length, 0);
+    assert.equal(await b._rootEnvelope(w.fake.byName('agent-bus').id, w.fake.tsNow()), null);
+  });
+
+  it('ignores unrelated socket events and closes a pending subscriber without delivery', async (t) => {
+    const w = await workspace({ pollMs: 3_600_000 });
+    t.after(w.cleanup);
+    const adapter = w.make(AGENTS.b);
+    const finish = Promise.withResolvers();
+    const calls = [];
+    t.mock.method(adapter, 'history', async (_filter, _cursor, opts = {}) => {
+      calls.push(opts);
+      if (calls.length === 1) return [];
+      return finish.promise;
+    });
+    const got = [];
+    await adapter.subscribe({ address: AGENTS.b, since: '0.000001' }, (message) => got.push(message));
+    await eventually(() => adapter.socketState === 'connected' && calls.length === 1);
+    const acknowledged = w.fake.events.acked.length;
+    w.fake.deliver({ event: { type: 'reconnect_url' } });
+    await eventually(() => w.fake.events.acked.length > acknowledged);
+    w.fake.deliver({ event: { type: 'message' } });
+    await eventually(() => calls.length === 2);
+    assert.deepEqual(calls, [{}, {}]);
+    await adapter.close();
+    finish.resolve([{ envelope: mk(), cursor: '1.000001' }]);
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.deepEqual(got, []);
+  });
+
+  it('accepts Slack Socket Mode addresses and rejects invalid destinations without exposing them', async (t) => {
+    const w = await workspace();
+    t.after(w.cleanup);
+    const adapter = w.make(AGENTS.a);
+    const urls = ['wss://socket.slack.com/fixture', 'not a URL', 'wss://foreign.example.test/private'];
+    t.mock.method(w.fake, 'm_apps_connections_open', () => ({ ok: true, url: urls.shift() }));
+    assert.equal(await adapter._socketUrl(), 'wss://socket.slack.com/fixture');
+    for (let i = 0; i < 2; i++) {
+      await assert.rejects(adapter._socketUrl(), (err) => (
+        err.fatal && err.code === 'bad_response' && !err.message.includes('private')
+      ));
+    }
+  });
+});
+
+describe('Slack room membership and metadata recovery', () => {
+  it('finishes an empty bot-created room and ignores damaged metadata from history', async (t) => {
+    const w = await workspace({ stateTtlMs: 10_000, sleepImpl: async () => {} });
+    t.after(w.cleanup);
+    const adapter = w.make(AGENTS.a);
+    const transient = w.fake.addChannel({ name: 'fixture-partial', creator: w.fake.ids.user });
+    const ref = 'https://example.test/reference';
+    const resumed = await adapter.createRoom({ name: transient.name, purpose: 'Fixture testing', refs: [ref] });
+    assert.equal(resumed.created, true);
+    assert.equal(resumed.room.purpose, 'Fixture testing');
+    assert.deepEqual(resumed.room.refs, [ref]);
+    assert.deepEqual(await adapter.members(transient.name), [{ address: AGENTS.a, status: 'member' }]);
+    for (const metadata of [
+      { event_type: 'agent_bus_member' },
+      { event_type: 'agent_bus_room_meta' },
+      { event_type: 'agent_bus_room_meta', event_payload: { refs: 'damaged JSON' } },
+    ]) w.fake.postAs({ channel: transient.id, bot_id: w.fake.ids.bot, text: 'record', metadata });
+    const reopened = w.reopen(adapter);
+    assert.deepEqual(await reopened.members(transient.name), [{ address: AGENTS.a, status: 'member' }]);
+    assert.deepEqual((await reopened.listRooms()).find((room) => room.name === transient.name).refs, [ref]);
+  });
+
+  it('refreshes invalid room caches and treats an archive completed elsewhere as success', async (t) => {
+    const w = await workspace({ stateTtlMs: 30_000 });
+    t.after(w.cleanup);
+    const a = w.make(AGENTS.a);
+    const created = await a.createRoom({ name: 'fixture-renewed' });
+    const room = w.fake.byName(created.room.name);
+    const info = w.fake.m_conversations_info.bind(w.fake);
+    let first = true;
+    t.mock.method(w.fake, 'm_conversations_info', (options) => {
+      if (options.channel === room.id && first) {
+        first = false;
+        return { ok: false, error: 'channel_not_found' };
+      }
+      return info(options);
+    });
+    assert.ok((await a.members(room.name)).some((m) => m.address === AGENTS.a));
+    assert.ok(w.fake.requests.some((r) => r.method === 'conversations.list'));
+
+    const archive = w.fake.m_conversations_archive.bind(w.fake);
+    t.mock.method(w.fake, 'm_conversations_archive', (options) => {
+      archive(options);
+      return { ok: false, error: 'already_archived' };
+    });
+    assert.equal((await a.archive(room.name)).state, 'archived');
+    room.updated = Date.now() - 20 * 24 * 60 * 60_000;
+    const reopened = w.reopen(a);
+    assert.equal((await reopened._targets()).some((target) => target.id === room.id), false);
+    assert.equal((await reopened._targets({ room: room.name })).some((target) => target.id === room.id), true);
+  });
+
+  it('keeps admission and permission failures distinct from missing optional channels', async (t) => {
+    const w = await workspace({ stateTtlMs: 1000 });
+    t.after(w.cleanup);
+    const owner = w.make(AGENTS.a);
+    const reader = w.make(AGENTS.b, { channel: 'missing' });
+    const { room } = await owner.createRoom({ name: 'fixture-shared' });
+    await owner.invite(room.name, [AGENTS.b]);
+    await reader.join(room.name);
+    const message = mk({ from: AGENTS.a, to: AGENTS.b, room: room.name });
+    await owner.send(message);
+    assert.deepEqual((await reader.history()).map((item) => item.envelope.id), [message.id]);
+
+    const invites = w.fake.m_conversations_invite.bind(w.fake);
+    t.mock.method(w.fake, 'm_conversations_invite', (params) => {
+      if (params.users === 'U0HUMAN001') return { ok: false, error: 'missing_scope' };
+      return invites(params);
+    });
+    const personas = w.make(AGENTS.a, { users: { person: 'U0HUMAN001' } });
+    await assert.rejects(personas.invite(room.name, ['person']), (error) => error.details?.slack === 'missing_scope');
+
+    const info = w.fake.m_conversations_info.bind(w.fake);
+    t.mock.method(w.fake, 'm_conversations_info', (params) => (
+      params.channel === w.fake.byName(room.name).id ? { ok: false, error: 'missing_scope' } : info(params)
+    ));
+    await assert.rejects(reader.members(room.name), (error) => error.details?.slack === 'missing_scope');
+  });
+});
+
+describe('Slack race recovery and bounded local caches', () => {
+  it('normalizes Slack room changes during posting and retains the original API failure for shared messages', async (t) => {
+    const w = await workspace();
+    t.after(w.cleanup);
+    const a = w.make(AGENTS.a);
+    const created = await a.createRoom({ name: 'fixture-post-race' });
+    const ordinary = mk();
+    const room = mk({ room: created.room.name });
+    const hook = t.mock.method(w.fake, 'm_chat_postMessage', () => ({ ok: false, error: 'is_archived' }));
+    await assert.rejects(a.send(room), { code: 'room_archived' });
+    hook.mock.restore();
+    t.mock.method(w.fake, 'm_chat_postMessage', () => ({ ok: false, error: 'channel_not_found' }));
+    await assert.rejects(a.send(room), { code: 'no_room' });
+    await assert.rejects(a.send(ordinary), (error) => error.details?.slack === 'channel_not_found');
+
+    t.mock.method(w.fake, 'm_conversations_create', () => ({ ok: false, error: 'missing_scope' }));
+    await assert.rejects(a.createRoom({ name: 'fixture-denied' }), (error) => error.details?.slack === 'missing_scope');
+    t.mock.method(w.fake, 'm_conversations_archive', () => ({ ok: false, error: 'missing_scope' }));
+    await assert.rejects(a.archive(created.room.name), (error) => error.details?.slack === 'missing_scope');
+  });
+
+  it('bounds send and thread caches and expires old roots without consulting Slack again', async (t) => {
+    const w = await workspace();
+    t.after(w.cleanup);
+    const a = w.make(AGENTS.a);
+    const channel = w.fake.byName('agent-bus');
+    for (let i = 0; i < 5000; i++) a._sent.set(`fixture-${i}`, {});
+    const now = Date.now();
+    for (let i = 0; i < 50; i++) a._noteRoot(channel.id, `1.${String(i).padStart(6, '0')}`);
+    a._roots.get(channel.id).set('1.000000', 0);
+    const sent = await a.send(mk());
+    assert.ok(a._sent.has(sent.id));
+    assert.equal(a._sent.size, 5000);
+    assert.equal(a._sent.has('fixture-0'), false);
+    const roots = a._roots.get(channel.id);
+    assert.equal(roots.size, 50);
+    assert.equal(roots.has('1.000000'), false);
+    roots.set('2.000000', now - 3 * 24 * 60 * 60_000);
+    const replies = w.fake.m_conversations_replies.bind(w.fake);
+    t.mock.method(w.fake, 'm_conversations_replies', (args) => {
+      assert.notEqual(args.ts, '2.000000', 'expired local roots should not be revisited');
+      return replies(args);
+    });
+    await a.history();
+    assert.equal(roots.has('2.000000'), false);
+  });
+
+  it('recovers supplied room metadata for an orphan without resetting its purpose or references', async (t) => {
+    const w = await workspace({ sleepImpl: async () => {} });
+    t.after(w.cleanup);
+    const a = w.make(AGENTS.a, { admins: [AGENTS.a] });
+    const orphan = w.fake.addChannel({ name: 'kept-orphan', creator: w.fake.ids.user, purpose: 'Existing purpose' });
+    const existingRef = 'https://example.test/existing';
+    w.fake.postAs({
+      channel: orphan.id, bot_id: w.fake.ids.bot, text: 'fixture metadata',
+      metadata: { event_type: 'agent_bus_room_meta', event_payload: { refs: [existingRef] } },
+    });
+    const adopted = await a.createRoom({
+      name: orphan.name, purpose: 'Do not replace existing purpose', refs: ['https://example.test/proposed'],
+    });
+    assert.equal(adopted.room.purpose, 'Existing purpose');
+    assert.deepEqual(adopted.room.refs, [existingRef]);
+
+    const ownerless = w.fake.addChannel({ name: 'ownerless-room', topic: 'agent-bus room' });
+    const updated = await a.updateRoom({ name: ownerless.name, subject: 'fixture' });
+    assert.equal(updated.owner, AGENTS.a);
+    assert.equal(updated.subject, 'fixture');
+    assert.deepEqual((await a._targets({ room: ownerless.name })).filter((target) => target.roomName).map((target) => target.roomName), [ownerless.name]);
+  });
+});
+
+describe('Slack legacy transport shapes', () => {
+  it('normalizes absent topics and timestamps without fractional parts', () => {
+    assert.equal(parseTopic(undefined), null);
+    assert.deepEqual(parseTopic('agent-bus room'), { owner: null, subject: null });
+    assert.equal(tsToIso('42'), new Date(42_000).toISOString());
+    assert.equal(cmpTs('.1', '.2'), -1);
+  });
+
+  it('uses the room ledger for old Slack posts without a recorded recipient list', async (t) => {
+    const w = await workspace();
+    t.after(w.cleanup);
+    const a = w.make(AGENTS.a);
+    const b = w.make(AGENTS.b);
+    const c = w.make(AGENTS.c);
+    const { room } = await a.createRoom({ name: 'fixture-legacy-room' });
+    await b.join(room.name);
+    const burst = mk({ from: AGENTS.a, to: room.name, room: room.name });
+    await a.send(burst, { recipients: [AGENTS.b] });
+    const channel = w.fake.byName(room.name);
+    const legacy = channel.messages.at(-1);
+    delete legacy.metadata.event_payload.recipients;
+    assert.deepEqual((await b.history({ room: room.name })).map((item) => item.envelope.id), [burst.id]);
+    assert.deepEqual(await a.history({ room: room.name }), []);
+    assert.deepEqual(await c.history({ room: room.name }), []);
+
+    const direct = mk({ to: AGENTS.b });
+    await a.send(direct);
+    delete w.fake.byName('agent-bus').messages.at(-1).metadata.event_payload.recipients;
+    assert.ok((await b.history()).some((item) => item.envelope.id === direct.id));
+    assert.equal((await c.history()).some((item) => item.envelope.id === direct.id), false);
+    await assert.rejects(a.reconcileDelivery(burst, { recipients: [AGENTS.b] }), { code: 'unconfirmed_recipient' });
+  });
+});
+
+describe('Slack sparse API responses', () => {
+  it('returns safe health details for errors without structured diagnostic fields', async (t) => {
+    const w = await workspace();
+    t.after(w.cleanup);
+    const adapter = w.make(AGENTS.a);
+    const error = new Error('fixture');
+    error.message = undefined;
+    t.mock.method(adapter, '_api', async () => { throw error; });
+    const health = await adapter.health();
+    assert.equal(health.ok, false);
+    assert.equal(health.code, 'error');
+    assert.doesNotMatch(health.detail, /\[object Object\]|Bearer/);
+  });
+
+  it('retries independently after a transient failed root lookup and never caches it as empty', async (t) => {
+    const w = await workspace();
+    t.after(w.cleanup);
+    const sender = w.make(AGENTS.a);
+    const reader = w.make(AGENTS.b, { maxRetries: 0 });
+    const envelope = mk();
+    await sender.send(envelope);
+    const ch = w.fake.byName('agent-bus');
+    const root = ch.messages.at(-1).ts;
+    w.fake.failures.push({ method: 'conversations.replies', times: 1 });
+    await assert.rejects(reader._rootEnvelope(ch.id, root), { code: 'slack_error' });
+    assert.equal((await reader._rootEnvelope(ch.id, root)).id, envelope.id);
+    t.mock.method(w.fake, 'm_conversations_replies', () => ({ ok: true }));
+    assert.equal(await reader._rootEnvelope(ch.id, w.fake.tsNow()), null);
+  });
+
+  it('reads archived rooms from older Slack projections with absent optional fields', async (t) => {
+    const w = await workspace();
+    t.after(w.cleanup);
+    const adapter = w.make(AGENTS.a);
+    const channel = w.fake.addChannel({ name: 'fixture-sparse', topic: 'agent-bus room' });
+    channel.is_archived = true;
+    delete channel.purpose;
+    delete channel.created;
+    delete channel.updated;
+    const [room] = await adapter.listRooms({ state: 'archived' });
+    assert.equal(room.name, channel.name);
+    assert.equal(room.purpose, '');
+    assert.equal(room.owner, null);
+    assert.equal(room.created_at, new Date(0).toISOString());
+    assert.ok(Number.isFinite(Date.parse(room.archived_at)));
+    assert.equal((await adapter._targets()).some((item) => item.id === channel.id), false);
+  });
 });

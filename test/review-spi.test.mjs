@@ -153,3 +153,56 @@ test('a published index can advertise new capabilities without running catalog c
   write(root, 'index.json', published);
   assert.deepEqual(reviewSpi({ root, index: indexPath }).errors, []);
 });
+
+test('catalog index shape and repeated contract identities produce distinct diagnostics', t => {
+  const root = fixture(t);
+  const catalog = catalogFixture(root);
+  const original = read(catalog, index);
+  write(catalog, index, { ...original, spiVersion: '0.1' });
+  assert.match(reviewSpi({ root, catalog }).errors.join(' '), /Expected a Harness SPI catalog/);
+
+  const first = original.items[0];
+  assert.ok(first);
+  write(catalog, index, { ...original, items: [...original.items, first] });
+  assert.match(reviewSpi({ root, catalog }).errors.join(' '), /Invalid or duplicate contract/);
+
+  write(catalog, index, { ...original, items: original.items.slice(1) });
+  assert.match(reviewSpi({ root, catalog }).errors.join(' '), /missing from the supplied catalog index/);
+});
+
+test('catalog audit rejects invalid feature metadata and reports immutable detail drift', t => {
+  const root = fixture(t);
+  const catalog = catalogFixture(root);
+  const current = read(catalog, index);
+  const voice = current.items.find(item => item.id === 'voice-profile@0.1');
+  voice.features.optional = ['not a feature name'];
+  write(catalog, index, current);
+  assert.match(reviewSpi({ root, catalog }).errors.join(' '), /Invalid optional feature/);
+  delete voice.features;
+  write(catalog, index, current);
+  assert.match(reviewSpi({ root, catalog }).errors.join(' '), /Missing optional features/);
+  voice.features = { required: [], optional: [] };
+  voice.sha256 = '0'.repeat(64);
+  write(catalog, index, current);
+  const report = reviewSpi({ root, catalog });
+  assert.equal(report.ok, false);
+  assert.match(report.errors.join(' '), /index digest differs/);
+  assert.match(report.errors.join(' '), /features disagree with the immutable contract/);
+});
+
+test('human-readable SPI review reports offline recommendations and CLI usage', t => {
+  const root = fixture(t);
+  const indexFile = path.join(root, 'index.json');
+  const report = read(catalogFixture(root), index);
+  report.items.push({ id: 'harness-catalog@1', version: '1.0.0' });
+  fs.writeFileSync(indexFile, JSON.stringify(report));
+  const usage = spawnSync(process.execPath, ['scripts/review-spi.mjs', '--help'], { encoding: 'utf8' });
+  assert.equal(usage.status, 0, usage.stderr);
+  assert.match(usage.stdout, /--catalog.*--index/);
+  const reviewed = spawnSync(process.execPath, ['scripts/review-spi.mjs', '--index', indexFile], { encoding: 'utf8' });
+  // This CLI instance reads the real lockfile and therefore diagnoses the fixture pin differences.
+  assert.equal(reviewed.status, 1, reviewed.stderr);
+  assert.match(reviewed.stderr, /index digest differs/);
+  assert.match(reviewed.stdout, /SPI review failed/);
+  assert.match(reviewed.stdout, /Review — harness-catalog@1/);
+});

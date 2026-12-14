@@ -496,7 +496,7 @@ describe('ExtensionHost v2: transactional inbound commit, push ingress & lifecyc
     const store = new MemoryExtensionStore();
     const source = {
       ...makeTrackedSource('nats'),
-      async health() { return { ok: false, detail: 'Broker unavailable' }; },
+      async health() { throw new BusError('network', 'Broker unavailable'); },
     };
     const host = new ExtensionHost({
       extensions: [
@@ -513,7 +513,7 @@ describe('ExtensionHost v2: transactional inbound commit, push ingress & lifecyc
     try {
       const health = await host.health();
       assert.equal(health.ok, false);
-      assert.deepEqual(health.backbone, { ok: false, detail: 'Broker unavailable' });
+      assert.deepEqual(health.backbone, { ok: false, code: 'network', detail: 'Broker unavailable' });
       assert.equal(health.extensions.healthy.ok, true);
       assert.deepEqual(health.extensions.paused, { ok: true, skipped: true, reason: 'paused', dlq_count: 0 });
       assert.deepEqual(health.extensions.disabled, { ok: true, skipped: true, reason: 'disabled', dlq_count: 0 });
@@ -523,6 +523,49 @@ describe('ExtensionHost v2: transactional inbound commit, push ingress & lifecyc
     } finally {
       await host.close();
     }
+  });
+
+  it('catches up when notifications are unavailable and closes a recovered subscription', async () => {
+    const source = makeTrackedSource('nats');
+    const faults = [];
+    let subscriptions = 0;
+    let closed = 0;
+    const worker = new FakeExtension({ name: 'audit', mode: 'tap' });
+    const host = new ExtensionHost({
+      extensions: [worker],
+      eventSource: {
+        ...source,
+        async subscribe() {
+          subscriptions += 1;
+          if (subscriptions === 1) throw new BusError('network', 'Notifications unavailable');
+          return { close() { closed += 1; } };
+        },
+      },
+      store: new MemoryExtensionStore(),
+      onError(fault) { faults.push(fault); },
+      pollMs: 0,
+    });
+    const first = mk({ body: 'First delivery' });
+    const second = mk({ body: 'Second delivery' });
+    source.push({ kind: 'post', envelope: first });
+    try {
+      await host.start();
+      await host.start();
+      assert.equal(subscriptions, 1);
+      assert.deepEqual(worker.events.map(({ envelope }) => envelope.id), [first.id]);
+      assert.deepEqual(faults, [{
+        extension: null, phase: 'subscribe', code: 'network', message: 'Notifications unavailable',
+      }]);
+
+      await host.stop();
+      source.push({ kind: 'post', envelope: second });
+      await host.start();
+      assert.equal(subscriptions, 2);
+      assert.deepEqual(worker.events.map(({ envelope }) => envelope.id), [first.id, second.id]);
+    } finally {
+      await host.close();
+    }
+    assert.equal(closed, 1);
   });
 
   it('closes other workers and the event source when a worker and the store reject shutdown', async () => {
@@ -604,6 +647,7 @@ describe('ExtensionHost v2: transactional inbound commit, push ingress & lifecyc
     const busEvents = new BusEventBus({ maxHistory: 20 });
     let capturedCtx = null;
     const lifecycle = [];
+    let failAck = false;
 
     class PushBridgeExtension extends BackboneExtension {
       capabilities() {
@@ -619,6 +663,7 @@ describe('ExtensionHost v2: transactional inbound commit, push ingress & lifecyc
       }
       async ackInbound(items) {
         lifecycle.push(`ack:${items.length}`);
+        if (failAck) throw new BusError('network', 'Acknowledgment unavailable');
       }
       async onPause() {
         lifecycle.push('pause');
@@ -659,6 +704,31 @@ describe('ExtensionHost v2: transactional inbound commit, push ingress & lifecyc
       assert.equal(source.published[0].envelope.protocol.sequence, 1);
       assert.deepEqual(source.published[0].meta.origin, { extension: 'push-bridge', sender_kind: 'person' });
       assert.ok(lifecycle.includes('ack:1'));
+
+      failAck = true;
+      const next = mk({ from: 'person-x', to: 'agent-a', marker: 'ASK', body: 'Second push' });
+      const item = { envelope: next, sender_kind: 'person', cursorKey: 'relay', cursor: 'second' };
+      assert.equal((await capturedCtx.emitInbound(item)).bridged, true);
+      assert.equal((await host.store.getCheckpoint('push-bridge')).cursors.relay, 'second');
+      await capturedCtx.emitInbound(item);
+      assert.equal(source.published.length, 2);
+
+      const retry = {
+        envelope: mk({ from: 'person-x', to: 'agent-a', marker: 'ASK', body: 'Retry this push' }),
+        sender_kind: 'person', cursorKey: 'relay', cursor: 'third',
+      };
+      source.setFailPublish(new BusError('network', 'Relay unavailable'));
+      assert.deepEqual(await capturedCtx.emitInbound(retry), {
+        bridged: false, reason: 'error', code: 'network',
+      });
+      assert.equal((await host.store.getCheckpoint('push-bridge')).cursors.relay, 'second');
+      assert.equal(source.published.length, 2);
+      source.setFailPublish(null);
+      failAck = false;
+      assert.equal((await capturedCtx.emitInbound(retry)).bridged, true);
+      assert.equal((await host.store.getCheckpoint('push-bridge')).cursors.relay, 'third');
+      assert.equal(source.published.length, 3);
+      assert.equal((await host.status()).extensions['push-bridge'].healthy, true);
 
       await host.pause('push-bridge');
       await host.resume('push-bridge');
@@ -940,6 +1010,27 @@ describe('ExtensionStore SPI: Memory, File, Registry & live KVExtensionStore', (
     checkExtensionStore(file, { requireSubclass: true });
   });
 
+  it('bounds passive deduplication history and the in-memory dead-letter queue per extension', async () => {
+    const store = new MemoryExtensionStore();
+    for (let i = 0; i <= 4096; i += 1) {
+      await store.markInboundSeen('audit', `message-${i}`);
+    }
+    assert.equal(await store.hasInboundSeen('audit', 'message-0'), false);
+    assert.equal(await store.hasInboundSeen('audit', 'message-1'), true);
+    assert.equal(await store.hasInboundSeen('audit', 'message-4096'), true);
+    assert.equal(await store.hasInboundSeen('relay', 'message-4096'), false);
+
+    for (let seq = 0; seq <= 1024; seq += 1) {
+      await store.addDeadLetter('audit', { id: `failed-${seq}`, event: { seq }, attempts: 1 });
+    }
+    assert.equal(await store.removeDeadLetter('audit', 'failed-0'), false);
+    assert.equal(await store.removeDeadLetter('relay', 'failed-1'), false);
+    assert.deepEqual((await store.listDeadLetters('audit', { limit: 1 })).map(({ id }) => id), ['failed-1']);
+    assert.deepEqual(await store.listDeadLetters('audit', { limit: 0 }), []);
+    assert.equal(await store.clearDeadLetters('audit'), 1024);
+    assert.equal(await store.clearDeadLetters('audit'), 0);
+  });
+
   it('lets a passive extension store inspect state without changing checkpoints, pause flags, or dead letters', async () => {
     const writer = new FileExtensionStore(tmpDir);
     const reader = new FileExtensionStore(tmpDir, { readOnly: true });
@@ -974,6 +1065,26 @@ describe('ExtensionStore SPI: Memory, File, Registry & live KVExtensionStore', (
     assert.equal(await writer.isPaused('audit'), true);
     assert.equal(await writer.hasInboundSeen('audit', 'unseen'), false);
     assert.deepEqual(await writer.listDeadLetters('audit'), [record]);
+  });
+
+  it('honors the legacy global pause file along with per-extension controls', async () => {
+    const store = new FileExtensionStore(tmpDir);
+    const legacyDir = path.join(tmpDir, 'paused');
+    fs.mkdirSync(legacyDir);
+    const legacyPause = path.join(legacyDir, 'ALL');
+    fs.writeFileSync(legacyPause, 'paused');
+    assert.equal(await store.isPaused('audit'), true);
+    assert.equal(await store.isPaused('relay'), true);
+
+    await store.setPaused('audit', true);
+    await store.setPaused('ALL', true);
+    fs.rmSync(legacyPause);
+    assert.equal(await store.isPaused('relay'), true);
+    await store.setPaused('ALL', false);
+    assert.equal(await store.isPaused('relay'), false);
+    assert.equal(await store.isPaused('audit'), true);
+    await store.setPaused('audit', false);
+    assert.equal(await store.isPaused('audit'), false);
   });
 
   it('recovers from unexpected on-disk metadata while keeping extension queues independent', async () => {

@@ -234,13 +234,22 @@ func TestUnixIPCSocketAndHybridFallback(t *testing.T) {
 		errCh <- srv.ServeSessionSocket(ctx, sockPath, env)
 	}()
 
-	// Wait briefly for socket creation
-	deadline := time.Now().Add(2 * time.Second)
-	for time.Now().Before(deadline) {
-		if _, stErr := os.Stat(boundPath); stErr == nil {
+	// The pathname becomes visible before the listener finishes securing it.
+	deadline := time.NewTimer(2 * time.Second)
+	defer deadline.Stop()
+	poll := time.NewTicker(10 * time.Millisecond)
+	defer poll.Stop()
+	for {
+		if info, statErr := os.Stat(boundPath); statErr == nil && info.Mode()&os.ModeSocket != 0 && info.Mode().Perm() == 0o600 {
 			break
 		}
-		time.Sleep(10 * time.Millisecond)
+		select {
+		case serveErr := <-errCh:
+			t.Fatalf("session socket closed before becoming ready: %v", serveErr)
+		case <-deadline.C:
+			t.Fatal("timed out waiting for the secured session socket")
+		case <-poll.C:
+		}
 	}
 
 	desc := BuildAgentMessagingDescriptor(AgentMessagingDescriptorOptions{

@@ -95,7 +95,27 @@ test('NATS fences an already-checked enqueue, rejects stale room controls and re
     // An unauthorized agent cannot install a protocol barrier via RPC.
     const stagedProof=await runtime.registry.stagedProof();
     const stagedMeta=await runtime.registry.staged();
-    await assert.rejects(a.rpc('protocol_barrier',{previous:first,next:{...stagedMeta,bundle:stagedProof.activation.bundle},staged:stagedProof}),{code:'protocol_forbidden'});
+    const proposed = { ...stagedMeta, bundle: stagedProof.activation.bundle };
+    await assert.rejects(a.rpc('protocol_barrier', { previous: first, next: proposed, staged: stagedProof }), {
+      code: 'protocol_forbidden',
+    });
+    const admin = new NatsAdapter({
+      agent: sd.identity.mailbox, principal: 'agent-d', identity: sd.identity, config: f.configs, env: sd.env,
+    });
+    try {
+      await assert.rejects(admin.rpc('protocol_barrier', { previous: first, next: proposed, staged: null }), {
+        code: 'protocol_invalid', message: /invalid staged/i,
+      });
+      await assert.rejects(admin.rpc('protocol_barrier', {
+        previous: first, next: proposed, staged: { ...stagedProof, signature: Buffer.alloc(64).toString('base64') },
+      }), { code: 'protocol_invalid', message: /signature failed verification/ });
+      await assert.rejects(admin.rpc('protocol_barrier', {
+        previous: first, next: { ...proposed, sequence: proposed.sequence + 1 }, staged: stagedProof,
+      }), { code: 'protocol_invalid', message: /invalid staged/i });
+      assert.equal((await runtime.registry.current()).revision, first.revision);
+    } finally {
+      await admin.close();
+    }
     const next=await runtime.registry.resume({actor:'agent-d',expectedRevision:first.revision});
     assert.equal(next.sequence,1);
     await f.addReplica(config);
@@ -116,6 +136,11 @@ test('NATS fences an already-checked enqueue, rejects stale room controls and re
       assert.equal(b.verifiedLegacy(inbox[0].raw),true);
       assert.equal(b.verifiedLegacy(inbox[2].raw),false);
     } finally {await raw.close();}
+    await f.stopAuthority();
+    await f.startAuthority();
+    await assert.rejects(f.adapters.a.createRoom({ name: 'without-trusted-registry' }), {
+      code: 'protocol_revision', message: /trusted protocol registry/,
+    });
   } finally {gate.resolve();await a.close();await b.close();await publisher?.close();await runtime?.close();await f.cleanup();}
 });
 

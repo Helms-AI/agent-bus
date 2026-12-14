@@ -285,9 +285,9 @@ func stripLineRanges(lines []string, ranges [][2]int) string {
 
 func parseRulesPayload(body, info string) (map[string]any, string, error) {
 	trimmed := strings.TrimSpace(body)
-	infoLower := strings.ToLower(strings.Fields(info)[0])
-	if len(strings.Fields(info)) == 0 {
-		infoLower = ""
+	infoLower := ""
+	if parts := strings.Fields(info); len(parts) > 0 {
+		infoLower = strings.ToLower(parts[0])
 	}
 	if infoLower == "yaml" || infoLower == "yml" {
 		m, err := parseStrictYAMLSubset(trimmed)

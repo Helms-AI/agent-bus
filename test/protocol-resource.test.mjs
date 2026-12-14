@@ -15,7 +15,9 @@ it('notifies live MCP subscribers and returns the newly signed instructions thro
   const cli=path.resolve(import.meta.dirname,'../scripts/agent-bus');
   const env={PATH:process.env.PATH,HOME:dir,AGENT_BUS_ROOT:path.join(dir,'bus'),AGENT_BUS_CONFIG:path.join(dir,'config.json'),AGENT_BUS_HOST:'cli',AGENT_BUS_AGENT:'owner'};
   fs.writeFileSync(env.AGENT_BUS_CONFIG,JSON.stringify({agent:'owner'}));
-  const child=spawn(process.execPath,[cli,'mcp'],{cwd:dir,env,stdio:['pipe','pipe','pipe']});
+  const coverageDirectory = process.env.NODE_V8_COVERAGE;
+  const childEnv = coverageDirectory ? { ...env, NODE_V8_COVERAGE: coverageDirectory } : env;
+  const child=spawn(process.execPath,[cli,'mcp'],{cwd:dir,env:childEnv,stdio:['pipe','pipe','pipe']});
   const ended=once(child,'close'), lines=createInterface({input:child.stdout});
   let serial=0;
   const waiting=new Map(), early=[];
@@ -64,8 +66,12 @@ it('notifies live MCP subscribers and returns the newly signed instructions thro
     assert.ok(state.agents.some(a=>a.revision===active.revision && a.status==='delivered'));
     assert.deepEqual((await request('resources/unsubscribe',params)).result,{});
   }finally {
-    child.stdin.end();child.kill();await ended;
-    fs.rmSync(dir,{recursive:true,force:true});
+    child.stdin.end();
+    try {
+      await ended;
+    } finally {
+      fs.rmSync(dir,{recursive:true,force:true});
+    }
   }
 });
 
