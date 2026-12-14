@@ -337,17 +337,23 @@ func TestThreadsCombinesInboxAndOutboxWithoutConsumingMessages(t *testing.T) {
 	check(0)
 }
 
-func TestOpenReactionStorePersistsAcrossConnections(t *testing.T) {
+func operationBrokerConfig(t *testing.T) (*config.Config, conversationRoute) {
+	t.Helper()
 	route := conversationBroker(t)
-	ctx := t.Context()
-	pool := natsutil.NewConnectionPool()
-	t.Cleanup(pool.CloseAll)
 	cfg := &config.Config{Raw: map[string]any{
 		"root": t.TempDir(),
 		"adapters": map[string]any{"nats": map[string]any{
 			"servers": route.Servers, "namespace": route.Namespace, "provision": true,
 		}},
 	}}
+	return cfg, route
+}
+
+func TestOpenReactionStorePersistsAcrossConnections(t *testing.T) {
+	cfg, _ := operationBrokerConfig(t)
+	ctx := t.Context()
+	pool := natsutil.NewConnectionPool()
+	t.Cleanup(pool.CloseAll)
 	writer, release, err := OpenReactionStore(ctx, cfg, nil, pool)
 	if err != nil {
 		t.Fatal(err)
@@ -383,16 +389,10 @@ func TestOpenReactionStorePersistsAcrossConnections(t *testing.T) {
 }
 
 func TestExtensionDiagnosticsPreferLiveLogsWithSnapshotFallback(t *testing.T) {
-	route := conversationBroker(t)
+	cfg, route := operationBrokerConfig(t)
 	ctx := t.Context()
 	pool := natsutil.NewConnectionPool()
 	t.Cleanup(pool.CloseAll)
-	cfg := &config.Config{Raw: map[string]any{
-		"root": t.TempDir(),
-		"adapters": map[string]any{"nats": map[string]any{
-			"servers": route.Servers, "namespace": route.Namespace, "provision": true,
-		}},
-	}}
 	js, _, release, err := OpenNatsJS(ctx, cfg, nil, pool)
 	if err != nil {
 		t.Fatal(err)
@@ -482,13 +482,7 @@ func TestExtensionPausePersistsWithoutNats(t *testing.T) {
 
 func TestExtensionPauseUpdatesSharedCheckpoint(t *testing.T) {
 	ctx := t.Context()
-	route := conversationBroker(t)
-	cfg := &config.Config{Raw: map[string]any{
-		"root": t.TempDir(),
-		"adapters": map[string]any{"nats": map[string]any{
-			"servers": route.Servers, "namespace": route.Namespace, "provision": true,
-		}},
-	}}
+	cfg, _ := operationBrokerConfig(t)
 	js, cc, release, err := OpenNatsJS(ctx, cfg, nil, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -534,14 +528,8 @@ func TestExtensionPauseUpdatesSharedCheckpoint(t *testing.T) {
 
 func TestExtensionDeadLettersMergeAndPurgeAcrossStores(t *testing.T) {
 	ctx := t.Context()
-	route := conversationBroker(t)
-	cfg := &config.Config{Raw: map[string]any{
-		"root": t.TempDir(),
-		"adapters": map[string]any{"nats": map[string]any{
-			"servers": route.Servers, "namespace": route.Namespace, "provision": true,
-		}},
-		"extensions": map[string]any{"relay": map[string]any{}, "audit": map[string]any{}},
-	}}
+	cfg, _ := operationBrokerConfig(t)
+	cfg.Raw["extensions"] = map[string]any{"relay": map[string]any{}, "audit": map[string]any{}}
 	pool := natsutil.NewConnectionPool()
 	t.Cleanup(pool.CloseAll)
 	remote, release, err := openNatsKVExtensionStore(ctx, cfg, nil, pool)
@@ -589,13 +577,7 @@ func TestExtensionDeadLettersMergeAndPurgeAcrossStores(t *testing.T) {
 
 func TestExtensionDeadLetterReplayUsesActiveSupervisor(t *testing.T) {
 	ctx := t.Context()
-	route := conversationBroker(t)
-	cfg := &config.Config{Raw: map[string]any{
-		"root": t.TempDir(),
-		"adapters": map[string]any{"nats": map[string]any{
-			"servers": route.Servers, "namespace": route.Namespace, "provision": true,
-		}},
-	}}
+	cfg, _ := operationBrokerConfig(t)
 	js, cc, release, err := OpenNatsJS(ctx, cfg, nil, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -644,13 +626,7 @@ func TestExtensionDeadLetterReplayUsesActiveSupervisor(t *testing.T) {
 
 func TestExtensionDeadLetterPurgeCountsSupervisorAndLocalRecords(t *testing.T) {
 	ctx := t.Context()
-	route := conversationBroker(t)
-	cfg := &config.Config{Raw: map[string]any{
-		"root": t.TempDir(),
-		"adapters": map[string]any{"nats": map[string]any{
-			"servers": route.Servers, "namespace": route.Namespace, "provision": true,
-		}},
-	}}
+	cfg, _ := operationBrokerConfig(t)
 	local := extensions.NewFileExtensionStore(filepath.Join(cfg.Root(), "state"), false)
 	t.Cleanup(func() { _ = local.Close() })
 	if _, err := local.AddDeadLetter(ctx, "relay", extensions.DeadLetterRecord{
