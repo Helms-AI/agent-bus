@@ -276,3 +276,88 @@ func TestRecordSinkAndKVExpiredLeaseReadViews(t *testing.T) {
 		})
 	}
 }
+
+func TestRecordFailureAndSkipAreConsistentAcrossBackends(t *testing.T) {
+	for _, backend := range []struct {
+		name string
+		make func(*testing.T, func() time.Time) RecordSinkSPI
+	}{
+		{name: "filesystem", make: func(t *testing.T, clock func() time.Time) RecordSinkSPI {
+			return NewRecordSink(t.TempDir(), "", clock)
+		}},
+		{name: "key value", make: func(_ *testing.T, clock func() time.Time) RecordSinkSPI {
+			return NewKVRecordSink(NewMemoryKVRows(), "", clock)
+		}},
+	} {
+		t.Run(backend.name, func(t *testing.T) {
+			ctx := t.Context()
+			now := time.Date(2026, 12, 8, 10, 0, 0, 0, time.UTC)
+			sink := backend.make(t, func() time.Time { return now })
+			create := func(subject string) string {
+				t.Helper()
+				record, err := envelope.CreateEnvelope(envelope.CreateInput{
+					From: "author", To: "reader", Marker: "EVIDENCE", Subject: subject, Body: "Review evidence",
+				})
+				if err != nil {
+					t.Fatal(err)
+				}
+				if _, err := sink.Write(ctx, record); err != nil {
+					t.Fatal(err)
+				}
+				return record.ID
+			}
+			failedID := create("PROJ-1")
+			if _, err := sink.Fail(ctx, failedID, "not yet claimed"); !buserr.HasCode(err, "not_claimed") {
+				t.Fatalf("pending record accepted failed disposition: %v", err)
+			}
+			for attempt := 1; attempt <= RecordMaxAttempts; attempt++ {
+				claimed, err := sink.Next(ctx)
+				if err != nil || claimed == nil || claimed.ID != failedID || claimed.Lease == "" {
+					t.Fatalf("claim attempt %d: %+v (%v)", attempt, claimed, err)
+				}
+				if attempt == 1 {
+					if _, err := sink.Fail(ctx, failedID, "wrong lease", "stale"); !buserr.HasCode(err, "stale_lease") {
+						t.Fatalf("failed record accepted stale lease: %v", err)
+					}
+				}
+				item, err := sink.Fail(ctx, failedID, "worker unavailable", claimed.Lease)
+				wanted := "pending"
+				if attempt == RecordMaxAttempts {
+					wanted = "failed"
+				}
+				if err != nil || item["state"] != wanted || item["last_error"] != "worker unavailable" {
+					t.Fatalf("failure %d returned incorrect disposition: %+v (%v)", attempt, item, err)
+				}
+				if count, ok := asInt(item["attempts"]); !ok || count != attempt {
+					t.Fatalf("failure %d persisted attempt count %d", attempt, count)
+				}
+			}
+			if next, err := sink.Next(ctx); err != nil || next != nil {
+				t.Fatalf("permanently failed record was eligible to claim: %+v (%v)", next, err)
+			}
+
+			if _, err := sink.Skip(ctx, "absent", "discard"); !buserr.HasCode(err, "not_claimed") {
+				t.Fatalf("missing skip response: %v", err)
+			}
+			skippedID := create("PROJ-2")
+			claimed, err := sink.Next(ctx)
+			if err != nil || claimed == nil || claimed.ID != skippedID {
+				t.Fatalf("claim to skip: %+v (%v)", claimed, err)
+			}
+			if _, err := sink.Skip(ctx, skippedID, "stale owner", "stale"); !buserr.HasCode(err, "stale_lease") {
+				t.Fatalf("skip accepted stale lease: %v", err)
+			}
+			item, err := sink.Skip(ctx, skippedID, "Duplicate evidence", claimed.Lease)
+			if err != nil || item["state"] != "done" || item["skipped"] != true || item["skipped_reason"] != "Duplicate evidence" {
+				t.Fatalf("skip did not store terminal disposition: %+v (%v)", item, err)
+			}
+			done, err := sink.List(ctx, "done")
+			if err != nil || len(done) != 1 || done[0]["id"] != skippedID {
+				t.Fatalf("completed list lost skipped record: %+v (%v)", done, err)
+			}
+			if next, err := sink.Next(ctx); err != nil || next != nil {
+				t.Fatalf("skip left the record eligible to claim: %+v (%v)", next, err)
+			}
+		})
+	}
+}
