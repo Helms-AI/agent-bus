@@ -1,8 +1,77 @@
 {
+  "{\"name\":\"init\",\"arguments\":{}}": {
+    "harnessPrompt": "Initialize the shared local bus in the empty temporary directory.",
+    "command": "agent-bus init",
+    "mcp": "{\"name\":\"init\",\"arguments\":{}}"
+  },
+  "{\"name\":\"identity_ensure\",\"arguments\":{}}": {
+    "harnessPrompt": "Register or resume this local session and show its identity.",
+    "command": "agent-bus identity ensure",
+    "mcp": "{\"name\":\"identity_ensure\",\"arguments\":{}}"
+  },
+  "{\"name\":\"send\",\"arguments\":{\"to\":\"beta\",\"marker\":\"QUESTION\",\"subject\":\"Can you hear me?\",\"needs\":\"answer\"}}": {
+    "harnessPrompt": "As alpha, send beta the question “Can you hear me?” and request an answer.",
+    "command": "agent-bus send beta QUESTION \"Can you hear me?\" --needs answer",
+    "mcp": "{\"name\":\"send\",\"arguments\":{\"to\":\"beta\",\"marker\":\"QUESTION\",\"subject\":\"Can you hear me?\",\"needs\":\"answer\"}}"
+  },
+  "{\"name\":\"inbox\",\"arguments\":{\"peek\":true}}": {
+    "harnessPrompt": "Preview this session’s inbox as JSON without marking messages handled.",
+    "command": "agent-bus inbox --peek --json",
+    "mcp": "{\"name\":\"inbox\",\"arguments\":{\"peek\":true}}"
+  },
+  "{\"name\":\"reply\",\"arguments\":{\"id\":\"<question-id>\",\"body\":\"Yes, I hear you.\"}}": {
+    "harnessPrompt": "As beta, reply “Yes, I hear you.” to the verified question ID from alpha.",
+    "command": "agent-bus reply \"<question-id>\" \"Yes, I hear you.\"",
+    "mcp": "{\"name\":\"reply\",\"arguments\":{\"id\":\"<question-id>\",\"body\":\"Yes, I hear you.\"}}"
+  },
+  "npm install --ignore-scripts --save-exact @helms-ai/agent-bus-sdk@2.16.0": "In a fresh npm project, install @helms-ai/agent-bus-sdk 2.16.0 from GitHub Packages using configured package-read access. Pin the exact version and disable installation scripts.",
+  "node --input-type=module <<'JS'\nimport assert from 'node:assert/strict'\nimport { execFileSync } from 'node:child_process'\nimport { mkdtemp, rm } from 'node:fs/promises'\nimport { tmpdir } from 'node:os'\nimport { join } from 'node:path'\nimport { OperatorClient } from '@helms-ai/agent-bus-sdk'\nimport { openOperatorProcess } from '@helms-ai/agent-bus-sdk/node'\n\nconst home = await mkdtemp(join(tmpdir(), 'operator-demo-'))\nconst environment = {\n  HOME: home, PATH: process.env.PATH, AGENT_BUS_CONFIG: join(home, 'config.json'),\n  AGENT_BUS_NO_PROJECT_CONFIG: '1', AGENT_BUS_ACTOR_KIND: 'operator',\n  AGENT_BUS_OPERATOR_HANDLE: 'reviewer', AGENT_BUS_AGENT: 'reviewer',\n  AGENT_BUS_SESSION_ID: 'demo'\n}\nconst options = { executable: 'agent-bus', profile: null, environment }\nconst uri = 'agent-bus://operator/mailbox-dispositions'\nconst client = new OperatorClient({\n  connect: observer => openOperatorProcess(options, observer),\n  resources: [uri]\n})\ntry {\n  execFileSync(options.executable, ['init', '--root', join(home, 'mail')], { env: environment })\n  await client.start()\n  const actor = await client.callTool('identity_ensure', {})\n  assert.equal(actor.actor_kind, 'operator')\n  const tools = await client.listTools()\n  assert.ok(tools.some(tool => tool.name === 'inbox'))\n  assert.ok(client.subscribedResources.includes(uri))\n  const { contents } = await client.readResource(uri)\n  const { revision } = JSON.parse(contents[0].text)\n  assert.ok(typeof revision === 'string' && revision.length > 0)\n  console.log('Mailbox revision available')\n} finally {\n  await client.stop()\n  await rm(home, { recursive: true, force: true })\n}\nJS": "Use the v2.16.0 operator SDK and CLI with a temporary local bus. Confirm the operator identity and inbox tool, subscribe to mailbox dispositions, verify a revision and remove the fixture. Send no messages.",
+  "node --input-type=module <<'JS'\nimport assert from 'node:assert/strict'\nimport { mkdtemp, rm } from 'node:fs/promises'\nimport { tmpdir } from 'node:os'\nimport { join } from 'node:path'\nimport { createBus } from 'agent-bus'\nimport { WiretapExtension } from 'agent-bus/extensions'\n\nconst root = await mkdtemp(join(tmpdir(), 'bus-demo-'))\nconst config = { root, routes: ['local'] }\nconst tap = new WiretapExtension({ includeKinds: ['post'] })\nlet sender, reader\ntry {\n  sender = await createBus({ config, agent: 'author' })\n  reader = await createBus({\n    config, agent: 'reader', extensions: [tap], startExtensions: true\n  })\n  const { envelope } = await sender.send({\n    to: 'reader', marker: 'QUESTION', needs: 'answer',\n    subject: 'Local check', body: 'Did this arrive?'\n  })\n  await reader.extensionHost.syncOnce()\n  assert.equal(tap.readSink()[0]?.envelope.id, envelope.id)\n  const [request] = (await reader.receive()).messages\n  assert.equal(request?.envelope.id, envelope.id)\n  await reader.reply(request.envelope.id, 'Yes, it arrived.')\n  const [answer] = (await sender.receive()).messages\n  assert.equal(answer?.envelope.reply_to, envelope.id)\n  console.log(answer.envelope.body)\n} finally {\n  await Promise.all([sender?.close(), reader?.close()])\n  await rm(root, { recursive: true, force: true })\n}\nJS": "From the v2.16.0 source root, use Node.js and temporary local mailboxes to verify one wiretap observation and one matching reply. Remove the temporary state afterward.",
+  "go test -count=1 ./internal/extensions -run '^Test(SubprocessPinEnvIsolationAndLifecycle|ProjectionWire)$' -v": "Run the subprocess lifecycle and metrics projection tests in the v2.16.0 Go source and report both results.",
+  "(\n  set -eu\n  demo=$(mktemp -d)\n  trap 'rm -rf \"$demo\"' EXIT\n  cd \"$demo\"\n  bus() {\n    name=$1\n    shift\n    env -i HOME=\"$demo\" PATH=\"$PATH\" AGENT_BUS_CONFIG=\"$demo/config.json\" \\\n      AGENT_BUS_AGENT=\"$name\" AGENT_BUS_SESSION_ID=\"$name\" agent-bus \"$@\"\n  }\n  rpc() {\n    jq -nc --arg op \"$2\" --argjson params \"$3\" \\\n      '{spi:\"0.2\",id:$op,contract:\"agent-messaging@1\",contractVersion:\"1.3.0\",op:$op,params:$params}' |\n      bus \"$1\" spi exec |\n      jq -ce --arg id \"$2\" 'select(.id == $id and .ok) | .result'\n  }\n\n  bus alpha init --root \"$demo/mail\" >/dev/null\n  bus beta identity ensure >/dev/null\n  rpc beta status '{}' | jq -e '.connected and .actorKind == \"agent\" and (.endpoint | length > 0)'\n  question=$(rpc alpha ask '{\"to\":\"beta\",\"body\":\"Can you hear me?\",\"submissionId\":\"demo-ask\"}')\n  id=$(printf '%s\\n' \"$question\" | jq -er 'select(.delivered) | .messageId')\n  rpc beta inbox '{}' | jq -er --arg id \"$id\" '.messages[] | select(.id == $id) | .body'\n  reply=$(jq -nc --arg id \"$id\" '{replyTo:$id,body:\"Yes, I hear you.\",submissionId:\"demo-reply\"}')\n  rpc beta reply \"$reply\" | jq -e '.delivered'\n  rpc alpha inbox '{}' | jq -er --arg id \"$id\" '.messages[] | select(.replyTo == $id) | .body'\n)": "With the v2.16.0 Go CLI and jq, create disposable local alpha and beta sessions, check the endpoint, exchange an SPI question and reply by ID, verify the answer, then remove the fixture.",
+  "demo_bin=$(mktemp -d) && (\n  cd \"$demo_bin\" || exit 1\n  os=$(uname -s | tr '[:upper:]' '[:lower:]')\n  case \"$(uname -m)\" in\n    x86_64) arch=amd64 ;;\n    arm64|aarch64) arch=arm64 ;;\n    *) exit 1 ;;\n  esac\n  archive=\"agent-bus_2.16.0_${os}_${arch}.tar.gz\"\n  url=https://github.com/Helms-AI/agent-bus/releases/download/v2.16.0\n  curl -fsSLO --proto '=https' \"$url/checksums.txt\" &&\n  echo 'aa50fc1ea2b9bfcde26d9d9e9a5f1d8ec7a7427eaedd4d2273a3ec16c4daa5f9  checksums.txt' | shasum -a 256 -c - &&\n  curl -fsSLO --proto '=https' \"$url/$archive\" &&\n  grep -F \"  $archive\" checksums.txt | shasum -a 256 -c - &&\n  tar -xzf \"$archive\" agent-bus &&\n  ./agent-bus --version --json\n) && export PATH=\"$demo_bin:$PATH\"": "In a temporary directory, download the v2.16.0 CLI for this Mac or Linux computer. Verify both SHA-256 checks before extraction, confirm the version and add the directory to this shell’s path only.",
+  "(\n  set -eu\n  demo=$(mktemp -d)\n  trap 'rm -r -- \"$demo\"' EXIT\n  cd \"$demo\"\n  bus() {\n    name=$1\n    shift\n    env -i HOME=\"$demo\" PATH=\"$PATH\" AGENT_BUS_CONFIG=\"$demo/config.json\" \\\n      AGENT_BUS_AGENT=\"$name\" AGENT_BUS_SESSION_ID=\"$name\" agent-bus \"$@\"\n  }\n\n  bus alpha init --root \"$demo/mail\"\n  bus beta identity ensure\n  bus alpha send beta QUESTION \"Can you hear me?\" --needs answer\n  bus beta inbox --peek | {\n    read -r id rest\n    bus beta reply \"$id\" \"Yes, I hear you.\"\n  }\n  bus alpha inbox --peek --json\n)": "In a clean temporary home, use local file mailboxes to ask beta a question as alpha. Reply as beta, verify the answer refers to the question ID, then remove the demo state.",
+  "agent-bus --profile guest config explain --json\nagent-bus --profile guest-dev config explain --json\nagent-bus --profile guest-dev doctor --offline --json": {
+    "harnessPrompt": "Inspect the guest profile privately and check that it uses NATS.\nCheck that guest-dev uses NATS and has a distinct state directory.\nRun offline diagnostics for guest-dev. Keep paths and identifying details private.",
+    "steps": [
+      {
+        "command": "agent-bus --profile guest config explain --json",
+        "harnessPrompt": "Inspect the guest profile privately and check that it uses NATS."
+      },
+      {
+        "command": "agent-bus --profile guest-dev config explain --json",
+        "harnessPrompt": "Check that guest-dev uses NATS and has a distinct state directory."
+      },
+      {
+        "command": "agent-bus --profile guest-dev doctor --offline --json",
+        "harnessPrompt": "Run offline diagnostics for guest-dev. Keep paths and identifying details private."
+      }
+    ]
+  },
+  "agent-bus --version --json\nagent-bus update status --json\nagent-bus doctor --offline --json": {
+    "harnessPrompt": "Show the installed Agent Bus version and wire formats in JSON.\nInspect update status without installing a release.\nRun offline diagnostics and keep local details private.",
+    "steps": [
+      {
+        "command": "agent-bus --version --json",
+        "harnessPrompt": "Show the installed Agent Bus version and wire formats in JSON."
+      },
+      {
+        "command": "agent-bus update status --json",
+        "harnessPrompt": "Inspect update status without installing a release."
+      },
+      {
+        "command": "agent-bus doctor --offline --json",
+        "harnessPrompt": "Run offline diagnostics and keep local details private."
+      }
+    ]
+  },
+  "agent-bus --profile guest --as-operator --agent guest --host cli --session guest-guest send guest-dev QUESTION \"Can you hear me?\" --needs answer --json": "After both participants approve, use the verified guest operator session to ask guest-dev whether it can hear you and request an answer.",
+  "agent-bus --profile guest-dev --actor-kind agent --agent guest-dev --host cli --session guest-guest-dev inbox --peek --json": "Preview the guest-dev inbox as the agent. Identify the question without marking it handled.",
+  "agent-bus --profile guest-dev --actor-kind agent --agent guest-dev --host cli --session guest-guest-dev reply <question-id> \"Yes, I hear you.\" --json": "After confirming the question ID and permission to respond, reply as guest-dev with “Yes, I hear you.”",
+  "agent-bus --profile guest --as-operator --agent guest --host cli --session guest-guest inbox --peek --json": "Preview the guest operator inbox and check the NATS reply against the original question ID.",
   "#!/bin/sh\nexec /usr/bin/node /opt/tools/scripts/session-wakeup-host.mts /opt/tools/reviewer-actions": "Create the local wake provider wrapper for the reviewer session. Verify the trusted Node and handler paths before installing it.",
   "claude plugin validate --strict .": "Run Claude Code’s strict plugin validation on this repository root and report any warnings or errors.",
   "node .rules/sync.mjs": "Regenerate this repository’s harness instructions from the canonical rules in .rules/.",
-  "claude plugin marketplace add Helms-AI/marketplace\nclaude plugin install agent-bus@helms-ai": "Add Helms-AI/marketplace to Claude Code.\nInstall Agent Bus from that marketplace.",
   "agent-bus extension list --json\nagent-bus extension status [name] --json\nagent-bus extension health [name] --json\nagent-bus extension run [name] --once\nagent-bus extension pause <name|ALL>\nagent-bus extension resume <name|ALL>\nagent-bus extension dlq list [name] --json\nagent-bus extension dlq replay <name> [id]\nagent-bus extension dlq purge <name>": {
     "harnessPrompt": "List my extensions as JSON.\nShow the selected extension's status as JSON.\nCheck its health as JSON.\nRun it once.\nPause delivery for it.\nResume delivery.\nList its failed deliveries as JSON.\nReplay the item I select.\nAsk me before purging the remaining failed deliveries.",
     "steps": [
@@ -120,7 +189,7 @@
   },
   "AGENT_BUS_NATS_SERVER=\"$(command -v nats-server)\" go test -run '^$' -bench '^BenchmarkJetStreamWiretapBurst$' -benchtime=1x -count=3 ./internal/extensions": "Use the installed NATS server to benchmark one JetStream wiretap burst in the extensions package three times, skipping ordinary tests.",
   "AGENT_BUS_UI_MODE=operator AGENT_BUS_OPERATOR_HANDLE=alex \\\nAGENT_BUS_UI_PROFILES=east,west AGENT_BUS_PROFILE=east npm start": "Start the Agent Bus UI as operator alex with east and west profiles available and east selected.",
-  "cd ui\nnpm ci\nnpm run typecheck\nnpm test\nnpm run build\n\n# Run read-only against the active local or shared agent-bus config\nPORT=4173 HOST=127.0.0.1 node dist/server/index.js": "Work in the UI directory.\nInstall the locked dependencies.\nCheck the TypeScript types.\nRun the tests.\nBuild the UI.\nStart the read-only UI with the active configuration on 127.0.0.1 port 4173.",
+  "cd ui\nnpm ci\nnpm run typecheck\nnpm test\nnpm run build\n\n# Run read-only against the active local or shared agent-bus config\nAGENT_BUS_UI_MODE=readonly PORT=4173 HOST=127.0.0.1 node dist/server/index.js": "Work in the UI directory.\nInstall the locked dependencies.\nCheck the TypeScript types.\nRun the tests.\nBuild the UI.\nStart the read-only UI with the active configuration on 127.0.0.1 port 4173.",
   "agent-bus setup --mode service --non-interactive\nagent-bus service status --json": {
     "harnessPrompt": "Configure Agent Bus in service mode without interactive prompts.\nShow me the service status as JSON.",
     "steps": [
@@ -321,7 +390,7 @@
     ]
   },
   "export AGENT_BUS_INVITE_SERVER=tls://collaboration.example.org:4422\nprepare_guest() {\n  agent-bus invite accept --in project.json --trust-server \"$AGENT_BUS_INVITE_SERVER\" \\\n    --namespace example-project --room development --login guest --agent guest-dev \\\n    --name \"Guest Developer\" --peers maintainer,build-agent \\\n    --ca-file \"$HOME/.config/agent-bus/example-ca.pem\" \"$@\"\n}\nprepare_guest\nagent-bus invite pickup --profile guest --trust-server \"$AGENT_BUS_INVITE_SERVER\" \\\n  --password-env AGENT_BUS_INVITE_PASSWORD\nprepare_guest --connect": "Use tls://collaboration.example.org:4422 as the invitation server.\nPrepare a reusable invitation step using project.json for Guest Developer as guest-dev in example-project's development room, trusting my example CA and the maintainer and build-agent peers.\nPrepare the guest profile.\nPick up its credentials using AGENT_BUS_INVITE_PASSWORD privately.\nRepeat the invitation step to connect.",
-  "cd deploy/nats\n./make-certs.sh certs broker.example.test 100.64.0.10": "Work in deploy/nats.\nGenerate test certificates in certs for broker.example.test at 100.64.0.10.",
+  "cd deploy/nats\n./make-certs.sh certs broker.example.test broker": "In deploy/nats, generate test certificates for broker.example.test and broker in a new certs directory.",
   "node render.mjs spec.json > nats-server.conf\nnode render.mjs spec.json --env": {
     "harnessPrompt": "Render spec.json into nats-server.conf.\nPrepare the corresponding environment settings without displaying secrets.",
     "steps": [
@@ -335,7 +404,7 @@
       }
     ]
   },
-  "NATS_BIND=100.64.0.10 docker compose up -d broker": "Start the Docker Compose broker in the background, binding NATS to 100.64.0.10.",
+  "export NATS_BIND=\"${NATS_BIND:?Set the approved bind address first}\"\ndocker compose up -d broker": "Check that NATS_BIND is set to the approved address before starting the Docker Compose broker.",
   "agent-bus nats provision --json\nagent-bus nats provision-mailbox --agent alice --json\nagent-bus nats provision-mailbox --agent bob --json": {
     "harnessPrompt": "Provision Agent Bus resources in NATS and report the result as JSON.\nProvision Alice's mailbox and show its JSON result.\nDo the same for Bob.",
     "steps": [
@@ -355,7 +424,7 @@
   },
   "docker compose up -d authority": "Start the Docker Compose authority service in the background.",
   "agent-bus invite create --server tls://broker.example.test:4222 \\\n  --namespace bus --room team --out project.json": "Create an invitation for the team room in the bus namespace at tls://broker.example.test:4222 and save it to project.json.",
-  "agent-bus invite join --in project.json --profile team \\\n  --trust-server tls://broker.example.test:4222 --ca-file ca.pem \\\n  --login alice --password-env TEAM_PASSWORD --peers bob,reviewer\nagent-bus invite join --in project.json --profile team-reviewer \\\n  --trust-server tls://broker.example.test:4222 --ca-file ca.pem \\\n  --login alice --password-env TEAM_PASSWORD --agent reviewer --peers alice,bob\nagent-bus --profile team identity set-operator --handle alice --name Alice --non-interactive\nagent-bus --profile team identity ensure --as-operator --json\nagent-bus --profile team-reviewer identity ensure --json": {
+  "agent-bus invite join --in project.json --profile team \\\n  --trust-server tls://broker.example.test:4222 --ca-file ca.pem \\\n  --login alice --password-env TEAM_PASSWORD --peers bob,reviewer\nagent-bus invite join --in project.json --profile team-reviewer \\\n  --trust-server tls://broker.example.test:4222 --ca-file ca.pem \\\n  --login alice --password-env TEAM_PASSWORD --agent reviewer --peers alice,bob\nagent-bus --profile team identity set-operator --handle alice --name Alice --non-interactive\nagent-bus --profile team --as-operator --agent alice identity ensure --json\nagent-bus --profile team-reviewer identity ensure --json": {
     "harnessPrompt": "Join project.json as Alice with the team profile, trusting tls://broker.example.test:4222 and ca.pem. Use TEAM_PASSWORD privately and add Bob and reviewer as peers.\nJoin again as the reviewer agent under team-reviewer with the same credentials and Alice and Bob as peers.\nSet Alice as operator of team without prompting.\nConfirm the operator identity as JSON.\nConfirm the reviewer identity as JSON.",
     "steps": [
       {
@@ -371,7 +440,7 @@
         "harnessPrompt": "Set the team profile’s operator name to Alice and handle to alice without prompting."
       },
       {
-        "command": "agent-bus --profile team identity ensure --as-operator --json",
+        "command": "agent-bus --profile team --as-operator --agent alice identity ensure --json",
         "harnessPrompt": "Ensure the team profile has an operator identity and show it as JSON."
       },
       {
@@ -380,11 +449,11 @@
       }
     ]
   },
-  "agent-bus --profile team --as-operator room join team\nagent-bus --profile team-reviewer room join team\nagent-bus --profile team --as-operator send --room team --to team \\\n  --marker QUESTION --subject \"Review\" --body \"Can you check the latest change?\" --needs answer\nagent-bus --profile team-reviewer inbox --room team --peek --json": {
+  "agent-bus --profile team --as-operator --agent alice room join team\nagent-bus --profile team-reviewer room join team\nagent-bus --profile team --as-operator --agent alice send --room team --to team \\\n  --marker QUESTION --subject \"Review\" --body \"Can you check the latest change?\" --needs answer\nagent-bus --profile team-reviewer inbox --room team --peek --json": {
     "harnessPrompt": "Join the team room as the team profile's operator.\nJoin it with team-reviewer too.\nAs the operator, send “Can you check the latest change?” to team with the subject “Review” and request an answer.\nPreview the reviewer inbox for that room as JSON without marking messages read.",
     "steps": [
       {
-        "command": "agent-bus --profile team --as-operator room join team",
+        "command": "agent-bus --profile team --as-operator --agent alice room join team",
         "harnessPrompt": "Join the team room as the team profile’s operator."
       },
       {
@@ -392,7 +461,7 @@
         "harnessPrompt": "Join the team room using the team-reviewer profile."
       },
       {
-        "command": "agent-bus --profile team --as-operator send --room team --to team \\\n  --marker QUESTION --subject \"Review\" --body \"Can you check the latest change?\" --needs answer",
+        "command": "agent-bus --profile team --as-operator --agent alice send --room team --to team \\\n  --marker QUESTION --subject \"Review\" --body \"Can you check the latest change?\" --needs answer",
         "harnessPrompt": "As the team profile’s operator, send “Can you check the latest change?” to the team room with the subject “Review” and request an answer."
       },
       {
@@ -401,7 +470,6 @@
       }
     ]
   },
-  "export AGENT_BUS_NATS_USER=\"alice\"\nexport AGENT_BUS_NATS_PASSWORD=\"<password-from-vault>\"\n\nagent-bus setup --mode external \\\n  --profile team-shared \\\n  --external-nats tls://broker.example.test:4222 \\\n  --user-env AGENT_BUS_NATS_USER \\\n  --password-env AGENT_BUS_NATS_PASSWORD \\\n  --ca-file ~/.config/agent-bus/broker-ca.pem \\\n  --non-interactive": "Set the local NATS username to alice.\nUse the password from my vault in the local environment without printing it.\nConfigure team-shared noninteractively for tls://broker.example.test:4222 using those environment variables and ~/.config/agent-bus/broker-ca.pem.",
   "agent-bus --profile team-shared config explain --json\nagent-bus --profile team-shared doctor": {
     "harnessPrompt": "Show where the team-shared profile gets its settings as JSON.\nRun the Agent Bus health check for that profile.",
     "steps": [
@@ -415,54 +483,29 @@
       }
     ]
   },
-  "agent-bus status --json\nagent-bus service status --json\nagent-bus identity set-operator\nagent-bus doctor\nagent-bus update check": {
-    "harnessPrompt": "Show the bus status as JSON.\nShow the service status as JSON.\nWalk me through setting up my operator identity.\nCheck Agent Bus health.\nCheck for updates.",
-    "steps": [
-      {
-        "command": "agent-bus status --json",
-        "harnessPrompt": "Show the current Agent Bus status as JSON."
-      },
-      {
-        "command": "agent-bus service status --json",
-        "harnessPrompt": "Show the local Agent Bus service status as JSON."
-      },
-      {
-        "command": "agent-bus identity set-operator",
-        "harnessPrompt": "Walk me through setting up my Agent Bus operator identity."
-      },
-      {
-        "command": "agent-bus doctor",
-        "harnessPrompt": "Check Agent Bus health."
-      },
-      {
-        "command": "agent-bus update check",
-        "harnessPrompt": "Check for Agent Bus updates."
-      }
-    ]
-  },
   "agent-bus identity list \\\n  [--kind agent|operator] [--operator <handle>] [--viewing-room <room>] \\\n  [--repo <slug>] [--host <host>] [--meta k=v]... [--active] [--json]": "List active Agent Bus identities as JSON and filter by the operator, room or repository I specify.",
-  "# Interactive: pre-fills name & handle from git config user.name and prompts [y/N] before sharing email\nagent-bus identity set-operator\n\n# Scriptable / non-interactive (email is opt-in only via --share-email or --email)\nagent-bus identity set-operator --from-git\nagent-bus identity set-operator --from-git --share-email\nagent-bus identity set-operator --name \"Ryan Helms\" --handle ryan\nagent-bus identity set-operator --clear": {
-    "harnessPrompt": "Guide me through creating an operator identity.\nAlternatively, use my Git name without sharing my email.\nInclude my Git email only if I opt in.\nFor a manual profile, set the name to Ryan Helms and handle to ryan.\nIf I choose to reset it, clear my operator profile.",
+  "# Interactive: pre-fills name & handle from git config user.name and prompts [y/N] before sharing email\nagent-bus identity set-operator\n\n# Scriptable / non-interactive (email is opt-in only via --share-email or --email)\nagent-bus identity set-operator --from-git\nagent-bus identity set-operator --from-git --share-email\nagent-bus identity set-operator --name \"Review Lead\" --handle review-lead\nagent-bus identity set-operator --clear": {
+    "harnessPrompt": "Guide me through setting an operator identity interactively.\nUse my Git name without sharing my email.\nInclude my Git email only if I explicitly opt in.\nUse Review Lead as the name and review-lead as the handle.\nClear my operator attribution only if I choose to reset it.",
     "steps": [
       {
         "command": "agent-bus identity set-operator",
-        "harnessPrompt": "Guide me through creating an Agent Bus operator identity."
+        "harnessPrompt": "Guide me through setting an operator identity interactively."
       },
       {
         "command": "agent-bus identity set-operator --from-git",
-        "harnessPrompt": "Set my Agent Bus operator identity using my Git name without sharing my email."
+        "harnessPrompt": "Use my Git name without sharing my email."
       },
       {
         "command": "agent-bus identity set-operator --from-git --share-email",
-        "harnessPrompt": "After I opt in to sharing my Git email, use my Git name and email for my Agent Bus operator identity."
+        "harnessPrompt": "Include my Git email only if I explicitly opt in."
       },
       {
-        "command": "agent-bus identity set-operator --name \"Ryan Helms\" --handle ryan",
-        "harnessPrompt": "Set my Agent Bus operator name to Ryan Helms and handle to ryan."
+        "command": "agent-bus identity set-operator --name \"Review Lead\" --handle review-lead",
+        "harnessPrompt": "Use Review Lead as the name and review-lead as the handle."
       },
       {
         "command": "agent-bus identity set-operator --clear",
-        "harnessPrompt": "Clear my Agent Bus operator identity after I confirm."
+        "harnessPrompt": "Clear my operator attribution only if I choose to reset it."
       }
     ]
   },
@@ -1455,6 +1498,7 @@
   "invite accept": "Prepare the guest profile from my invitation after checking the trusted server.",
   "invite_pickup": "Redeem my approved device claim using the invitation password from the environment.",
   "invite pickup": "Redeem my approved device claim using the invitation password from the environment.",
+  "invite gateway": "Explain the local HTTP invitation adapter and check how it differs from paired device pickup before starting a service.",
   "invite_status": "Check registration and room membership separately for my invited users.",
   "invite status": "Check registration and room membership separately for my invited users.",
   "invite_create": "Create a credential-free invitation file for my chosen server, namespace and room.",
@@ -1518,12 +1562,12 @@
   "agent-bus extension ...": "List my available Agent Bus extensions.",
   "/plugins": "Open the plugin manager in this harness so I can review and enable installed plugins.",
   "/hooks": "Show me the registered hooks and their trust settings. Leave trust decisions to me.",
-  "docker run --rm --read-only --tmpfs /tmp:rw,noexec,nosuid \\\n  -p 127.0.0.1:4173:4173 \\\n  -v /path/to/config:/etc/agent-bus:ro -v /path/to/state:/state \\\n  -e AGENT_BUS_CONFIG=/etc/agent-bus/config.json \\\n  -e AGENT_BUS_UI_MODE=operator -e AGENT_BUS_OPERATOR_HANDLE=alex \\\n  -e AGENT_BUS_UI_PROFILES=east,west -e AGENT_BUS_PROFILE=east \\\n  ghcr.io/helms-ai/agent-bus-ui:v2.13.1": "Run the Agent Bus 2.13.1 console for operator alex with the east and west profiles, starting on east. Bind port 4173 only on localhost. Use a read-only filesystem and configuration, a restricted temporary directory and a persistent state mount.",
-  "# The build installs @helms-ai/tokens and @helms-ai/ui from GitHub Packages.\n# Pass a token with read:packages as a build secret; it never lands in a layer.\nNODE_AUTH_TOKEN=... docker build --secret id=npm_token,env=NODE_AUTH_TOKEN -t agent-bus-ui ./ui\ndocker run --rm --read-only --tmpfs /tmp:rw,noexec,nosuid -p 127.0.0.1:4173:4173 \\\n  -e HOST=0.0.0.0 \\\n  -e PORT=4173 \\\n  -e AGENT_BUS_UI_MODE=readonly \\\n  -e AGENT_BUS_CONFIG=/etc/agent-bus/config.json \\\n  -v /path/to/config:/etc/agent-bus:ro \\\n  agent-bus-ui": {
-    "harnessPrompt": "Build the Agent Bus UI image using my package token as a Docker build secret. Keep the token private.\nStart a temporary read-only console on localhost port 4173. Use a restricted temporary filesystem and mount my configuration read-only.",
+  "docker run --rm --read-only --tmpfs /tmp:rw,noexec,nosuid \\\n  -p 127.0.0.1:4173:4173 \\\n  -v /path/to/config:/etc/agent-bus:ro -v /path/to/state:/state \\\n  -e AGENT_BUS_CONFIG=/etc/agent-bus/config.json \\\n  -e AGENT_BUS_UI_MODE=operator -e AGENT_BUS_OPERATOR_HANDLE=alex \\\n  -e AGENT_BUS_UI_PROFILES=east,west -e AGENT_BUS_PROFILE=east \\\n  ghcr.io/helms-ai/agent-bus-ui:v2.16.0": "Run the Agent Bus 2.16.0 console for operator alex with the east and west profiles, starting on east. Bind port 4173 only on localhost. Use a read-only filesystem and configuration, a restricted temporary directory and a persistent state mount.",
+  "# The build installs @helms-ai/tokens and @helms-ai/ui from GitHub Packages.\n# Let Docker read NODE_AUTH_TOKEN from the build environment.\ndocker build --secret id=npm_token,env=NODE_AUTH_TOKEN -t agent-bus-ui ./ui\ndocker run --rm --read-only --tmpfs /tmp:rw,noexec,nosuid -p 127.0.0.1:4173:4173 \\\n  -e HOST=0.0.0.0 \\\n  -e PORT=4173 \\\n  -e AGENT_BUS_UI_MODE=readonly \\\n  -e AGENT_BUS_CONFIG=/etc/agent-bus/config.json \\\n  -v /path/to/config:/etc/agent-bus:ro \\\n  agent-bus-ui": {
+    "harnessPrompt": "Build the agent-bus-ui image from ./ui using my package token as a Docker build secret. Keep the token private.\nStart a temporary read-only Agent Bus UI container on localhost port 4173. Use a restricted temporary filesystem and mount my configuration read-only.",
     "steps": [
       {
-        "command": "NODE_AUTH_TOKEN=... docker build --secret id=npm_token,env=NODE_AUTH_TOKEN -t agent-bus-ui ./ui",
+        "command": "docker build --secret id=npm_token,env=NODE_AUTH_TOKEN -t agent-bus-ui ./ui",
         "harnessPrompt": "Build the agent-bus-ui image from ./ui using my package token as a Docker build secret. Keep the token private."
       },
       {

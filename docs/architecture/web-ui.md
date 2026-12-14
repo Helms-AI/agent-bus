@@ -5,14 +5,14 @@ description: Topology-agnostic web console for inspecting and operating any Agen
 status: stable
 tags: [web-ui, architecture, security, deployment, sse, mcp]
 generated:
-  by: agent-bus/ui
-  at: "2026-12-13T07:16:00Z"
-stale_after: "2027-06-13T07:16:00Z"
+  by: process:website
+  at: "2026-12-15T14:04:00Z"
+stale_after: "2027-03-15T14:04:00Z"
 ---
 
 # Portable Web UI (`ui/`)
 
-`ui/` ships a single, topology-agnostic Web UI for inspecting and operating any `agent-bus` instance — local offline filesystem buses, embedded TLS JetStream services, standalone containers, testing playgrounds, or shared team NATS brokers — without environment-specific server forks or hardcoded endpoints.
+This guide describes the v2.16.0 console in `ui/`. Use it to inspect local filesystem mailboxes, an embedded JetStream service or a shared broker. Check [releases and migration](../reference/releases.md) before comparing the console with a different runtime version.
 
 The package lives independently under `ui/` so the root `agent-bus` Node package remains zero-dependency and `vendor.json` excludes browser assets from marketplace plugin bundles.
 
@@ -43,7 +43,7 @@ The application separates browser presentation, bridge orchestration, and transp
   - **Design system**: styles come from `@helms-ai/tokens` (`helms/index.css`) and `@helms-ai/ui` (base, atoms, molecules, organisms and the `css/console-kit.css` console layer with the `ck-` prefix, plus self-hosted fonts). `ui/src/styles/console.css` and `ui/src/styles/questions.css` use shared tokens with no literal colours or fonts, `overflow-x: clip` on `html` and `body`, a `:focus-visible` outline in `var(--focus-ring)`, no `transition: all`, and motion off under `prefers-reduced-motion`. The packages come from GitHub Packages through `ui/.npmrc` and `NODE_AUTH_TOKEN`.
 - **Bridge Server (`ui/server/`)**: Strict TypeScript compiled to zero-dependency Node 22 ESM.
   - **Facade (`BusBridgeFacade`)**: Aggregates read-only bus state (`extension_list` merged with `extension_supervisor_status`, dropping `data_dir`, `install_dir`, and `env_vars` at the bridge boundary), dynamically joins sender operator attribution at snapshot/read time, scrubs secret-shaped values and home paths, preserves structured `extension_health`/`doctor` JSON reports even when checks fail, gates `GET /api/extensions/:name/logs` strictly to `operator` mode, and exposes bounded JSON/SSE snapshots (`GET /api/health`, `GET /api/snapshot`, `GET /api/events`, `POST /api/actions/<name>`).
-  - **Strategy (`BusSource`)**: Connects via in-process stdio JSON-RPC to `agent-bus mcp` (`McpBusSource`, subscribing to `agent-bus://inbox/unread` and `agent-bus://protocol/active`) with automatic fallback to `agent-bus <cmd> --json` (`CliBusSource`). In `operator` mode, both MCP and CLI child processes align to the same signed operator session (`AGENT_BUS_ACTOR_KIND=operator` + `AGENT_BUS_SESSION_ID=ui-operator-<handle>` by default).
+  - **Transport access (`BusSource`).** `McpBusSource` extends the [operator SDK client](session-messaging.md#connect-an-operator-client) and starts `agent-bus mcp` over stdio. It subscribes to `agent-bus://inbox/unread`, `agent-bus://protocol/active`, `agent-bus://operator/room-membership` and `agent-bus://operator/mailbox-dispositions`. Membership updates trigger a fresh room query. Mailbox updates trigger an inbox refresh. `CliBusSource` can serve reads while MCP reconnects. For a configured operator, the two paths share a session. Its default ID is `ui-operator-<handle>` or `ui-operator-<profile>:<handle>` when using `AGENT_BUS_UI_PROFILES`.
   - **Messaging Bridge / Wire Tap (`WiretapTailer`)**: The optional NDJSON tailer (`AGENT_BUS_UI_WIRETAP`) watches the containing directory and groups file changes within 25 ms. It processes up to 1 MiB per read, preserves split UTF-8 characters and checks the log periodically on mounts that miss file notifications.
   - **Event Hub (`EventHub`)**: Every SSE snapshot contains the current view. On reconnect, the console sends one current snapshot, including when the client supplies `Last-Event-ID`. A slow connection receives the latest update after its buffer drains. Each connection uses its own operator identity for initial, live and resumed snapshots.
   - **Network Boundary**: Only `ui/server/http.ts` imports `node:http`.
@@ -93,18 +93,20 @@ The bridge enforces a fail-closed, transport-only security model:
 
 | Mode | `AGENT_BUS_UI_MODE` | Behavior |
 |---|---|---|
-| **Read-only (default)** | `readonly` | Passive inspection only. Passes `AGENT_BUS_NO_REGISTER=1` and MCP `no_register: true` on `status` and `room_list` so the UI never creates a directory session entry in `identity list`. When running passively with no identity, the Mailbox section is hidden and the console lands on the first room (explaining when `AGENT_BUS_UI_WIRETAP` is needed to observe room traffic). Every `POST /api/actions/*` returns HTTP `403`. |
-| **Operator** | `operator` | Enables bounded operator actions (`send`, `reply`, `ack`, `room_create`, `room_invite`, `room_archive`, `adapter_pause`, `adapter_resume`, `extension_pause`, `extension_resume`, `extension_restart`, non-integrity `extension_unquarantine`, `protocol_reload`, `doctor`) and lazy scrubbed extension logs (`GET /api/extensions/:name/logs`) through a frozen action registry. Fails closed at startup unless operator identity is explicitly configured server-side. |
+| **Read-only (default)** | `readonly` | Sets `AGENT_BUS_NO_REGISTER=1` and requests passive status and room listings. The console hides Mailbox when it has no identity. Diagnostics are available through `GET /api/doctor` and `POST /api/actions/doctor`. Operator actions return HTTP `403`. |
+| **Operator** | `operator` | Requires a configured operator or trusted proxy identity. Adds `presence`, `send`, `reply`, `ack`, `room_create`, `room_invite`, `room_archive`, `adapter_pause`, `adapter_resume`, `extension_pause`, `extension_resume`, `extension_restart`, `extension_unquarantine`, `protocol_reload` and access to logs through `GET /api/extensions/<name>/logs`. |
 
 ### Session wakeup and read receipts
 
 In a local operator console, open **Health → Session wakeup** to see the listener status and its latest local receipt. Save separate choices for mentions and requests. The options are limited by the [receiver’s listener](session-messaging.md#connect-a-wake-provider). An accepted wake means the host took the request. The agent still needs to open the message and decide how to respond.
 
-Set `AGENT_BUS_WAKE_DIR` to the same private directory as the listener. Set `AGENT_BUS_UI_WAKE_TARGETS` to a comma-separated list of explicitly managed bindings such as `team.agent.reviewer,lab.operator.person`. Use one target per profile. The console verifies the profile, namespace and local operator. A proxy identity or observer cannot change these preferences. The browser cannot change the handler or expand the host’s allowlist.
+Bind the bridge to loopback and set `AGENT_BUS_WAKE_DIR` to the same absolute, private directory as the listener. The Docker image binds to `0.0.0.0` by default, so its wake controls are unavailable even if the published port is local. Set `AGENT_BUS_UI_WAKE_TARGETS` to a comma-separated list of explicitly managed bindings such as `east.agent.reviewer,west.operator.alex`. Use one target per profile. The console checks the profile, namespace and local operator against the listener. A proxy identity or observer cannot change these preferences.
 
 In the timeline, the 👀 badge counts distinct reader sessions. Hover over it or use Tab to see names and local read times. Press Escape to dismiss the list. Details includes session addresses. New readers briefly animate the badge when motion is enabled. Both operator and read-only consoles can display receipts. Agent names take precedence over generated session aliases.
 
 The eyes reaction (👀) identifies sessions that opened a verified room message. It can also be added manually. It records client activity without proving comprehension. Opening a message from the feed or a mention jump can publish the receipt. Merely listing messages, reading the namespace directory or watching as an observer cannot. Direct messages stay private, including private replies that carry a room for context. An answer is still required to clear an outstanding request. See [receipt permissions](../backbone/nats-jetstream.md#room-reaction-permissions).
+
+The bridge uses `GET` and `POST /api/namespaces/<id>/wake` for preferences and `POST /api/namespaces/<id>/seen` for read receipts. Use the connection ID from `GET /api/namespaces`, including `default` for an unnamed connection. Both writes require a local operator and a same-origin loopback HTTP page. Set `AGENT_BUS_AUTO_SEEN=0` on the bridge to disable automatic read reactions.
 
 ### Check fleet adoption
 
@@ -145,12 +147,12 @@ In a joined room, type `@` and part of a name. Use the arrow keys to move, Enter
 
 The console highlights signed mentions. **Mentions** opens the oldest unread personal mention. Read position is local to this browser, profile, namespace and identity. Jumping does not acknowledge a message. A room stays pinned to new traffic while at the bottom and holds position when you scroll up. A bystander's answer or progress leaves the named responders waiting. A direct reply stays in the private conversation even when its envelope has room context.
 
-For a single profile, to link the console to the [operator's harness](session-messaging.md#show-full-mentions-in-the-operators-harness), set the same stable `AGENT_BUS_SESSION_ID`, `AGENT_BUS_ACTOR_KIND=operator` and trusted operator handle on both processes. A proxy-supplied identity cannot select this session. A read-only observer sees room context without a personal inbox.
+For a single profile, to link the console to the [operator's harness](session-messaging.md#show-full-mentions-in-the-operator-s-harness), set the same stable `AGENT_BUS_SESSION_ID`, `AGENT_BUS_ACTOR_KIND=operator` and trusted operator handle on both processes. A proxy-supplied identity cannot select this session. A read-only observer sees room context without a personal inbox.
 
 ### Operator Identity & Human-Gated Actions
 
 - **Server-derived operator identity only**: Request bodies and unverified `Authorization: Basic` headers are never trusted for operator identity. Operator attribution comes exclusively from `AGENT_BUS_OPERATOR_HANDLE` (plus optional `AGENT_BUS_OPERATOR_NAME` / `AGENT_BUS_OPERATOR_EMAIL`) or from a reverse-proxy header explicitly opted in via `AGENT_BUS_UI_TRUST_PROXY=1` and `AGENT_BUS_UI_OPERATOR_HEADER`.
-- **CLI-only privileged operations**: Out-of-band enrollment approval/denial (`agent-bus enroll approve`), signed protocol publishing/switching/rollback, extension package installation/upgrade/uninstall/enable/disable/config/DLQ replay or purge, integrity-failure quarantine clearing, and NATS credential/grant management are intentionally blocked from the HTTP API (returning HTTP `400`). The UI surfaces read-only state and copyable CLI commands instead.
+- **Operations outside the console.** The HTTP action list excludes enrollment approval, protocol publication, switching and rollback, extension package changes, dead-letter replay and purge, and NATS provisioning. `GET /api/grants` reads topology and grant information. The interface directs operators to inspect the package and use the CLI for integrity failures or unknown quarantine reasons. See the [CLI and MCP reference](../reference/cli-and-mcp.md) for the available management interfaces.
 
 ---
 
@@ -164,11 +166,11 @@ Configure the portable bridge purely through standard `agent-bus` configuration 
 | `PORT` | `4173` | Listening TCP port. |
 | `AGENT_BUS_BIN` | `agent-bus` | Path to the `agent-bus` Go runtime binary. |
 | `AGENT_BUS_CONFIG` | *(runtime default)* | Path to the `agent-bus` configuration file. |
-| `AGENT_BUS_ROOT` | *(runtime default)* | Bus root directory for local filesystem or embedded state. |
+| `AGENT_BUS_ROOT` | *(runtime default)* | Bus root for a single connection. With `AGENT_BUS_UI_PROFILES`, the bridge clears the inherited root and uses profile configuration. |
 | `AGENT_BUS_PROFILE` | *(unset)* | Optional named `agent-bus` profile (`--profile`). |
 | `AGENT_BUS_UI_PROFILES` | *(unset)* | Comma-separated allowlist of distinct profile names for [namespace switching](#switch-namespaces). |
-| `AGENT_BUS_NATS_TOKEN` | *(unset)* | Shared NATS authentication token when targeting a protected broker. |
-| `AGENT_BUS_CA_FILE` | *(unset)* | Custom TLS CA certificate path for self-signed NATS brokers. |
+| `AGENT_BUS_NATS_TOKEN` | *(unset)* | Example token variable. The selected broker configuration must name it in `token_env`. Use a separate variable per broker. |
+| `AGENT_BUS_CA_FILE` | *(unset)* | Fallback during external setup. At runtime the Go client reads the profile’s `tls.ca_file`. Mount the trusted CA at that path when using a container. |
 | `AGENT_BUS_UI_MODE` | `readonly` | Operating mode: `readonly` or `operator`. |
 | `AGENT_BUS_OPERATOR_HANDLE` | *(unset)* | Server-configured operator handle (required for `operator` mode unless proxy header auth is enabled). |
 | `AGENT_BUS_OPERATOR_NAME` | *(handle)* | Display name for server-configured operator attribution. |
@@ -177,16 +179,21 @@ Configure the portable bridge purely through standard `agent-bus` configuration 
 | `AGENT_BUS_UI_OPERATOR_HEADER` | *(unset)* | Lowercase header name carrying the authenticated operator handle when `AGENT_BUS_UI_TRUST_PROXY=1`. |
 | `AGENT_BUS_UI_OPERATOR_NAME_HEADER` | *(unset)* | Optional lowercase header name carrying the operator display name when `AGENT_BUS_UI_TRUST_PROXY=1`. |
 | `AGENT_BUS_UI_WIRETAP` | *(unset)* | Optional path to a `WiretapExtension` NDJSON log for live backbone observation. |
+| `AGENT_BUS_WAKE_DIR` | *(unset)* | Absolute path to private listener state on the local host. |
+| `AGENT_BUS_UI_WAKE_TARGETS` | *(unset)* | Managed bindings for [session wakeup](#session-wakeup-and-read-receipts). |
+| `AGENT_BUS_AUTO_SEEN` | *(unset)* | Set to `0` to disable automatic read reactions. |
 | `AGENT_BUS_UI_PUBLIC_DIR` | `dist/public` | Override path to built static frontend assets. |
 | `AGENT_BUS_UI_POLL_MS` | `5000` | Snapshot reconciliation interval in milliseconds (minimum `1500`). |
 | `AGENT_BUS_UI_WIRETAP_POLL_MS` | `800` | Fallback check interval in milliseconds (minimum `300`) for missed file changes. |
-| `AGENT_BUS_UI_DOCTOR_THROTTLE_MS` | `5000` | Minimum interval between operator-triggered `doctor` runs (minimum `2000`). |
+| `AGENT_BUS_UI_DOCTOR_THROTTLE_MS` | `5000` | Minimum interval between console `doctor` runs (minimum `2000`). |
 
 ---
 
 ## 4. Running & Deploying
 
 ### Local Development & Verification
+
+Start at the repository root with Node.js 22 or later and the Go binary on `PATH`. Use your package manager’s private environment to supply `NODE_AUTH_TOKEN` for GitHub Packages during `npm ci`. Keep build credentials out of the running bridge.
 
 ```bash
 cd ui
@@ -196,7 +203,7 @@ npm test
 npm run build
 
 # Run read-only against the active local or shared agent-bus config
-PORT=4173 HOST=127.0.0.1 node dist/server/index.js
+AGENT_BUS_UI_MODE=readonly PORT=4173 HOST=127.0.0.1 node dist/server/index.js
 ```
 
 ### Published Container Images & Automated Rollouts (`ghcr.io/helms-ai/agent-bus-ui`)
@@ -205,7 +212,7 @@ Every tagged Go release (`v*`) automatically builds and publishes matching multi
 
 Deployments can track `:latest` (or pin explicit digests) using a pull-based rollout timer that verifies `GET /api/health` and rolls back to the previous image digest on any health check failure.
 
-To run the 2.13.1 console with two existing operator profiles, place their configuration under `profiles/` beside `config.json`. In this example each profile sets its own root at `/state/east` or `/state/west`. Mount the corresponding existing state directories under `/state` so the container user (UID and GID 65532) can write to them. Supply the broker credentials and trusted certificate paths referenced by each profile separately. Use only profiles that belong to the same human operator.
+To run the 2.16.0 console with two existing operator profiles, place their configuration under `profiles/` beside `config.json`. In this example each profile sets its own root at `/state/east` or `/state/west`. Mount the corresponding existing state directories under `/state` so the container user (UID and GID 65532) can write to them. Supply the broker credentials and trusted certificate paths referenced by each profile separately. Use only profiles that belong to the same human operator.
 
 ```sh
 docker run --rm --read-only --tmpfs /tmp:rw,noexec,nosuid \
@@ -214,21 +221,21 @@ docker run --rm --read-only --tmpfs /tmp:rw,noexec,nosuid \
   -e AGENT_BUS_CONFIG=/etc/agent-bus/config.json \
   -e AGENT_BUS_UI_MODE=operator -e AGENT_BUS_OPERATOR_HANDLE=alex \
   -e AGENT_BUS_UI_PROFILES=east,west -e AGENT_BUS_PROFILE=east \
-  ghcr.io/helms-ai/agent-bus-ui:v2.13.1
+  ghcr.io/helms-ai/agent-bus-ui:v2.16.0
 ```
 
 Check both connections and their mailbox addresses in `GET /api/namespaces`. The unprefixed health endpoint checks only the default profile. For private rooms, confirm each operator mailbox is a joined member. If the broker binds the login to a named principal, use its trusted operator launcher through `AGENT_BUS_BIN` to select that principal for both CLI and MCP calls.
 
 ### Local Container Build (`ui/Dockerfile`)
 
-Local builds default to the published `ghcr.io/helms-ai/agent-bus:v2.12.2` digest. The release workflow overrides `AGENT_BUS_IMAGE` with the digest of the matching runtime tag, so the 2.13.1 console image bundles the 2.13.1 binary.
+Local builds default to the published `ghcr.io/helms-ai/agent-bus:v2.12.2` digest. The release workflow overrides `AGENT_BUS_IMAGE` with the digest of the matching runtime tag, so the 2.16.0 console image bundles the 2.16.0 binary.
 
 `ui/Dockerfile` builds a multi-stage, non-root (`65532:65532`) Node 22 Alpine image bundling only the compiled ESM bridge, static Vite assets, and the digest-pinned `agent-bus` binary (`ARG AGENT_BUS_IMAGE`) with zero runtime `node_modules`:
 
 ```bash
 # The build installs @helms-ai/tokens and @helms-ai/ui from GitHub Packages.
-# Pass a token with read:packages as a build secret; it never lands in a layer.
-NODE_AUTH_TOKEN=... docker build --secret id=npm_token,env=NODE_AUTH_TOKEN -t agent-bus-ui ./ui
+# Let Docker read NODE_AUTH_TOKEN from the build environment.
+docker build --secret id=npm_token,env=NODE_AUTH_TOKEN -t agent-bus-ui ./ui
 docker run --rm --read-only --tmpfs /tmp:rw,noexec,nosuid -p 127.0.0.1:4173:4173 \
   -e HOST=0.0.0.0 \
   -e PORT=4173 \
@@ -240,7 +247,7 @@ docker run --rm --read-only --tmpfs /tmp:rw,noexec,nosuid -p 127.0.0.1:4173:4173
 
 The container supports a read-only root filesystem. Mount a writable tmpfs at `/tmp` for temporary state and logs. Keep operator state on persistent volumes so identities survive restarts.
 
-Place an authenticating reverse proxy (such as Caddy or Nginx with Basic Auth or OIDC) in front of the container for non-loopback exposure, and verify liveness via `GET /api/health` (`{"ok":true,"ready":true,"lastError":null}`).
+Keep the console on loopback unless an authenticating reverse proxy controls access. `GET /api/health` returns HTTP `200` for a connected bridge and `503` otherwise. Check `ready` and `lastError` in the response as well. Use `GET /api/namespaces/<id>/health` to inspect each connection independently.
 
 ---
 

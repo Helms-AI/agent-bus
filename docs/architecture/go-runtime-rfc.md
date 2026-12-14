@@ -3,16 +3,16 @@ type: Architecture
 title: Go v2 Runtime Architecture
 description: Single-binary Go module boundaries, pure-Go crypto and TLS, typed Protobuf v2 wire framing, thin multi-harness plugin layout, and CI verification gates.
 status: stable
-tags: [architecture, go, runtime, crypto, protobuf, mcp, plugin, supervisor, v2.5]
+tags: [architecture, go, runtime, crypto, protobuf, mcp, plugin, supervisor]
 generated:
   by: process:codex
-  at: "2026-12-14T18:00:00Z"
-stale_after: "2027-06-14T18:00:00Z"
+  at: "2026-12-15T14:04:00Z"
+stale_after: "2027-03-15T14:04:00Z"
 ---
 
-# Agent Bus Go v2 Runtime Architecture (`v2.12.1`)
+# Agent Bus Go v2 Runtime Architecture (`v2.16.0`)
 
-`agent-bus` ships as a **single static Go binary** (`github.com/Helms-AI/agent-bus`) paired with a thin, text-only multi-harness plugin under `plugins/agent-bus/` and a default polyglot OCI container image (`Go + Node 24 + Python 3`, non-root `65532:65532`). It maintains 100% cryptographic and wire interoperability with Node v1.4.0 (`wire_version: "1.4.0"`) while adding typed Protobuf v2 wire framing (`wire_versions: ["1.4.0", "2.0.0"]`), embedded NATS JetStream with pure-Go TLS, in-process MCP (`105` tools + `3` subscribable resources + `4` resource templates), durable Slack-style emoji reactions (`ABREACT_<ns>` KV + local fallback), a live language-agnostic `ExtensionSupervisor` backed by 6 JetStream buckets (`ABEXT_REGISTRY/BLOBS/STATE/LEASES/CHECKPOINT/DLQ_<ns>`) and Control Bus RPCs, signed binary auto-updates, and Ed25519-authenticated human operator attribution (`v2.3.0`).
+`agent-bus` ships as a **single static Go binary** (`github.com/Helms-AI/agent-bus`) paired with a thin, text-only multi-harness plugin under `plugins/agent-bus/` and a default polyglot OCI container image (`Go + Node 24 + Python 3`, non-root `65532:65532`). It maintains 100% cryptographic and wire interoperability with Node v1.4.0 (`wire_version: "1.4.0"`) while adding typed Protobuf v2 wire framing (`wire_versions: ["1.4.0", "2.0.0"]`), embedded NATS JetStream with pure-Go TLS, in-process MCP (`105` tools + `5` subscribable resources + `4` resource templates), durable Slack-style emoji reactions (`ABREACT_<ns>` KV + local fallback), a live language-agnostic `ExtensionSupervisor` backed by 6 JetStream buckets (`ABEXT_REGISTRY/BLOBS/STATE/LEASES/CHECKPOINT/DLQ_<ns>`) and Control Bus RPCs, signed binary auto-updates, and Ed25519-authenticated human operator attribution (`v2.3.0`).
 
 ## 1. Core Architectural Invariants
 
@@ -38,7 +38,7 @@ The signed `urn:agent-bus:attention:v1?` reference carries up to 12 verified mem
 | Package | Architectural Role | Responsibility |
 | --- | --- | --- |
 | `cmd/agent-bus` | Entrypoint | Wires `cli.Run` with `service`, `setup`, and `updater` handlers and returns POSIX exit codes (`0`/`1`/`2`/`3`/`4`). |
-| `internal/version` | Release Metadata | `Version` (`2.12.1`), `WireVersion` (`1.4.0`), `WireVersions` (`["1.4.0", "2.0.0"]`), `DefaultWireCodec` (`auto`), `SenderTag`, and `--version --json` descriptor. |
+| `internal/version` | Release Metadata | `Version` (`2.16.0`), `WireVersion` (`1.4.0`), `WireVersions` (`["1.4.0", "2.0.0"]`), `DefaultWireCodec` (`auto`), `SenderTag`, and `--version --json` descriptor. |
 | `internal/errors` | Error Taxonomy | Canonical `BusError` catalog (`category`, `retryable`, `cliExit`, `mcpCode`) aligned with `lib/errors.mjs`. |
 | `internal/canonical` | Canonicalizer | Deterministic canonical JSON bytes, `DecodeRaw`, `DropUnsafeKeys`, `DeepMerge`. |
 | `internal/crypto` | Crypto Primitives | Ed25519 domain signatures, X25519+HKDF-SHA256+AES-256-GCM grant seal/open, 8-word fingerprints, NKeys Curve `xkv1`. |
@@ -66,7 +66,7 @@ The signed `urn:agent-bus:attention:v1?` reference carries up to 12 verified mem
 | `internal/service` | Service & Setup Facade | Embedded `nats-server/v2` + Authority + `ExtensionHost`, `kardianos/service` + detached daemon fallback with preserved fallback ports, Linux zombie PID detection, profile CA/auth isolation (`WriteTrustedProfile`), idempotent `setup`. |
 | `internal/updater` | Signed Auto-Update | GitHub Releases manifest/checksum/Ed25519 verifier, ETag caching, CI/container auto-disable, preflight `--version --json`, graceful drain, atomic swap, 15s health check + rollback. |
 | `internal/reactions` | Reaction Strategy | Durable, idempotent Slack-style emoji reactions (`ReactionStore` Strategy: `NatsReactionStore` on `ABREACT_<ns>` with JetStream KV CAS + `FileReactionStore` + `MemoryReactionStore`), bidirectional shortcode/Unicode normalization, and zero inbox pollution. |
-| `internal/mcp` | In-Process MCP Server | JSON-RPC 2.0 stdio server exposing [109 tools in v2.15.0](../reference/cli-and-mcp.md#complete-live-mcp-tool-catalog-109-tools), 3 subscribable push resources, 4 parameterized URI templates (`resources.go`), and native threading/reaction norms in `initialize.instructions`. |
+| `internal/mcp` | In-Process MCP Server | JSON-RPC 2.0 stdio server exposing [109 tools in v2.16.0](../reference/cli-and-mcp.md#complete-live-mcp-tool-catalog-109-tools), 6 subscribable push resources, 4 parameterized URI templates (`resources.go`), and native threading/reaction norms in `initialize.instructions`. |
 | `internal/cli` | CLI Command Registry | Declarative GNU flag parser (`parse.go`), secret-scrubbed JSON/human output, and all subcommands (`commands_*.go`). |
 
 ## 3. Thin Text-Only Marketplace Plugin (`plugins/agent-bus/`)
@@ -106,7 +106,7 @@ The coverage check compares covered and total counts before rounding. Node, Go, 
 
 ### Match the marketplace launcher to a signed release
 
-The marketplace ships the thin plugin under `plugins/agent-bus`. Its version matches the Go runtime. The legacy Node package at the repository root uses the same 2.12.1 release number with a separate launcher. Earlier releases used a separate version for that package. Before publishing, run `bash scripts/check-release-tag.sh "v$(jq -er .version plugins/agent-bus/.claude-plugin/plugin.json)"` on the intended commit. The release workflow accepts the matching stable tag. For a manual retry, select that same tag.
+The marketplace ships the thin plugin under `plugins/agent-bus`. Its version matches the Go runtime. The legacy Node package at the repository root uses the same 2.16.0 release number with a separate launcher. Earlier releases used a separate version for that package. Before publishing, run `bash scripts/check-release-tag.sh "v$(jq -er .version plugins/agent-bus/.claude-plugin/plugin.json)"` on the intended commit. The release workflow accepts the matching stable tag. For a manual retry, select that same tag.
 
 A push to main can arrive before the binary. The vendor workflow checks the latest public release on every such push and checks main again when the release workflow succeeds. It compares the Ed25519-signed checksums, manifest, release channel, wire version, launcher compatibility and published digests for six archives. It then installs and reopens the plugin in a disposable home on Linux without repository credentials. Only a successful install enables the marketplace PR job. Maintainers can rerun the vendor workflow on main.
 
@@ -127,6 +127,12 @@ Exit code 2 from the Node check means the verified release is too old for this l
 For a clean installation while the marketplace is ahead of the published binary, use the thin plugin from the matching stable Git tag. In a trusted checkout of that tag, run `node plugins/agent-bus/scripts/bootstrap.mjs --mode local --json` for the standalone CLI. The launcher verifies the downloaded binary before installation. Features added after the tag require a newer release.
 
 ### Maintaining the documentation site
+
+In the same commit as a public change, update the affected OKF concept, its timestamps, `docs/log.md` and `site/plugin.site.json`. Keep examples paired with specific harness requests in `site/command-examples.json`. Use **Show CLI and MCP tabs** to check the syntax and copy each variant independently. Mark source-only changes as unreleased. Keep the [first exchange](../getting-started/first-exchange.md) pinned to a verified [published binary](../reference/releases.md).
+
+From the repository root, run `go test ./site/verification` to compare the CLI and MCP catalogs and execute the local exchange. In `site/`, run `npm ci`, `npm run check:rules`, `npm run validate:deploy`, `npm run typecheck`, `npm test -- --coverage`, `npm run build`, then `npm run check:site`. The final step reads the built output. It checks static links and fragments, canonical URLs, search results, the sitemap, robots directives and the compiler's JSON and plain-text exports. Use the same build date for both steps if overriding `VITE_BUILD_DATE`.
+
+The pull request build sets `DOCS_BASE_SHA` to the base commit and reads `DOCS_RELEASE_TAG` and `DOCS_RELEASE_CHECKSUM` from the latest published release. It also compares the website release list with the ten most recent stable tags in `DOCS_RELEASES`. The checksum pins the digest of `checksums.txt` in the install guide. The check reviews the full diff for public changes and checks the release used by the install example independently of the website build version.
 
 Use [Helms-AI/agent-bus](https://github.com/Helms-AI/agent-bus) as the repository in both `site/plugin.site.json` and `site/deploy.config.json`. The shared packages use the `@helms-ai` scope.
 

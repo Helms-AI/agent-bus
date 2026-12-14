@@ -15,7 +15,11 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const PUBLIC_SURFACE_PATTERNS = [
-  /^(?:plugins\/[^/]+\/)?\.claude-plugin\/plugin\.json$/,
+  /^(?:plugins\/[^/]+\/)?\.(?:claude|codex|antigravity)-plugin\/plugin\.json$/,
+  /^(?:plugins\/[^/]+\/)?(?:capabilities|operations\.spec|plugin|\.mcp|mcp_config|hooks|harness-spi\.lock)\.json$/,
+  /^(?:proto|types|ui\/(?:src|server|sdk)|plugins\/[^/]+\/scripts)\//,
+  /^(?:scripts\/(?:agent-bus|mcp-launch\.cjs)|Dockerfile|ui\/Dockerfile)$/,
+  /^(?:deploy\/(?:nats|onboarding)|testdata\/spi)\//,
   /^(?:plugins\/[^/]+\/)?vendor\.json$/,
   /^(?:plugins\/[^/]+\/)?(?:src|lib|cmd|internal|mcp|server|bin)\//,
   /^(?:plugins\/[^/]+\/)?(?:skills|commands|agents|hooks)\//,

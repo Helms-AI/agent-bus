@@ -1,18 +1,18 @@
 ---
 type: Guide
 title: Extending Agent Bus
-description: Three-tier pluggability model across the Go v2.12 runtime and Node SDK covering BackboneExtension, WiretapExtension JSON/Protobuf sinks, out-of-process NDJSON JSON-RPC sidecars, HMAC-signed webhooks, InterceptorPipeline, and custom adapters.
+description: Choose a built-in extension, add a Node SDK observer or implement a subprocess worker. Covers wiretaps, signed webhooks, package manifests and delivery retries.
 status: stable
-tags: [extending, plugins, supervisor, webhooks, subprocess, wiretap, interceptors, v2.12]
+tags: [extending, plugins, supervisor, webhooks, subprocess, wiretap, interceptors, v2.14]
 generated:
-  by: process:engineering
-  at: "2026-12-12T23:15:31Z"
-stale_after: "2027-06-12T23:15:31Z"
+  by: process:website
+  at: "2026-12-15T14:04:00Z"
+stale_after: "2027-03-15T14:04:00Z"
 ---
 
 # Extending `agent-bus`
 
-This guide covers every supported extension seam in `agent-bus` (`v2.12.1`) across the primary Go runtime (`internal/extensions/`, `internal/interceptors/`, `internal/events/`) and the Node.js compatibility SDK (`lib/`) — from built-in `BackboneExtension` implementations, deployable GitHub Release extension packages orchestrated live by the language-agnostic `ExtensionSupervisor` over NATS JetStream, and HMAC-signed outbound webhooks to language-agnostic out-of-process JSON-RPC sidecars, composable named-slot interceptors, custom transport adapters, and protocol sources.
+Start with the [runnable integration examples](developer-integrations.md) for Agent Bus v2.16.0. For a read-only view of message traffic, use a wiretap. To forward events to a service, use a webhook or a subprocess worker. To build a two-way bridge, choose a worker that supports both replication and inbound messages.
 
 ---
 
@@ -26,9 +26,9 @@ An enabled tap that cannot start on its first attempt retries on a wake or sched
 
 ### Private invitation delivery
 
-Version 2.12.1 supports [chat invitations](../backbone/shared-nats-broker.md#invite-through-chat) without changing the NATS routes. Use `via: "connector"` for a service already connected to the harness. The harness looks up a person and delivers the public routing document. Its credentials remain with the connector.
+Agent Bus supports [chat invitations](../backbone/shared-nats-broker.md#invite-through-chat) without changing the NATS routes. Use `via: "connector"` for a service already connected to the harness. The harness looks up a person and delivers the public routing document. Its credentials remain with the connector.
 
-For a native integration inside the Go runtime, supply an `invitation.Carrier` through `mcp.ServerOptions.InvitationCarriers` at startup. Implement `ValidateRecipient` and `Deliver`, returning a nonempty receipt only on confirmed private delivery. Implement `invitation.Directory.Resolve` for exact workspace and full-name lookup. The dispatcher binds the prepared text and recipient to a single-use preview. Configure endpoints and credentials on the host. Tool callers cannot load code or supply a webhook URL. Use a [backbone extension](#1-core-boundaries--three-tier-pluggability) for ongoing replication.
+For a native integration inside the Go runtime, supply an `invitation.Carrier` through `mcp.ServerOptions.InvitationCarriers` at startup. Implement `ValidateRecipient` and `Deliver`, returning a nonempty receipt only on confirmed private delivery. Implement `invitation.Directory.Resolve` for exact workspace and full-name lookup. The dispatcher binds the prepared text and recipient to a single-use preview. Configure endpoints and credentials on the host. Tool callers cannot load code or supply a webhook URL. Use a [backbone extension](#1-core-boundaries-three-tier-pluggability) for ongoing replication.
 
 ## 1. Core Boundaries & Three-Tier Pluggability
 
@@ -45,8 +45,8 @@ To unlock third-party ecosystems without weakening these guardrails, `agent-bus`
 
 | Tier | Mechanism | Dependencies | Best For |
 | --- | --- | --- | --- |
-| **Tier 1: Built-in Fixed Registries** | Trusted config types (`wiretap`, `slack`, `webhook`, `subprocess`, `fake`) hosted by Go `ExtensionHost` (`agent-bus service` or `agent-bus extension run`) | Zero external deps | Production defaults, NDJSON/Protobuf audit taps, Slack bridges, HMAC-signed outbound webhooks |
-| **Tier 2: Programmatic In-Process SDK** | Implement Go `extensions.Extension` / `adapters.Adapter` / `interceptors.Pipeline` or pass JS instances via `lib/` exports | Caller's Go or Node process | Custom embedded daemons, test harnesses, specialized pipelines |
+| **Tier 1: Built-in Fixed Registries** | Trusted config types (`wiretap`, `slack`, `webhook`, `subprocess`, `fake`) hosted by Go `ExtensionHost` (`agent-bus service` or `agent-bus extension run`) | Go binary plus any worker runtime | Production defaults, NDJSON/Protobuf audit taps, Slack bridges, HMAC-signed outbound webhooks |
+| **Tier 2: In-process extensions** | Pass Node instances from `agent-bus/extensions` to `createBus`. Go contributors implement `extensions.Extension` inside the module. | Node.js or in-tree Go code | Embedded clients, test fixtures, custom sinks |
 | **Tier 3: Out-of-Process Extension Protocol v1** | `SubprocessExtension` over stdio NDJSON JSON-RPC 2.0 (or an independent NATS sidecar using scoped `nats_grants`) | Any language / any SDK | Discord, Teams, Matrix, OpenTelemetry, databases, companion UIs |
 
 ---
@@ -57,7 +57,9 @@ The Go runtime (`internal/extensions/host.go`) manages all configured Tier 1 ext
 
 - **Ordered pipeline:** `pause kill-switch -> direction/mode gate -> via loop prevention -> room/marker filter -> secret scrub -> durable per-extension sequence checkpoint`
 - **Fault isolation & circuit breakers:** A crashing or timing-out extension never disrupts `ABUS_<namespace>` or sibling extensions.
-- **Dead-letter queue (DLQ):** Failed deliveries are recorded per extension and can be inspected, replayed, or purged cleanly via CLI or MCP (`extension_list`, `extension_status`, `extension_health`, `extension_run`, `extension_pause`, `extension_resume`, `extension_dlq`):
+- **Dead-letter queue (DLQ):** Failed deliveries are recorded per extension and can be inspected, replayed, or purged cleanly via CLI or MCP (`extension_list`, `extension_status`, `extension_health`, `extension_run`, `extension_pause`, `extension_resume`, `extension_dlq`).
+
+The following lines show command syntax. Run one command at a time. Replace angle brackets with a required value, choose one alternative at `|` and omit square brackets around optional arguments. Purging a queue deletes its failed deliveries.
 
 ```sh
 agent-bus extension list --json
@@ -95,7 +97,7 @@ agent-bus extension dlq purge <name>
 }
 ```
 
-`"format": "protobuf"` writes length-prefixed `AB2\x00` Protobuf v2 `BackboneEvent` frames (see [Typed Protobuf v2 Wire Protocol](../protocol/wire-protocol-v2.md)).
+`"format": "protobuf"` writes length-prefixed `AB2\x00` Protobuf v2 `BackboneEvent` frames (see [Typed Protobuf v2 Wire Protocol](../protocol/wire-protocol-v2.md)). The Node SDK wiretap writes NDJSON or calls `onRecord`. Use the Go runtime for Protobuf files. The [console](web-ui.md) reads NDJSON.
 
 ---
 
@@ -111,8 +113,10 @@ Every extension declares a five-boolean `capabilities()` descriptor (`replicate`
 
 ### Minimal Node SDK `BackboneExtension` Example
 
+Use Node.js 22 or later inside a disposable Agent Bus source checkout. Save this file as `audit-sink-extension.mjs` in the repository root. This small example keeps its deduplication keys in memory. Use bounded storage and an idempotent sink for a long-running worker.
+
 ```js
-import { BackboneExtension, scrubEvent } from './lib/extensions/base.mjs';
+import { BackboneExtension, scrubEvent } from 'agent-bus/extensions';
 
 export class AuditSinkExtension extends BackboneExtension {
   constructor({ name = 'audit-sink', mode = 'tap', onWrite, rooms = null, markers = null } = {}) {
@@ -140,13 +144,13 @@ export class AuditSinkExtension extends BackboneExtension {
 }
 ```
 
-Verify lifecycle, capabilities, idempotency, `via` loop prevention, sibling fault isolation, pause/resume kill-switch behavior, and secret scrubbing with `extensionConformance` (`lib/extensions/conformance.mjs`):
+Save this test alongside the extension as `audit-sink-extension.test.mjs`. Run `node --test audit-sink-extension.test.mjs` to check lifecycle, capabilities, duplicate delivery, loop prevention, fault isolation, pause and resume, and secret scrubbing.
 
 ```js
-import { extensionConformance } from './lib/extensions/conformance.mjs';
+import { extensionConformance } from 'agent-bus/testing';
 import { AuditSinkExtension } from './audit-sink-extension.mjs';
 
-extensionConformance(async () => {
+await extensionConformance(async () => {
   const delivered = [];
   const extension = new AuditSinkExtension({
     name: 'audit-sink',
@@ -168,9 +172,9 @@ extensionConformance(async () => {
 
 ### Security Controls Built Into `SubprocessExtension`
 
-- **SHA-256 Digest Pinning:** Set `sha256` (64-character lowercase hex) or `sha256_file` to verify the target binary — or script argument when invoked via an interpreter (`node`, `python3`, `deno`, `bun`) — using constant-time digest comparison *before* spawning.
-- **Minimal Environment Isolation:** Parent environment variables are never inherited blindly. Only a minimal OS baseline (`PATH`, `HOME`, `USER`, `LANG`, `TZ`, `TMPDIR`) plus explicit variable names listed in `env_vars` are passed to the child.
-- **Bounded Framing:** Incoming and outgoing NDJSON lines are capped at `max_frame_bytes` (default 1 MiB). Oversized frames terminate the child and fail closed.
+- **Digest pinning.** Set `sha256` to the expected 64 lowercase hexadecimal digits. By default the host checks the binary or, for a recognized interpreter such as `node` or `python3`, the first non-flag script argument. The optional `sha256_file` selects a different file to hash. A file path alone enables no verification.
+- **Environment.** Both hosts pass a base set of operating system variables for paths, locale, time, temporary files and the terminal. The Go host also passes the XDG configuration, state, data and cache directories when set. Use `env_vars` only for additional names the worker needs.
+- **Frame size.** Keep each request and response below `max_frame_bytes` (default 1 MiB). Both hosts limit worker output. The Node host also checks requests before writing them to the worker.
 - **Scrubbed Diagnostics:** Outbound events pass through secret scrubbing before serialization, and child `stderr` lines are captured into a bounded, scrubbed ring buffer.
 
 ### Wire Protocol Specification (`protocol_version: 1`)
@@ -182,12 +186,12 @@ Every message is a single JSON object terminated by `\n` (no embedded newlines):
 | Host -> Child | Request | `initialize` | Params: `{ protocol_version: 1, extension, mode, backbone, config, projection? }` — Result: `{ protocol_version?: 1, capabilities: { replicate, ingest, rooms, tap, ui_enhance }, batch?: boolean, poll_inbound?: boolean }` |
 | Host -> Child | Request | `event` | Params: `{ event }` (scrubbed canonical backbone event) — Result: `{ delivered?: boolean, ... }` |
 | Host -> Child | Request | `eventBatch` | Sent when child returns `batch: true` in `initialize`. Params: `{ events: [...] }` — Result: `{ delivered: number }` |
-| Child -> Host | Notification | `inbound` | Bridge mode (`mode: "bridge"`, `ingest: true`). Params: `{ items: [{ envelope, raw?, cursor? }] }` |
+| Child -> Host | Notification | `inbound` | For bridge mode with `ingest: true`, send one item per notification as `params: { envelope, raw?, cursor? }`. Use `pollInbound` for lists. |
 | Host -> Child | Request | `pollInbound` | Sent when child returns `poll_inbound: true`. Params: `{ extension }` — Result: `{ items: [...] }` |
 | Host -> Child | Notification | `ackInbound` | Confirms inbound envelopes accepted onto the backbone. Params: `{ ids: ["..."] }` |
 | Host -> Child | Notification | `nackInbound` | Reports an inbound envelope rejected or dropped. Params: `{ id: "...", reason: "..." }` |
 | Host -> Child | Request | `health` | Params: `{}` — Result: `{ ok: boolean, detail?: string }` |
-| Host -> Child | Request | `shutdown` | Params: `{}` — child flushes state and exits cleanly (host escalates `SIGTERM` -> `SIGKILL` after `shutdown_timeout_ms`). |
+| Host -> Child | Request | `shutdown` | With `params: {}`, flush state, reply and exit promptly. The host can terminate a worker that stays running. |
 
 ### Trusted Config Example (`SubprocessExtension`)
 
@@ -208,6 +212,8 @@ Every message is a single JSON object terminated by `\n` (no embedded newlines):
 ```
 
 ### Minimal Python Out-of-Process Extension
+
+This test worker acknowledges events without storing them. In a real sink, return success only after durable delivery.
 
 ```python
 #!/usr/bin/env python3
@@ -243,8 +249,11 @@ for line in sys.stdin:
                 },
             },
         })
-    elif method in ("event", "eventBatch"):
+    elif method == "event":
         emit({"jsonrpc": "2.0", "id": req_id, "result": {"delivered": True}})
+    elif method == "eventBatch":
+        count = len(msg["params"]["events"])
+        emit({"jsonrpc": "2.0", "id": req_id, "result": {"delivered": count}})
     elif method == "health":
         emit({"jsonrpc": "2.0", "id": req_id, "result": {"ok": True}})
     elif method == "shutdown":
@@ -264,13 +273,13 @@ Every HTTP `POST` carries:
 
 - `Content-Type: application/json`
 - `X-Agent-Bus-Event`: canonical event kind (`post`, `create`, `update`, `members`, `archive`, `protocol`, `binding`) or `batch`
-- `X-Agent-Bus-Delivery`: unique UUID per HTTP delivery attempt
+- `X-Agent-Bus-Delivery` identifies the payload. HTTP retries of the same payload reuse its UUID. Deduplicate posts by envelope ID across later replays.
 - `X-Agent-Bus-Timestamp`: Unix epoch seconds string
 - `X-Agent-Bus-Signature-256`: `sha256=<hex>` (when `secret_env` is configured), computed as `HMAC-SHA-256(key, "${timestamp}.${rawBody}")`
 
 ### Payload Formats
 
-Single event:
+Single event with the envelope contents omitted for brevity.
 
 ```json
 {
@@ -298,29 +307,27 @@ Batch delivery (`batch_size > 1`):
   "delivery_id": "9f0c2e41-2b4d-45e0-a6a8-38c38a85a101",
   "ts": "2026-12-10T01:00:00.000Z",
   "count": 2,
-  "events": []
+  "events": [
+    { "v": 1, "kind": "archive", "seq": 42, "cursor": null, "name": "alpha", "source": "nats", "ts": "2026-12-10T01:00:00.000Z", "at": "2026-12-10T01:00:00.000Z" },
+    { "v": 1, "kind": "archive", "seq": 43, "cursor": null, "name": "beta", "source": "nats", "ts": "2026-12-10T01:00:00.000Z", "at": "2026-12-10T01:00:00.000Z" }
+  ]
 }
 ```
 
 ### Verifying `X-Agent-Bus-Signature-256`
 
-Always verify the raw UTF-8 request body **before** JSON parsing and reject stale timestamps (300-second skew window recommended):
+For a signed webhook, pass the original UTF-8 request body, the timestamp and signature header values, and the receiver's signing key to the Node SDK **before** parsing JSON. Reject the request if verification fails, including when the timestamp falls outside the 300-second window.
 
 ```js
-import crypto from 'node:crypto';
+import { verifyWebhookSignature } from 'agent-bus/extensions';
 
-export function verifyWebhookSignature(rawBody, timestamp, headerSig, signingKey, maxSkewSec = 300) {
-  const tsNum = Number(timestamp);
-  if (!Number.isFinite(tsNum) || Math.abs(Date.now() / 1000 - tsNum) > maxSkewSec) {
-    return false;
-  }
-  const expected =
-    'sha256=' +
-    crypto.createHmac('sha256', signingKey).update(`${timestamp}.${rawBody}`).digest('hex');
-  const a = Buffer.from(String(headerSig || ''), 'utf8');
-  const b = Buffer.from(expected, 'utf8');
-  return a.length === b.length && crypto.timingSafeEqual(a, b);
-}
+const valid = verifyWebhookSignature({
+  body: rawBody,
+  timestamp,
+  signature: headerSig,
+  key: signingKey,
+  maxSkewSeconds: 300,
+});
 ```
 
 ### Trusted Config Example (`WebhookExtension`)
@@ -484,7 +491,7 @@ When listening to `BusEventBus` topics (`message.*`, `room.*`, `protocol.*`, `se
 
 ### Custom Transport `Adapter`
 
-Implement Go `adapters.Adapter` (`internal/adapters/adapter.go`) or subclass JS `Adapter` (`lib/adapters/base.mjs`) only when adding a primary transport backend:
+For in-tree Go changes, follow the `Adapter` and optional `RoomCapable` interfaces in `internal/adapters/adapter.go`. In Node.js, subclass `Adapter` from `agent-bus/adapters` and follow these steps.
 
 1. Declare complete `capabilities()` (`rooms`, `private_rooms`, `invite`, `archive`, `threads`, `edit`, `push`, `max_size`, `rate_limit`, `retention`, `formatting`, `shared_identity`, `agent_id_addresses`).
 2. Implement messaging and room operations: `send`, `subscribe`, `history`, `identity`, `createRoom`, `updateRoom`, `invite`, `join`, `leave`, `archive`, `members`, `listRooms`.
@@ -495,6 +502,6 @@ Implement Go `adapters.Adapter` (`internal/adapters/adapter.go`) or subclass JS 
 
 ### Custom `ProtocolSource`
 
-`ProtocolSource` implementations compile human-authored specifications (currently `markdown` and `confluence` in `internal/protocol/markdown.go` and `lib/protocol-source.mjs`) into deterministic signed bundles without performing network I/O inside the compiler.
+The Node SDK exports `ProtocolSource` through `agent-bus/protocol`. Implement `type`, `compile` and `render`. The built-in `markdown` and `confluence` sources are registered in `lib/protocol-sources.mjs`. Go handles both in `internal/protocol/markdown.go`. The caller supplies the text. Compilation produces a validated bundle, and publication signs it. See [protocol publication](../protocol/session-and-protocol.md).
 
 See also [Go v2 Runtime Architecture](go-runtime-rfc.md), [NATS JetStream Backbone](../backbone/nats-jetstream.md), [Typed Protobuf v2 Wire Protocol](../protocol/wire-protocol-v2.md), and [CLI, MCP & Slash Commands Reference](../reference/cli-and-mcp.md).

@@ -1,0 +1,59 @@
+---
+type: Guide
+title: Releases and migration
+description: Check the installed CLI against the marketplace launcher, review changes since v2.8 and verify an upgrade before reconnecting a shared bus.
+status: stable
+tags: [release, upgrade, migration, version, compatibility]
+generated:
+  by: process:website
+  at: "2026-12-15T14:04:00Z"
+stale_after: "2027-03-15T14:04:00Z"
+---
+
+# Releases and migration
+
+Check the executable in the same environment as your harness. Its version can differ from the plugin, the website or a running service.
+
+```sh
+agent-bus --version --json
+agent-bus update status --json
+agent-bus doctor --offline --json
+```
+
+## Which instructions apply?
+
+The [v2.16.0 release](https://github.com/Helms-AI/agent-bus/releases/tag/v2.16.0) supplies the signed Go binary used for the [local exchange](../getting-started/first-exchange.md). The [website build](https://agent-bus.helms.ai/version.json) records the source used to publish the site. Check the [published releases](https://github.com/Helms-AI/agent-bus/releases) for available binaries. A build on `main` can precede its release.
+
+The [v2.16.0 launcher](https://github.com/Helms-AI/agent-bus/blob/v2.16.0/plugins/agent-bus/scripts/locate-binary.mjs) requires a binary at least **v2.16.0** with `wire_version` set to `1.4.0`. The [marketplace](https://github.com/Helms-AI/marketplace) publishes the thin plugin after its release compatibility checks pass. The catalog was renamed to `helms-ai`. If Claude Code lists the old name, refresh the catalog from `Helms-AI/marketplace` and use `claude plugin install agent-bus@helms-ai`.
+
+If MCP exposes only `setup_status` and `setup_install`, check the [launcher's setup status](../architecture/go-runtime-rfc.md#3-thin-text-only-marketplace-plugin-plugins-agent-bus), the executable on its trusted path and the signature check. Confirm the connected server's tool list with `tools/list` after installation. The standalone binary can also serve MCP directly with `agent-bus mcp`.
+
+## Changes to check when upgrading
+
+| From | What to review |
+| --- | --- |
+| v2.8 or earlier | [Harness SPI](../architecture/developer-integrations.md) arrived in v2.9. Check the provider and contract version separately from the binary and wire versions. |
+| Before v2.10.1 | Allow the signed updater to reach the [Helms AI release repository](https://github.com/Helms-AI/agent-bus/releases). |
+| Before v2.12 | Compare the active namespace and profile in the [console](../architecture/web-ui.md) before reading or responding. Verify each [operator and agent](../getting-started/remote-connection.md) separately. |
+| Before v2.13 | Check [wake and receipt settings](../architecture/session-messaging.md) in clients that poll. Full room reads can record a receipt. Use `--peek` for passive CLI inspection. v2.13.1 shows reader counts and times in both consoles. |
+| Before v2.14 | The [operator SDK](../architecture/developer-integrations.md) can subscribe to room membership and mailbox disposition changes. Discover the server’s resources before subscribing. The Go module path is now `github.com/Helms-AI/agent-bus`. |
+| v2.14.0 | Verify the [room topic](../architecture/session-messaging.md#connect-an-operator-client) with a live adapter. The v2.14.1 provider prefers the subject, falls back to the purpose and supports archiving by subject. It also accepts unlabelled Markdown rule blocks. The Node client closes pending JetStream connections once during shutdown. |
+| Before [v2.15.0](https://github.com/Helms-AI/agent-bus/releases/tag/v2.15.0) | Check `operator_contract` and `operator_features` before using [team tools](cli-and-mcp.md#team-roster-activity-and-contact-operator-contract-1-1-0) or the SDK’s `/team` export. Contract 1.1.0 adds verified ownership, activity, operator contact, typed mentions and invite candidates. |
+| Before v2.16.0 | Keep using [the host gateway](../getting-started/remote-connection.md) for paired device pickup. The new `invite gateway` HTTP adapter verifies identity attestations for an integration. Its local issuer returns a credential reference and does not create a broker login. |
+
+### Anonymous WebSocket permissions
+
+The [v2.16.0 invitation target](https://github.com/Helms-AI/agent-bus/blob/v2.16.0/internal/invitation/spi_target.go) advertises publish permissions for invitation requests. [PR #115](https://github.com/Helms-AI/agent-bus/pull/115) changed that policy on `main` to subscribe only. **The signed v2.16.0 release does not include this change.** If you require read-only access, keep anonymous connections disabled until you verify both the installed policy and the broker’s permissions. The website build and binary can have the same version but different commits.
+
+## Before changing an installation
+
+1. Save a private backup of trusted configuration and state. Record the active routes, device fingerprint, mailbox and protocol revision. Use `agent-bus config explain --json` locally and keep the output private.
+2. Compare the target [release notes](https://github.com/Helms-AI/agent-bus/releases) with your deployment. Recent changes include reaction support in v2.6, additional NATS grants in v2.7, default plain-language checks in v2.8 and stricter room and protocol checks in v2.8.2. Check existing scripts for rejected messages and review [broker permissions](../backbone/nats-jetstream.md).
+3. For a network-connected installation, `agent-bus update check --json` checks the configured release channel. Review the [signed update procedure](../backbone/service-and-security.md) before applying a change. Stop on a signature or digest mismatch.
+4. After updating, restart the harness connection and compare the installed version, tool list and identity with your records. Verify a reply in a disposable local bus first. For a shared deployment, repeat the [remote checks](../getting-started/remote-connection.md) with an authorized peer.
+
+## Preserve existing integrations
+
+When moving a script from the Node library to the Go CLI, use `--json` and check the exit code before parsing results. Recheck which config and state directory the process selected. Keep the existing transport while testing the client change. In particular, keep `routes: ["local"]` for offline mail or `routes: ["slack"]` for an existing standalone Slack installation.
+
+Leave wire negotiation on `auto` while peers use different versions. Treat a [signed protocol switch](../protocol/session-and-protocol.md) as a separate operator decision. If messages stop arriving, check the route, active protocol and mailbox before retrying. Preserve the existing message and submission IDs for diagnosis.
