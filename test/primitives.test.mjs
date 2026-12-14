@@ -565,6 +565,63 @@ describe('NatsKvClient & NatsConnectionPool (lib/kv-nats.mjs)', () => {
     assert.equal(closes, 4);
   });
 
+  it('clears a failed shared open so the next acquire can recover', async () => {
+    const config = { servers: ['nats://127.0.0.1:4222'], namespace: 'pool-test' };
+    const opening = Promise.withResolvers();
+    const unavailable = new Error('fixture broker unavailable');
+    let opens = 0;
+    let closes = 0;
+    const recovered = { nc: { isClosed: () => false }, async close() { closes += 1; } };
+    const pool = new NatsConnectionPool({
+      async open() {
+        opens += 1;
+        if (opens === 1) return opening.promise;
+        return recovered;
+      },
+    });
+    const waiting = Promise.allSettled([pool.acquire(config), pool.acquire(config)]);
+    assert.equal(pool.refCount(pool.keyFor(config)), 2);
+    opening.reject(unavailable);
+    assert.deepEqual(await waiting, [
+      { status: 'rejected', reason: unavailable }, { status: 'rejected', reason: unavailable },
+    ]);
+    assert.equal(opens, 1);
+    assert.equal(pool.size, 0);
+
+    const current = await pool.acquire(config);
+    assert.equal(current.conn, recovered);
+    assert.equal(opens, 2);
+    await current.close();
+    assert.equal(closes, 1);
+    assert.equal(pool.size, 0);
+  });
+
+  it('keeps late releases from an obsolete connection away from its replacement', async () => {
+    const config = { servers: ['nats://127.0.0.1:4222'], namespace: 'pool-test' };
+    let firstClosed = false;
+    let firstCloseCalls = 0;
+    let secondCloseCalls = 0;
+    const first = { nc: { isClosed: () => firstClosed }, async close() { firstCloseCalls += 1; } };
+    const second = { nc: { isClosed: () => false }, async close() { secondCloseCalls += 1; } };
+    const pool = new NatsConnectionPool({ open: async () => firstClosed ? second : first });
+    const old = await pool.acquire(config);
+    assert.equal(old.conn, first);
+    firstClosed = true;
+    const current = await pool.acquire(config);
+    assert.equal(current.conn, second);
+    assert.equal(current.key, old.key);
+    assert.equal(pool.refCount(current.key), 1);
+    await old.release();
+    assert.equal(firstCloseCalls, 0);
+    assert.equal(secondCloseCalls, 0);
+    assert.equal(pool.refCount(current.key), 1);
+    await current.close();
+    await current.release();
+    await pool.release(current.key);
+    assert.equal(secondCloseCalls, 1);
+    assert.equal(pool.size, 0);
+  });
+
   it('paginates listKvKeys and performs CAS & watch against fakeJetStream', async () => {
     const fake = fakeJetStream({ pageSize: 2 });
     const conn = await fake.open();
