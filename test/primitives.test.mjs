@@ -592,6 +592,68 @@ describe('NatsKvClient & NatsConnectionPool (lib/kv-nats.mjs)', () => {
     assert.ok(watched.includes('items.k1'));
   });
 
+  it('retries ambiguous KV writes only when the observed revision changes', async () => {
+    let row = { revision: 5, value: Buffer.from('{"count":5}'), operation: 'PUT' };
+    const unavailable = new Error('write response lost');
+    const attempted = [];
+    const kv = {
+      async get() { return row; },
+      async update(key, bytes, revision) {
+        attempted.push({ key, revision, count: JSON.parse(bytes.toString()).count });
+        if (attempted.length === 1) {
+          row = { revision: 6, value: Buffer.from('{"count":9}'), operation: 'PUT' };
+          throw unavailable;
+        }
+        row = { revision: 7, value: bytes, operation: 'PUT' };
+        return row.revision;
+      },
+    };
+    const client = new NatsKvClient({ kv, bucket: 'TEST_BUCKET' });
+    assert.deepEqual(await client.cas('counter', current => ({ count: current.count + 1 })), {
+      changed: true, rev: 7, value: { count: 10 },
+    });
+    assert.deepEqual(attempted, [
+      { key: 'counter', revision: 5, count: 6 },
+      { key: 'counter', revision: 6, count: 10 },
+    ]);
+    assert.deepEqual(await client.cas('counter', () => undefined), {
+      changed: false, rev: 7, value: { count: 10 },
+    });
+    assert.equal(attempted.length, 2);
+
+    kv.update = async () => { throw unavailable; };
+    await assert.rejects(client.cas('counter', () => ({ count: 20 })), error => error === unavailable);
+    kv.update = async () => { throw new Error('wrong last sequence'); };
+    await assert.rejects(client.cas('counter', () => ({ count: 20 }), { retries: 2 }), { code: 'kv_conflict' });
+    await assert.rejects(client.cas('counter', null), { code: 'bad_config' });
+    await assert.rejects(client.cas('counter', () => undefined, { retries: 0 }), { code: 'bad_config' });
+  });
+
+  it('bounds JSON payloads, respects tombstones, and falls back to purge-only buckets', async () => {
+    const row = { revision: 3, value: Buffer.from('{"body":"too big"}'), operation: 'PUT' };
+    const purged = [];
+    const kv = {
+      async get() { return row; },
+      async purge(key) { purged.push(key); },
+      async put() { assert.fail('oversize write reached bucket'); },
+    };
+    const client = new NatsKvClient({ bucket: 'TEST_BUCKET', kv, maxBytes: 12 });
+    await assert.rejects(client.getJson('row'), { code: 'kv_too_large' });
+    await assert.rejects(client.putJson('row', 'éééééé'), { code: 'kv_too_large' });
+    for (const operation of ['DEL', 'PURGE']) {
+      row.operation = operation;
+      assert.deepEqual(await client.getJson('row'), { rev: 0, value: null });
+    }
+    await client.delete('row');
+    await client.delete('old', { purge: true });
+    assert.deepEqual(purged, ['row', 'old']);
+
+    const readonly = new NatsKvClient({ bucket: 'TEST_BUCKET', kv: { get: kv.get } });
+    await assert.rejects(readonly.delete('row'), { code: 'bad_config' });
+    await assert.rejects(readonly.listKeys(), { code: 'bad_config' });
+    await assert.rejects(readonly.watch('row', () => {}), { code: 'bad_config' });
+  });
+
   it('integrates NatsConnectionPool and NatsKvClient against real nats-server JetStream', async (t) => {
     if (!natsBinary) {
       t.skip('AGENT_BUS_NATS_SERVER is not set');
