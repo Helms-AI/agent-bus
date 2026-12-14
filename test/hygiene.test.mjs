@@ -35,7 +35,12 @@ describe('plugin hygiene', () => {
 
   it('uses only the made-up ticket key PROJ-n', () => {
     for (const f of all) {
-      for (const m of fs.readFileSync(f, 'utf8').matchAll(/\b([A-Z]{2,10})-\d+\b/g)) {
+      const text = fs.readFileSync(f, 'utf8');
+      // SPDX license metadata in the committed npm tool lockfile is not a ticket reference.
+      const source = f === path.join(ROOT, 'scripts', 'coverage-tools', 'package-lock.json')
+        ? text.replace(/"license": "BSD-[23]-Clause"/g, '')
+        : text;
+      for (const m of source.matchAll(/\b([A-Z]{2,10})-\d+\b/g)) {
         if (f === path.join(ROOT, 'lib', 'vendor', 'nats-sdk.mjs') && m[1] === 'ADR') continue;
         assert.ok(KEY_OK.has(m[1]), `${path.relative(ROOT, f)} has a ticket-like key ${m[0]}`);
       }

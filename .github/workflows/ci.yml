@@ -50,21 +50,25 @@ jobs:
           nats-server --version
       - name: The MCP manifest matches the runtime
         run: node scripts/build-mcp-manifest.mjs --check
-      - name: Golden conformance vectors are up to date
-        run: node scripts/export-golden-vectors.mjs --check
-      - name: Generated TypeScript protobuf types are up to date
-        run: node scripts/generate-ts-proto.mjs --check
       - name: Lint Protobuf v2 schemas with buf
         run: go run github.com/bufbuild/buf/cmd/buf@v1.76.0 lint
-      - name: Run full Node test suite (including NATS and v2 plugin tests)
-        run: AGENT_BUS_NATS_SERVER=$(which nats-server) npm test
+      - name: Run full Node test suite and record coverage
+        run: |
+          npm ci --prefix scripts/coverage-tools --ignore-scripts
+          export AGENT_BUS_NATS_SERVER="$(command -v nats-server)"
+          scripts/coverage-tools/node_modules/.bin/c8 --config scripts/coverage-tools/c8.json \
+            --reports-dir "$RUNNER_TEMP/node-coverage" \
+            bash -c 'npm test && node scripts/export-golden-vectors.mjs --check && node scripts/generate-ts-proto.mjs --check'
       - name: Exercise invited profiles and message recovery across isolated Docker clients
         timeout-minutes: 7
         run: |
           AGENT_BUS_NATS_SERVER=$(which nats-server) go test -race -tags messagingbench -count=1 -v \
             ./scripts/bench-messaging -args -samples=3 -wiretap
-      - name: Run full Go test suite with race detector
-        run: AGENT_BUS_NATS_SERVER=$(which nats-server) go test -race -count=1 ./...
+      - name: Run full Go test suite with race detector and record coverage
+        run: |
+          export AGENT_BUS_NATS_SERVER="$(command -v nats-server)"
+          go test -race -count=1 -coverpkg=./... -coverprofile="$RUNNER_TEMP/go.cover" ./...
+          go run ./scripts/go-coverage-report "$(go list -m)" "$RUNNER_TEMP/go.cover" > "$RUNNER_TEMP/go-coverage.json"
       - run: npm install -g @anthropic-ai/claude-code@2.1.339
       - name: Validate Claude plugin at the repository root
         run: claude plugin validate --strict .
@@ -88,6 +92,14 @@ jobs:
           '
           claude plugin validate --strict plugins/agent-bus
 
+      - name: Enforce Node and Go coverage above 95 percent for every metric
+        if: ${{ !cancelled() }}
+        run: |
+          if [ -f "$RUNNER_TEMP/go-coverage.json" ]; then
+            cat "$RUNNER_TEMP/go-coverage.json"
+          fi
+          node scripts/check-coverage.mts "$RUNNER_TEMP/node-coverage/coverage-summary.json" "$RUNNER_TEMP/go-coverage.json"
+
   ui:
     runs-on: ubuntu-latest
     permissions:
@@ -109,4 +121,7 @@ jobs:
       - name: Install UI dependencies
         run: npm ci
       - name: Typecheck, test, and build portable Web UI
-        run: npm run typecheck && npm test && npm run build
+        run: npm run typecheck && npm test -- --coverage --coverage.reportsDirectory="$RUNNER_TEMP/ui-coverage" && npm run build
+      - name: Enforce Console coverage above 95 percent for every metric
+        if: ${{ !cancelled() }}
+        run: node ../scripts/check-coverage.mts "$RUNNER_TEMP/ui-coverage/coverage-summary.json"

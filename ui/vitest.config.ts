@@ -7,5 +7,11 @@ export default defineConfig({
     environment: 'jsdom',
     globals: false,
     include: ['test/**/*.test.ts', 'test/**/*.test.tsx'],
+    coverage: {
+      provider: 'v8',
+      all: true,
+      include: ['server/**/*.ts', 'src/**/*.{ts,tsx}'],
+      reporter: ['text-summary', 'json-summary'],
+    },
   },
 });

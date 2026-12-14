@@ -47,11 +47,14 @@ func TestPrivateHostActivation(t *testing.T) {
 		ctx, cancel := context.WithTimeout(t.Context(), 50*time.Second)
 		defer cancel()
 		cmd := exec.CommandContext(ctx, os.Args[0], append(append([]string{"host"}, args...), extra...)...)
-		out, e := cmd.CombinedOutput()
+		var stderr bytes.Buffer
+		cmd.Stderr = &stderr
+		out, e := cmd.Output()
 		if ok != (e == nil) {
 			t.Fatalf("unexpected result for %v, code %d", extra, cmd.ProcessState.ExitCode())
 		}
-		if bytes.Contains(out, []byte("NATS_PASS_")) || bytes.Contains(out, []byte("PRIVATE KEY")) {
+		if bytes.Contains(out, []byte("NATS_PASS_")) || bytes.Contains(out, []byte("PRIVATE KEY")) ||
+			bytes.Contains(stderr.Bytes(), []byte("NATS_PASS_")) || bytes.Contains(stderr.Bytes(), []byte("PRIVATE KEY")) {
 			t.Fatal("credential material in CLI output")
 		}
 		return out
@@ -161,8 +164,8 @@ func TestPrivateHostActivation(t *testing.T) {
 		Verified       bool `json:"signature_verified"`
 	}
 	data = run(true, "--as", "builder", "--", "inbox", "--room", cfg.Room, "--all", "--peek", "--json")
-	if json.Unmarshal(data, &messages) != nil {
-		t.Fatal("invalid inbox")
+	if err := json.Unmarshal(data, &messages); err != nil {
+		t.Fatalf("invalid inbox JSON: %v", err)
 	}
 	for _, msg := range messages {
 		if msg.Room == cfg.Room && msg.To == cfg.Room && msg.From == cfg.Owner && msg.Verified {

@@ -20,15 +20,16 @@
   },
   "dependencies": {
     "@fontsource-variable/ibm-plex-sans": "5.3.1",
-    "@preact/signals": "^2.0.1",
     "@helms-ai/tokens": "^0.15.2",
     "@helms-ai/ui": "^0.19.2",
+    "@preact/signals": "^2.0.1",
     "preact": "^10.26.4"
   },
   "devDependencies": {
     "@preact/preset-vite": "^2.10.2",
     "@testing-library/preact": "^3.2.4",
     "@types/node": "^22.15.0",
+    "@vitest/coverage-v8": "3.2.7",
     "jsdom": "^26.1.0",
     "typescript": "^5.9.3",
     "vite": "^7.3.1",
