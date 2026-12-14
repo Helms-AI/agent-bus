@@ -1,8 +1,10 @@
 package bus
 
 import (
+	"reflect"
 	"testing"
 
+	"github.com/Helms-AI/agent-bus/internal/adapters"
 	"github.com/Helms-AI/agent-bus/internal/config"
 )
 
@@ -59,5 +61,58 @@ func TestFindNatsAdapterConfigOrdersEligibleNames(t *testing.T) {
 		if name, _, ok := FindNatsAdapterConfig(absent); name != "" || ok {
 			t.Fatalf("no NATS adapter expected, got %q, available=%v", name, ok)
 		}
+	}
+}
+
+func TestSyncRoomsRefreshesVisibleRoomsAndPrunesStaleCache(t *testing.T) {
+	ctx := t.Context()
+	owner, observer := conversationPeers(t, true)
+	origin, err := owner.openContext(ctx, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = origin.Close() })
+	view, err := observer.openContext(ctx, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = view.Close() })
+
+	for _, name := range []string{"public-room", "private-room"} {
+		private := name == "private-room"
+		if _, err := origin.Router.Rooms.Create(ctx, adapters.CreateRoomInput{
+			Name: name, Purpose: "Fixture room",
+		}, &private); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, name := range []string{"old-room", "private-room"} {
+		if err := view.State.PutRoom(ctx, map[string]any{"name": name, "state": "open"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	syncAndCheck := func(room string, want []string) {
+		t.Helper()
+		got, err := view.SyncRooms(ctx, room)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !reflect.DeepEqual(got["merged"], want) || !reflect.DeepEqual(got["errors"], []map[string]any{}) {
+			t.Fatalf("sync %q = %#v; want merged %v with no errors", room, got, want)
+		}
+	}
+	syncAndCheck("public-room", []string{"public-room"})
+	if room, err := view.State.GetRoom(ctx, "old-room"); err != nil || room == nil {
+		t.Fatalf("single-room sync removed an unrelated cached room: %v, %v", room, err)
+	}
+	syncAndCheck("private-room", []string{})
+	syncAndCheck("", []string{"public-room"})
+	for _, name := range []string{"old-room", "private-room"} {
+		if room, err := view.State.GetRoom(ctx, name); err != nil || room != nil {
+			t.Fatalf("cache still exposes %q: %v, %v", name, room, err)
+		}
+	}
+	if room, err := view.State.GetRoom(ctx, "public-room"); err != nil || room["purpose"] != "Fixture room" {
+		t.Fatalf("visible room metadata was not refreshed: %v, %v", room, err)
 	}
 }
