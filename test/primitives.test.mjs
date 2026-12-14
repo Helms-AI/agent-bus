@@ -596,6 +596,28 @@ describe('NatsKvClient & NatsConnectionPool (lib/kv-nats.mjs)', () => {
     assert.equal(pool.size, 0);
   });
 
+  for (const operation of ['closeAll', 'release']) it(`closes a late NATS connection once when ${operation} races with opening`, async () => {
+    const config = { servers: ['nats://127.0.0.1:4222'], namespace: 'pool-test' };
+    const opening = Promise.withResolvers();
+    let closeCalls = 0;
+    const pool = new NatsConnectionPool({ open: () => opening.promise });
+    const key = pool.keyFor(config);
+    const owner = pool.acquire(config);
+    const waiting = pool.acquire(config);
+    const outcomes = Promise.allSettled([owner, waiting]);
+    const shutdown = operation === 'closeAll'
+      ? pool.closeAll()
+      : Promise.all([pool.release(key), pool.release(key)]);
+    assert.equal(pool.size, 0);
+    opening.resolve({ nc: {}, async close() { closeCalls += 1; } });
+    await shutdown;
+    for (const outcome of await outcomes) {
+      assert.equal(outcome.status, 'rejected');
+      assert.equal(outcome.reason.code, 'pool_closed');
+    }
+    assert.equal(closeCalls, 1);
+  });
+
   it('keeps late releases from an obsolete connection away from its replacement', async () => {
     const config = { servers: ['nats://127.0.0.1:4222'], namespace: 'pool-test' };
     let firstClosed = false;
@@ -836,12 +858,17 @@ describe('NatsKvClient & NatsConnectionPool (lib/kv-nats.mjs)', () => {
       // Real-time watch
       const events = [];
       const watcher = await client.watch('watch.', (evt) => events.push(evt));
-      await client.putJson('watch.a', { step: 1 });
-      await client.delete('watch.a');
-      for (let i = 0; i < 40 && events.length < 2; i++) await sleep(25);
-      await watcher.close();
-      assert.ok(events.some((e) => e.key === 'watch.a' && e.operation === 'PUT' && e.value?.step === 1));
-      assert.ok(events.some((e) => e.key === 'watch.a' && e.operation === 'DEL'));
+      try {
+        await client.putJson('watch.a', { step: 1 });
+        // History depth one can discard the PUT before a slow watcher observes it.
+        for (let i = 0; i < 160 && events.length < 1; i++) await sleep(25);
+        assert.ok(events.some((e) => e.key === 'watch.a' && e.operation === 'PUT' && e.value?.step === 1));
+        await client.delete('watch.a');
+        for (let i = 0; i < 160 && events.length < 2; i++) await sleep(25);
+        assert.ok(events.some((e) => e.key === 'watch.a' && e.operation === 'DEL'));
+      } finally {
+        await watcher.close();
+      }
 
       // listKeys via $JS.API.STREAM.INFO.KV_<bucket>
       const alphaKeys = (await client.listKeys('alpha.')).sort();

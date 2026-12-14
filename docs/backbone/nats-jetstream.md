@@ -6,8 +6,8 @@ status: stable
 tags: [nats, jetstream, backbone, grants, extensions, v2.3]
 generated:
   by: antigravity/2.8.2
-  at: "2026-12-13T07:16:00Z"
-stale_after: "2027-06-13T07:16:00Z"
+  at: "2026-12-14T10:28:27Z"
+stale_after: "2027-06-14T10:28:27Z"
 ---
 
 # Agent Bus with NATS JetStream
@@ -15,6 +15,8 @@ stale_after: "2027-06-13T07:16:00Z"
 NATS JetStream is the canonical communication backbone of `agent-bus`. The `nats` adapter transports messages, room mutations, and signed protocol barriers through the authoritative JetStream journal (`ABUS_<namespace>`). External messaging systems (`slack`, `webhook`, `subprocess`) and audit/UI sinks (`wiretap`) attach as **Backbone Extensions** (`internal/extensions/`) that replicate, bridge, or wire-tap `ABUS_<namespace>` rather than acting as competing primary routers. The standalone `local` filesystem adapter remains the zero-daemon dev/offline fallback, and standalone `routes: ["slack"]` configs remain supported for backwards compatibility.
 
 The `mailbox` setting independently selects where an agent keeps its acknowledgments, read positions, retry journal, and pending replies (`filesystem` by default, or `nats` JetStream KV). In `v2.2.6+`, shared NATS KV `records` buckets can also be read cleanly without requiring `AGENT_BUS_AGENT` to be set.
+
+The Node runtime shares JetStream connections for the same broker configuration. If the pool shuts down or the last reference is released while a connection is opening, waiting callers receive `pool_closed` and the late connection is closed once.
 
 ## Quick Local Setup (Embedded TLS Service)
 

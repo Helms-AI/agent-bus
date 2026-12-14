@@ -51,7 +51,7 @@
     {
       "kind": "command",
       "name": "/bus-setup",
-      "summary": "Configure embedded TLS NATS JetStream, local offline mode, or external shared team broker with env-referenced auth."
+      "summary": "Configure embedded TLS NATS JetStream, local offline mode, or an external team broker with environment-based authentication and shared connections."
     },
     {
       "kind": "command",

@@ -2,6 +2,8 @@
 
 ## 2026-12-14
 
+- Fixed duplicate shutdown of a [Node JetStream connection](backbone/nats-jetstream.md) that finishes opening after its pool is closed.
+
 - Added [exact-count coverage checks](architecture/go-runtime-rfc.md#coverage-in-ci) and coverage for the Console health controls, version metadata, and generated Protobuf codecs.
 
 - Added the shared [operator client SDK](architecture/session-messaging.md#connect-an-operator-client) and an MCP resource that notifies Console and external clients when visible room membership changes.
