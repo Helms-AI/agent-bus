@@ -24,7 +24,9 @@ type submissionIntent struct {
 	Refs       []string `json:"refs"`
 	Mentions   []string `json:"mentions,omitempty"`
 	Responders []string `json:"responders,omitempty"`
-	TTL        *float64 `json:"ttl,omitempty"`
+	// MentionAddresses is omitted when empty, so older digests still match.
+	MentionAddresses []string `json:"mention_addresses,omitempty"`
+	TTL              *float64 `json:"ttl,omitempty"`
 }
 
 func newIntent(req SendRequest, env *envelope.Envelope) submissionIntent {
@@ -32,7 +34,7 @@ func newIntent(req SendRequest, env *envelope.Envelope) submissionIntent {
 		From: req.From, To: env.To, Room: env.Room, Thread: env.Thread,
 		Marker: env.Marker, Subject: env.Subject, Body: req.Body,
 		ReplyTo: env.ReplyTo, Needs: env.Needs, Refs: append([]string{}, env.Refs...),
-		Mentions: req.Mentions, Responders: req.Responders,
+		Mentions: req.Mentions, Responders: req.Responders, MentionAddresses: req.MentionAddresses,
 	}
 	// A deadline's remaining lifetime changes on replay. The absolute
 	// deadline and any explicitly supplied SPI lifetime are in signed refs.

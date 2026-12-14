@@ -8,7 +8,7 @@ if (typeof version !== 'string' || !/^\d+\.\d+\.\d+$/.test(version)) {
 }
 await mkdir(release, { recursive: true });
 
-const files = ['operator-client', 'operator-node', 'lines', 'scrub']
+const files = ['operator-client', 'operator-node', 'team-contract', 'lines', 'scrub']
   .flatMap(module => [module + '.js', module + '.d.ts']);
 await Promise.all(files.map(file => copyFile(new URL(file, build), new URL(file, release))));
 await copyFile(new URL('../../LICENSE', import.meta.url), new URL('LICENSE', release));
@@ -23,6 +23,7 @@ const manifest = {
   exports: {
     '.': { types: './operator-client.d.ts', import: './operator-client.js' },
     './node': { types: './operator-node.d.ts', import: './operator-node.js' },
+    './team': { types: './team-contract.d.ts', import: './team-contract.js' },
   },
   files,
   engines: { node: '>=22' },

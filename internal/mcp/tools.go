@@ -869,6 +869,11 @@ func RegisterDefaultTools(reg *ToolRegistry, opts ServerOptions) {
 		"type": "array", "items": attentionTarget, "maxItems": envelope.MaxAttention,
 		"description": "Alert these verified room members in addition to @handles in the body. Mentions grant no authority.",
 	}
+	mentionAddressesProp := map[string]any{
+		"type": "array", "maxItems": envelope.MaxAttention,
+		"items":       strProp("Exact mailbox address of a room member.", map[string]any{"minLength": 1, "maxLength": 256}),
+		"description": "Typed mentions: alert these room members by exact mailbox address. No alias or handle lookup. Mentions grant no authority.",
+	}
 	respondersProp := map[string]any{
 		"type": "array", "items": attentionTarget, "maxItems": envelope.MaxAttention,
 		"description": "Mention these room members and request answers only from them. Implies needs=answer. Other members still see the post.",
@@ -941,8 +946,9 @@ func RegisterDefaultTools(reg *ToolRegistry, opts ServerOptions) {
 			"body":          strProp("Reply message body formatted in ISO 24495-1:2023 Plain English (short sentences <=25 words, short paragraphs <=75 words or '-' bullets, plain words, clear next step)."),
 			"marker":        strProp("Optional uppercase marker (defaults to ANSWER)."),
 			"needs":         needsProp("Optional response expectation for the reply."),
-			"mentions":      mentionsProp,
-			"responders":    respondersProp,
+			"mentions":          mentionsProp,
+			"mention_addresses": mentionAddressesProp,
+			"responders":        respondersProp,
 			"keep":          boolProp("Leave the original message unhandled after replying."),
 			"refs":          map[string]any{"type": "array", "maxItems": 32, "items": map[string]any{"type": "string", "minLength": 1, "maxLength": 2048}, "description": "Optional opaque Claim Check reference URIs."},
 			"submission_id": strProp("Optional idempotency key for safe retries."),
@@ -961,8 +967,9 @@ func RegisterDefaultTools(reg *ToolRegistry, opts ServerOptions) {
 				Body:         strVal(args["body"]),
 				Marker:       strVal(args["marker"]),
 				Needs:        strVal(args["needs"]),
-				Mentions:     strSliceFromAny(args["mentions"]),
-				Responders:   strSliceFromAny(args["responders"]),
+				Mentions:         strSliceFromAny(args["mentions"]),
+				MentionAddresses: strSliceFromAny(args["mention_addresses"]),
+				Responders:       strSliceFromAny(args["responders"]),
 				Keep:         boolArg(args["keep"]),
 				Refs:         strSliceFromAny(args["refs"]),
 				SubmissionID: strVal(args["submission_id"]),
@@ -1068,8 +1075,9 @@ func RegisterDefaultTools(reg *ToolRegistry, opts ServerOptions) {
 			"thread":        strProp("Optional explicit thread identifier."),
 			"room":          strProp("Optional room name when targeting a room."),
 			"needs":         needsProp("Whether sender requests ack, answer, or none."),
-			"mentions":      mentionsProp,
-			"responders":    respondersProp,
+			"mentions":          mentionsProp,
+			"mention_addresses": mentionAddressesProp,
+			"responders":        respondersProp,
 			"reply_to":      strProp("Optional message ID this send responds to."),
 			"refs":          map[string]any{"type": "array", "maxItems": 32, "items": map[string]any{"type": "string", "minLength": 1, "maxLength": 2048}, "description": "Optional opaque Claim Check reference URIs."},
 			"ttl":           strProp("Optional message TTL duration (e.g. 30m, 2h, 300).", map[string]any{"pattern": `^\d+[smhd]?$`}),
@@ -1118,8 +1126,9 @@ func RegisterDefaultTools(reg *ToolRegistry, opts ServerOptions) {
 				Thread:         strVal(args["thread"]),
 				Room:           strVal(args["room"]),
 				Needs:          strVal(args["needs"]),
-				Mentions:       strSliceFromAny(args["mentions"]),
-				Responders:     strSliceFromAny(args["responders"]),
+				Mentions:         strSliceFromAny(args["mentions"]),
+				MentionAddresses: strSliceFromAny(args["mention_addresses"]),
+				Responders:       strSliceFromAny(args["responders"]),
 				ReplyTo:        strVal(args["reply_to"]),
 				Refs:           strSliceFromAny(args["refs"]),
 				TTLSeconds:     ttl,
@@ -1597,6 +1606,7 @@ func RegisterDefaultTools(reg *ToolRegistry, opts ServerOptions) {
 	})
 
 	registerOperationalTools(reg, opts, openBus)
+	registerTeamTools(reg, openBus)
 	registerInvitationTools(reg, opts)
 	registerInvitationDelivery(reg, opts)
 	registerHandoffTools(reg, opts)

@@ -40,6 +40,7 @@ type SendOptions struct {
 	ReplyTo              string
 	Refs                 []string
 	Mentions, Responders []string
+	MentionAddresses     []string
 	TTLSeconds           *float64
 	Record               bool
 	SubmissionID         string
@@ -76,13 +77,14 @@ func (c *Context) SendTyped(ctx context.Context, opts SendOptions) (*router.Send
 		Body:     opts.Body,
 		Refs:     opts.Refs,
 		Mentions: opts.Mentions, Responders: opts.Responders,
-		ReplyTo:        repPtr,
-		Needs:          opts.Needs,
-		TTL:            opts.TTLSeconds,
-		Record:         recPtr,
-		SubmissionID:   opts.SubmissionID,
-		ProtocolFields: opts.ProtocolFields,
-		MachineFields:  opts.MachineFields,
+		MentionAddresses: opts.MentionAddresses,
+		ReplyTo:          repPtr,
+		Needs:            opts.Needs,
+		TTL:              opts.TTLSeconds,
+		Record:           recPtr,
+		SubmissionID:     opts.SubmissionID,
+		ProtocolFields:   opts.ProtocolFields,
+		MachineFields:    opts.MachineFields,
 	})
 }
 
@@ -301,6 +303,7 @@ type ReplyOptions struct {
 	TTLSeconds           *float64
 	Refs                 []string
 	Mentions, Responders []string
+	MentionAddresses     []string
 }
 
 // Reply answers an inbound message by ID or unique prefix, marks handled via WithAckClaims if configured, and flushes ACKs.
@@ -454,6 +457,7 @@ func (c *Context) sendReply(ctx context.Context, opts ReplyOptions, target *repl
 			TTL:          opts.TTLSeconds,
 			Refs:         inheritCorrelation(e, opts.Refs),
 			Mentions:     opts.Mentions, Responders: opts.Responders,
+			MentionAddresses: opts.MentionAddresses,
 		})
 		if sErr != nil {
 			return sErr

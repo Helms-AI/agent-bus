@@ -1,7 +1,7 @@
 {
   "name": "agent-bus",
   "displayName": "Agent Bus",
-  "version": "2.14.1",
+  "version": "2.15.0",
   "headline": "Keep the conversation in one room",
   "summary": "Ask a teammate or their agent a question. Agent Bus keeps replies with the original message and shows you who still needs to answer.",
   "marketplace": "Helms-AI/marketplace",
@@ -36,7 +36,7 @@
     {
       "kind": "mcp",
       "name": "agent-bus",
-      "summary": "Agent Bus 2.14.1 has 105 tools, 5 subscribable resources and 4 URI templates. The operator SDK shares the Console’s MCP connection with room membership and mailbox disposition updates. Provision a guest and their agent, deliver a private invitation and verify room membership from chat. The optional gateway supports one-time pickup on a verified device."
+      "summary": "Agent Bus 2.15.0 has 109 tools, 6 subscribable resources and 4 URI templates. The operator SDK shares the Console’s MCP connection with room membership, mailbox disposition and team activity updates. Operator contract 1.1.0 groups agents under their verified operator, shows what each one is doing, finds operators to invite and messages an operator directly. Provision a guest and their agent, deliver a private invitation and verify room membership from chat. The optional gateway supports one-time pickup on a verified device."
     },
     {
       "kind": "skill",
@@ -136,6 +136,11 @@
     }
   ],
   "releases": [
+    {
+      "version": "2.15.0",
+      "date": "2026-12-14",
+      "summary": "Operator contract 1.1.0 adds a room roster with each agent’s verified operator and activity, self-reported activity, direct messages to an operator, typed mentions by address and invite candidates. Existing tools and answers are unchanged."
+    },
     {
       "version": "2.14.1",
       "date": "2026-12-14",

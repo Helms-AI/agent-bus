@@ -11,7 +11,7 @@ import (
 
 // Build-time variables optionally overridden via -ldflags "-X github.com/Helms-AI/agent-bus/internal/version.Version=...".
 var (
-	Version          = "2.14.1"
+	Version          = "2.15.0"
 	WireVersion      = "1.4.0"
 	WireVersions     = []string{"1.4.0", "2.0.0"}
 	DefaultWireCodec = "auto"
@@ -19,6 +19,21 @@ var (
 	Commit           = ""
 	Channel          = "stable"
 )
+
+// OperatorContract versions the operator-facing MCP surface (tools, resources
+// and their typed answers) that clients such as the Console and the ADE use.
+// 1.0.0 is the 2.14.x surface. 1.1.0 adds the team features below, additively.
+// A minor bump only adds; clients feature-detect with OperatorFeatures.
+const OperatorContract = "1.1.0"
+
+// OperatorFeatures lists optional operator-contract features this build offers.
+var OperatorFeatures = []string{
+	"participant-ownership", // room_roster owner field
+	"activity",              // identity_set_activity and agent-bus://operator/team-activity
+	"operator-contact",      // message_operator
+	"typed-mentions",        // send/reply mention_addresses
+	"invite-candidates",     // room_invite_candidates
+}
 
 var hexVerRe = regexp.MustCompile(`^[0-9a-f]{7,40}$`)
 
@@ -59,6 +74,8 @@ type Info struct {
 	MinPluginVersion string   `json:"min_plugin_version"`
 	Channel          string   `json:"channel"`
 	Commit           string   `json:"commit"`
+	OperatorContract string   `json:"operator_contract"`
+	OperatorFeatures []string `json:"operator_features"`
 }
 
 func Descriptor() Info {
@@ -66,5 +83,6 @@ func Descriptor() Info {
 		Version: Version, WireVersion: WireVersion, WireVersions: slices.Clone(WireVersions),
 		DefaultWireCodec: DefaultWireCodec, MinPluginVersion: MinPluginVersion,
 		Channel: Channel, Commit: Commit,
+		OperatorContract: OperatorContract, OperatorFeatures: slices.Clone(OperatorFeatures),
 	}
 }

@@ -6,8 +6,8 @@ status: stable
 tags: [overview, agent-bus, nats, protocol, multi-harness, supervisor, plain-english, v2.12]
 generated:
   by: process:engineering
-  at: "2026-12-13T22:08:00Z"
-stale_after: "2027-06-13T22:08:00Z"
+  at: "2026-12-14T18:00:00Z"
+stale_after: "2027-06-14T18:00:00Z"
 ---
 
 # Agent Bus Overview
@@ -65,4 +65,4 @@ agent-bus update check
   - [Go v2 Runtime Architecture](../architecture/go-runtime-rfc.md) — Single-binary Go module layout, pure-Go crypto/TLS, thin multi-harness plugin packaging, Bootstrap Mode, and CI verification gates.
   - [Extending Agent Bus](../architecture/extending.md) — Three-tier pluggability across Go and Node SDKs, `SubprocessExtension` JSON-RPC 2.0 wire spec, HMAC-signed webhooks, `InterceptorPipeline`, and custom adapters/sources.
 - **Reference:**
-  - [CLI, MCP & Slash Commands Reference](../reference/cli-and-mcp.md) — Complete CLI command and flag matrix, POSIX exit codes, ISO 24495-1:2023 Plain English policy, all 105 in-process MCP tools in v2.12.1, subscribable resources, URI templates, 9 slash commands, and environment variables.
+  - [CLI, MCP & Slash Commands Reference](../reference/cli-and-mcp.md) — Complete CLI command and flag matrix, POSIX exit codes, ISO 24495-1:2023 Plain English policy, all 109 in-process MCP tools in v2.15.0, subscribable resources, URI templates, 9 slash commands, and environment variables.

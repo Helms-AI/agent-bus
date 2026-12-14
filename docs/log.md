@@ -2,6 +2,8 @@
 
 ## 2026-12-14
 
+- Released Agent Bus 2.15.0 with [operator contract 1.1.0](reference/cli-and-mcp.md#team-roster-activity-and-contact-operator-contract-110): `room_roster` with verified agent ownership and activity, `identity_set_activity`, the `agent-bus://operator/team-activity` resource, `message_operator`, `mention_addresses` on `send` and `reply`, and `room_invite_candidates`. The operator SDK adds a typed [`/team` export](architecture/session-messaging.md#connect-an-operator-client). Existing tools and answers are unchanged, and the compatibility notes describe the degraded behaviour on older servers.
+
 - Install commands use the `helms-ai` marketplace name. The catalog was renamed from `ryanhelms`.
 
 - Adopted `github.com/Helms-AI/mcp-kit-go v0.1.0` (`guards` read-only gating and `audit` hook), added the 105-operation `operations.spec.json` (`OperationSpec v1`) manifest, deprecated the legacy Node v1 CLI subprocess executor in `lib/mcp.mjs`, and added the 5-layer MCP conformance gate in [the Go MCP runtime](architecture/go-runtime-rfc.md#4-ci-verification-gates).
@@ -58,12 +60,12 @@
 
 - Prepared [Agent Bus 2.11.0](architecture/go-runtime-rfc.md#match-the-marketplace-launcher-to-a-signed-release) with 105 MCP tools, [private project hosts](backbone/shared-nats-broker.md#start-a-private-project-host), verified guest setup and signed mention recovery. Aligned the legacy manifest versions with this release. The two implementations retain their own entry points and the wire version stays 1.4.0.
 
-- Added a [portable private host and guest setup](backbone/shared-nats-broker.md#start-a-private-project-host) with restricted logins, device pairing, one-time pickup and separate membership checks. The [2.11.0 MCP catalog](reference/cli-and-mcp.md#complete-live-mcp-tool-catalog-105-tools) covers each step available to a harness.
+- Added a [portable private host and guest setup](backbone/shared-nats-broker.md#start-a-private-project-host) with restricted logins, device pairing, one-time pickup and separate membership checks. The [2.11.0 MCP catalog](reference/cli-and-mcp.md#complete-live-mcp-tool-catalog-109-tools) covers each step available to a harness.
 - Added the minimum CLI version to private invitations, a warning for embedded services left over after switching to external mode and a longer timeout for signed platform downloads. Preserved Slack timestamps during catch-up and made signed mentions recoverable after passive reads.
 
 - Separated pending invitations from joined members in the [room header and Details](architecture/web-ui.md). Departed mailboxes no longer inflate the member count.
 
-- Documented [private invitations through connected chat](backbone/shared-nats-broker.md#invite-through-chat), guest mailbox verification, and [delivery integrations](architecture/extending.md#private-invitation-delivery). Updated the [MCP catalog](reference/cli-and-mcp.md#complete-live-mcp-tool-catalog-105-tools) with local setup, provider registration, extension packaging and human review steps. Bound operator sessions to the launch identity and corrected console membership queries. Clarified how to distinguish a successful mailbox check from a joined room.
+- Documented [private invitations through connected chat](backbone/shared-nats-broker.md#invite-through-chat), guest mailbox verification, and [delivery integrations](architecture/extending.md#private-invitation-delivery). Updated the [MCP catalog](reference/cli-and-mcp.md#complete-live-mcp-tool-catalog-109-tools) with local setup, provider registration, extension packaging and human review steps. Bound operator sessions to the launch identity and corrected console membership queries. Clarified how to distinguish a successful mailbox check from a joined room.
 
 - Updated the [runtime and plugin](architecture/go-runtime-rfc.md) to 2.10.1 for the first Helms AI release. The legacy plugin is 1.6.1. The launcher requires the signed 2.10.1 binary with the new update source. The wire protocol remains unchanged.
 

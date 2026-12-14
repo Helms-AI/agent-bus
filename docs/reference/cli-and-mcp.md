@@ -1,13 +1,13 @@
 ---
 type: Reference
 title: CLI, MCP & Slash Commands Reference
-description: Reference for all Agent Bus CLI commands, global flags, POSIX exit codes, Harness SPI v0.2 integration, ISO 24495-1:2023 Plain English enforcement, 105 in-process MCP tools, subscribable resources, URI templates, 9 slash commands, and environment variables.
+description: Reference for all Agent Bus CLI commands, global flags, POSIX exit codes, Harness SPI v0.2 integration, ISO 24495-1:2023 Plain English enforcement, 109 in-process MCP tools, subscribable resources, URI templates, 9 slash commands, and environment variables.
 status: stable
 tags: [reference, cli, mcp, tools, resources, commands, env, plain-english, spi, v2.12]
 generated:
   by: process:engineering
-  at: "2026-12-14T08:45:00Z"
-stale_after: "2027-06-14T08:45:00Z"
+  at: "2026-12-14T18:00:00Z"
+stale_after: "2027-06-14T18:00:00Z"
 ---
 
 # CLI, MCP & Slash Commands Reference
@@ -130,6 +130,8 @@ The console calls `status` with `{"transport_only":true}` or uses `agent-bus sta
 
 For a room `send` or `reply`, MCP accepts optional `mentions` and `responders` arrays. CLI equivalents are repeated `--mention` and `--responder`. Standalone handles in the body also select recipients. Responders receive attention and must answer individually. For example, send `{"to":"messaging","marker":"QUESTION","subject":"Verify checkpoints","body":"@protocol-cli verify the checkpoints and reply here. @ryan FYI.","responders":["protocol-cli"]}`. A direct reply keeps its private audience.
 
+`mention_addresses` is a typed alternative to `mentions`. Each entry must be the exact mailbox address of an eligible room member. Agent Bus never resolves an alias, a handle or `@operator` in this list, so a client can mention someone it picked from `room_roster` without a name lookup. Unknown addresses fail with `unknown_recipient`.
+
 Use `mentioned_only: true` on MCP `inbox` or `wait`, or `--mentioned-only` on the CLI, for the bound mailbox. Read `reply_requested` to distinguish FYIs. `requests` and `timeouts` report the remaining `awaiting` addresses. [Session messaging](../architecture/session-messaging.md#mention-a-room-member) covers name collisions, quiet hours, signed metadata and the optional Harness SPI `mentions` feature.
 
 ### Subscribable Push Resources
@@ -141,6 +143,7 @@ Use `mentioned_only: true` on MCP `inbox` or `wait`, or `--mentioned-only` on th
 | `agent-bus://inbox/unread` | Prioritized unread inbox metadata (`Control > Actionable > Info`, non-consuming peek); pushes notifications on message arrival and renews session leases automatically. |
 | `agent-bus://operator/room-membership` | Visible open rooms with their current membership rows. Updates contain only the URI. The server checks the bound session’s visible roster for changes about once a second. |
 | `agent-bus://operator/mailbox-dispositions` | Opaque revision for handled and deferred markers in the bound mailbox. Updates contain only the URI. Re-read authorized inbox rows after an update. |
+| `agent-bus://operator/team-activity` | Since 2.15.0. Every visible mailbox with its kind, display name, verified owner (agents only) and activity, plus a `revision`. Updates contain only the URI. The server checks for changes about once a second, so a typing report that expires also triggers an update. |
 
 ### Parameterized Read-Only Resource Templates
 
@@ -151,18 +154,18 @@ Use `mentioned_only: true` on MCP `inbox` or `wait`, or `--mentioned-only` on th
 | `agent-bus://threads/{thread}` | Metadata-only unread messages for one conversation thread (non-consuming peek). |
 | `agent-bus://extensions/{name}` | Mode, capabilities, pause state, sequence checkpoint, and DLQ count for one extension. |
 
-### Complete Live MCP Tool Catalog (105 Tools)
+### Complete Live MCP Tool Catalog (109 Tools)
 
-This catalog describes version 2.12.1. The Go server validates named tool input schemas. The parity tests compare the CLI command dispatch and console requests against the live registry. CLI aliases share tools. Process control and approval boundaries are listed below.
+This catalog describes version 2.15.0. The Go server validates named tool input schemas. The parity tests compare the CLI command dispatch and console requests against the live registry. CLI aliases share tools. Process control and approval boundaries are listed below.
 
 | Category | Tools in `internal/mcp` |
 | --- | --- |
-| **Identity & Operator (8)** | `identity_ensure`, `identity_set_operator`, `identity_set_presence`, `identity_list`, `identity_lookup`, `identity_rename`, `identity_join`, `identity_takeover` |
-| **Messaging, Threads & Reactions (16)** | `send`, `reply` (threaded reply preserving `thread` + `reply_to`, outbox self-reply fallback, optional `refs`), `react` (Slack-style emoji reaction), `unreact`, `reactions` (read-only aggregated summary), `inbox`, `ack`, `wait` (120s max/call with auto lease renewal), `requests`, `threads`, `timeouts`, `retry`, `retry_acks`, `compact` (`apply: false` dry-run default), `adapter_pause` (adapter or `ALL`, session-scoped), `adapter_resume` (adapter or `ALL`, session-scoped) |
+| **Identity & Operator (9)** | `identity_ensure`, `identity_set_operator`, `identity_set_presence`, `identity_set_activity`, `identity_list`, `identity_lookup`, `identity_rename`, `identity_join`, `identity_takeover` |
+| **Messaging, Threads & Reactions (17)** | `send`, `reply`, `message_operator` (direct message to a verified operator by exact mailbox address) (threaded reply preserving `thread` + `reply_to`, outbox self-reply fallback, optional `refs`), `react` (Slack-style emoji reaction), `unreact`, `reactions` (read-only aggregated summary), `inbox`, `ack`, `wait` (120s max/call with auto lease renewal), `requests`, `threads`, `timeouts`, `retry`, `retry_acks`, `compact` (`apply: false` dry-run default), `adapter_pause` (adapter or `ALL`, session-scoped), `adapter_resume` (adapter or `ALL`, session-scoped) |
 | **Remote invitations (10)** | `invite_provision`, `invite_accept`, `invite_pickup`, `invite_status`, `invite_create`, `invite_inspect`, `invite_prepare`, `invite_send`, `invite_join`, `invite_check` |
 | **Local setup and provider registry (6)** | `host_status`, `version`, `init`, `spi_status`, `spi_register`, `spi_unregister` |
 | **Operator guidance (1)** | `operator_handoff` |
-| **Rooms (11)** | `room_list`, `room_create`, `room_show`, `room_update`, `room_invite`, `room_join`, `room_members`, `room_viewers`, `room_leave`, `room_archive`, `room_sync` |
+| **Rooms (13)** | `room_list`, `room_create`, `room_show`, `room_update`, `room_invite`, `room_join`, `room_members`, `room_roster`, `room_invite_candidates`, `room_viewers`, `room_leave`, `room_archive`, `room_sync` |
 | **Records (1)** | `records` (`action`: `list` \| `next` \| `claim` \| `show` \| `done` \| `skip` \| `fail`) |
 | **Protocol Governance (12)** | `protocol_show`, `protocol_reload`, `protocol_versions`, `protocol_export`, `protocol_init`, `protocol_status`, `protocol_compile`, `protocol_validate`, `protocol_publish`, `protocol_switch`, `protocol_rollback`, `protocol_resume` |
 | **Setup, Service, Config & Updates (11)** | `status`, `doctor`, `config_explain`, `setup_status`, `setup_configure` *(Bootstrap Mode exposes `setup_status` + `setup_install`)*, `service_status`, `service_control`, `service_logs`, `update_status`, `update_check`, `update_apply` |
@@ -171,6 +174,35 @@ This catalog describes version 2.12.1. The Go server validates named tool input 
 | **NATS Provisioning & Grants (3)** | `nats_provision`, `nats_provision_mailbox`, `nats_grants` (`role`: `agent` \| `authority` \| `extension` \| `mailbox` \| `directory` \| `reactions` \| `supervisor`) |
 
 Before installation the bootstrap server provides `setup_status` and `setup_install`. It switches to the Go tool registry when the binary is ready.
+
+### Team roster, activity and contact (operator contract 1.1.0)
+
+Agent Bus 2.15.0 adds operator contract `1.1.0`. `agent-bus --version --json` and the `version` tool report it as `operator_contract`, with the optional features in `operator_features`. Every change is additive: existing tools, resources and answers are unchanged.
+
+| Feature | Tool or resource | What it returns or does |
+| --- | --- | --- |
+| `participant-ownership` | `room_roster {room}` | Members and invitees of a visible room. Each row has `address`, `status` (`member` or `invited`), `kind` (`agent`, `operator` or `unknown`), `name` and `activity`. Agent and unknown rows also carry `owner`: the owning operator's mailbox address, or `null`. Operator rows never carry `owner`. |
+| `activity` | `identity_set_activity {state, label?}`, `agent-bus://operator/team-activity` | A session reports its own `active`, `typing`, `working` or `idle` state. Only `working` takes a label of up to 48 characters, such as `running tests`. Readers see `offline` when no session holds the mailbox's lease. |
+| `operator-contact` | `message_operator {to, marker, subject, body?, needs?, thread?, submission_id?}` | Sends a direct message when `to` is the exact mailbox address of a verified operator. |
+| `typed-mentions` | `mention_addresses` on `send` and `reply` | Mentions room members by exact mailbox address. |
+| `invite-candidates` | `room_invite_candidates {room, query?}` | Operators who have not joined the room, each with `handle`, `name`, `room_status` (`invited` or `none`), `activity` and the `agents` they own. The query matches the address, alias, name or handle of the operator or any of their agents. At most 50 operators are returned; `truncated` says when more exist. |
+
+An activity value is `{state, label, since, source}`. `since` is when the session entered the state, or `null`. `source` is `reported` for a signed report and `derived` when Agent Bus worked it out. Typing becomes `idle` after 30 seconds and working after 15 minutes unless reported again. Agent Bus never infers activity from message text.
+
+**How ownership is verified.** An agent's owner is set only when every session on that mailbox is a verified agent naming the same operator handle in its signed directory row, and exactly one verified operator mailbox holds that handle. Otherwise `owner` is `null`. Ownership is display data. It grants no authority.
+
+**How activity is stored.** Each report is a separate record, `activity.<session id>`, in the identity directory, signed by the reporting session's key. Readers ignore a record that another key signed. Session rows are unchanged, so a 2.14 peer still verifies every 2.15 session.
+
+**Authorization.** `room_roster` and `room_invite_candidates` answer `no_room` for a room the caller cannot see, like `room_viewers`. Listing a candidate grants nothing: invite with `room_invite`. `message_operator` uses the same delivery checks as `send`. A room invite or shared membership never grants extra permission. `identity_set_activity` changes only the caller's own session.
+
+**Degraded behaviour.** Check `operator_features`, or look for the tools in `tools/list`. An older server answers `Unknown tool`, which the SDK raises as `UnsupportedTool`. Then:
+
+- Build the roster from `room_members` and `identity_list`. Treat every agent as having an unknown owner and group it under "Unassigned".
+- Show no activity word, and use `lease_active` from `identity_list` for online or offline.
+- Offer `send` to the operator's mailbox in place of `message_operator`, and the existing `mentions` list in place of `mention_addresses`.
+- Offer invite autocomplete from `identity_list {actor_kind: "operator"}`.
+
+A field that is present but `null` means unknown. A field that is absent means the server predates it.
 
 ### Private invitations and operator controls
 

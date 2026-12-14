@@ -248,6 +248,20 @@ func RegisterDefaultResources(reg *ResourceRegistry, opts ServerOptions) {
 		},
 	})
 
+	reg.RegisterResource(ResourceDef{
+		URI:          URITeamActivity,
+		Name:         "Visible Agent Bus team ownership and activity",
+		Subscribable: true,
+		Read: func(ctx context.Context, env map[string]string) (any, error) {
+			bc, err := openBus(ctx, env)
+			if err != nil {
+				return nil, err
+			}
+			defer func() { _ = bc.Close() }()
+			return readTeamActivity(ctx, bc)
+		},
+	})
+
 	reg.RegisterTemplate(TemplateDef{
 		URITemplate: URIStatus,
 		Name:        "Agent Bus live status",
@@ -425,6 +439,9 @@ func (m *subManager) Subscribe(ctx context.Context, uri string, env map[string]s
 
 	case URIMailboxDispositions:
 		return m.subscribeRevision(subCtx, cancel, uri, bc, mailboxDispositionRevision)
+
+	case URITeamActivity:
+		return m.subscribeRevision(subCtx, cancel, uri, bc, teamActivityRevision)
 
 	case URIInboxUnread, URIInboxMentions:
 		return m.subscribeInbox(subCtx, cancel, uri, bc)

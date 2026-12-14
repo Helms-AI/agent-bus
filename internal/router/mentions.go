@@ -16,6 +16,7 @@ import (
 type mentionDirectory struct {
 	byName     map[string][]string
 	humans     map[string][]string
+	mailboxes  map[string]bool // eligible mailbox addresses, for typed mentions
 	supervisor string
 }
 
@@ -27,7 +28,7 @@ func indexAddress(index map[string][]string, name, address string) {
 }
 
 func (r *Router) mentionDirectory(ctx context.Context, recipients []string) (mentionDirectory, error) {
-	d := mentionDirectory{byName: make(map[string][]string), humans: make(map[string][]string)}
+	d := mentionDirectory{byName: make(map[string][]string), humans: make(map[string][]string), mailboxes: make(map[string]bool)}
 	if r.Identity == nil {
 		return d, errors.New("identity", "mentions require a verified session")
 	}
@@ -48,6 +49,7 @@ func (r *Router) mentionDirectory(ctx context.Context, recipients []string) (men
 		if !eligible[address] || s.MixedOwners || s.Presence == identity.PresenceViewing || s.ViewingRoom != "" || s.NeedsName {
 			continue
 		}
+		d.mailboxes[address] = true
 		indexAddress(d.byName, address, address)
 		indexAddress(d.byName, s.Address, address)
 		if s.ActorKind == identity.ActorKindOperator {
@@ -88,6 +90,24 @@ func (d mentionDirectory) resolve(raw string) (string, error) {
 	}
 }
 
+// bindAddresses adds typed mentions. Each one must be the exact mailbox
+// address of an eligible room member: no alias, handle or @operator lookup.
+func (d mentionDirectory) bindAddresses(result envelope.Attention, addresses []string) (envelope.Attention, error) {
+	for _, address := range addresses {
+		if !d.mailboxes[address] {
+			return result, errors.New("unknown_recipient", fmt.Sprintf("%s is not the mailbox address of an eligible room member", address))
+		}
+		if !slices.Contains(result.Mentions, address) {
+			result.Mentions = append(result.Mentions, address)
+			if len(result.Mentions) > envelope.MaxAttention {
+				return result, errors.New("usage", fmt.Sprintf("mention at most %d mailboxes", envelope.MaxAttention))
+			}
+		}
+	}
+	slices.Sort(result.Mentions)
+	return result, nil
+}
+
 func (d mentionDirectory) bind(names, responders []string) (envelope.Attention, error) {
 	var result envelope.Attention
 	for _, list := range []struct {
@@ -119,14 +139,15 @@ func (r *Router) prepareAttention(ctx context.Context, req SendRequest, e *envel
 	if slices.ContainsFunc(req.Refs, envelope.IsAttentionRef) {
 		return errors.New("bad_metadata", "reserved attention reference")
 	}
-	explicit := len(req.Mentions)+len(req.Responders) > 0
+	explicit := len(req.Mentions)+len(req.Responders)+len(req.MentionAddresses) > 0
 	if !e.IsBroadcast() || req.System || req.Enroll || e.Marker == "TIMEOUT" || e.Marker == "ACK" {
 		if explicit {
 			return errors.New("usage", "mentions require a room post")
 		}
 		return nil
 	}
-	if len(req.Mentions) > envelope.MaxAttention || len(req.Responders) > envelope.MaxAttention {
+	if len(req.Mentions) > envelope.MaxAttention || len(req.Responders) > envelope.MaxAttention ||
+		len(req.MentionAddresses) > envelope.MaxAttention {
 		return errors.New("usage", "too many mention targets")
 	}
 	names := append(mentionTokens(req.Body), req.Mentions...)
@@ -152,6 +173,10 @@ func (r *Router) prepareAttention(ctx context.Context, req SendRequest, e *envel
 			return err
 		}
 		a, err = d.bind(names, req.Responders)
+		if err != nil {
+			return err
+		}
+		a, err = d.bindAddresses(a, req.MentionAddresses)
 		if err != nil {
 			return err
 		}

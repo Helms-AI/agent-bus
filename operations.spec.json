@@ -3,7 +3,7 @@
   "service": {
     "name": "agent-bus",
     "toolPrefix": "agent_bus",
-    "version": "2.14.1",
+    "version": "2.15.0",
     "description": "Single-binary Go inter-agent messaging bus with in-process MCP stdio server and NATS JetStream backbone."
   },
   "operations": [
@@ -1073,6 +1073,17 @@
             "description": "Optional uppercase marker (defaults to ANSWER).",
             "type": "string"
           },
+          "mention_addresses": {
+            "description": "Typed mentions: alert these room members by exact mailbox address. No alias or handle lookup. Mentions grant no authority.",
+            "items": {
+              "description": "Exact mailbox address of a room member.",
+              "maxLength": 256,
+              "minLength": 1,
+              "type": "string"
+            },
+            "maxItems": 12,
+            "type": "array"
+          },
           "mentions": {
             "description": "Alert these verified room members in addition to @handles in the body. Mentions grant no authority.",
             "items": {
@@ -1313,6 +1324,17 @@
           "marker": {
             "description": "Uppercase message marker (e.g. PROGRESS, QUESTION, HANDOFF).",
             "type": "string"
+          },
+          "mention_addresses": {
+            "description": "Typed mentions: alert these room members by exact mailbox address. No alias or handle lookup. Mentions grant no authority.",
+            "items": {
+              "description": "Exact mailbox address of a room member.",
+              "maxLength": 256,
+              "minLength": 1,
+              "type": "string"
+            },
+            "maxItems": 12,
+            "type": "array"
           },
           "mentions": {
             "description": "Alert these verified room members in addition to @handles in the body. Mentions grant no authority.",
@@ -4025,6 +4047,210 @@
         },
         "required": [
           "role"
+        ],
+        "type": "object"
+      },
+      "outputSchema": {
+        "type": "object"
+      }
+    },
+    {
+      "id": "room.roster",
+      "cli": {
+        "path": [
+          "room",
+          "roster"
+        ],
+        "summary": "List a visible room's members and invitees with kind, display name, verified owning operator (agents only, null when unknown or unverified) and activity."
+      },
+      "mcp": {
+        "name": "room_roster",
+        "title": "Room Roster",
+        "description": "List a visible room's members and invitees with kind, display name, verified owning operator (agents only, null when unknown or unverified) and activity. Ownership is display data and grants nothing."
+      },
+      "policy": {
+        "access": "read",
+        "audit": true,
+        "idempotent": true
+      },
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "room": {
+            "description": "Room name.",
+            "maxLength": 80,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "room"
+        ],
+        "type": "object"
+      },
+      "outputSchema": {
+        "type": "object"
+      }
+    },
+    {
+      "id": "room.invite.candidates",
+      "cli": {
+        "path": [
+          "room",
+          "invite-candidates"
+        ],
+        "summary": "List operators who have not joined a visible room, each with the agents they own, for invite autocomplete."
+      },
+      "mcp": {
+        "name": "room_invite_candidates",
+        "title": "Room Invite Candidates",
+        "description": "List operators who have not joined a visible room, each with the agents they own, for invite autocomplete. The optional query matches operator or agent address, alias, name or handle. Listing grants nothing; invite with room_invite."
+      },
+      "policy": {
+        "access": "read",
+        "audit": true,
+        "idempotent": true
+      },
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "query": {
+            "description": "Optional case-insensitive text to match.",
+            "maxLength": 64,
+            "minLength": 1,
+            "type": "string"
+          },
+          "room": {
+            "description": "Room name.",
+            "maxLength": 80,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "room"
+        ],
+        "type": "object"
+      },
+      "outputSchema": {
+        "type": "object"
+      }
+    },
+    {
+      "id": "identity.set.activity",
+      "cli": {
+        "path": [
+          "identity",
+          "set-activity"
+        ],
+        "summary": "Report this session's own activity: active, typing, working (with an optional short label such as \"running tests\") or idle."
+      },
+      "mcp": {
+        "name": "identity_set_activity",
+        "title": "Identity Set Activity",
+        "description": "Report this session's own activity: active, typing, working (with an optional short label such as \"running tests\") or idle. Typing decays to idle after 30 seconds and working after 15 minutes unless reported again. Peers see offline when the lease expires."
+      },
+      "policy": {
+        "access": "write",
+        "audit": true,
+        "idempotent": true
+      },
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "actor_kind": {
+            "enum": [
+              "agent",
+              "operator"
+            ],
+            "type": "string"
+          },
+          "label": {
+            "description": "Short label for the working state.",
+            "maxLength": 192,
+            "minLength": 1,
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "active",
+              "typing",
+              "working",
+              "idle"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "state"
+        ],
+        "type": "object"
+      },
+      "outputSchema": {
+        "type": "object"
+      }
+    },
+    {
+      "id": "message.operator",
+      "cli": {
+        "path": [
+          "message-operator"
+        ],
+        "summary": "Send a direct message to a human operator by exact mailbox address."
+      },
+      "mcp": {
+        "name": "message_operator",
+        "title": "Message Operator",
+        "description": "Send a direct message to a human operator by exact mailbox address. The target must be a verified operator. Delivery uses the same authorization as send; a room invite or shared membership grants nothing extra."
+      },
+      "policy": {
+        "access": "write",
+        "audit": true,
+        "idempotent": false
+      },
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "body": {
+            "description": "Message body in ISO 24495-1:2023 Plain English.",
+            "type": "string"
+          },
+          "marker": {
+            "description": "Uppercase message marker (e.g. QUESTION, PROGRESS).",
+            "type": "string"
+          },
+          "needs": {
+            "description": "Whether the sender requests ack, answer, or none.",
+            "enum": [
+              "none",
+              "ack",
+              "answer"
+            ],
+            "type": "string"
+          },
+          "subject": {
+            "description": "Short ISO 24495-1 Plain English subject line.",
+            "type": "string"
+          },
+          "submission_id": {
+            "description": "Optional idempotency key reused across retries.",
+            "type": "string"
+          },
+          "thread": {
+            "description": "Optional explicit thread identifier.",
+            "type": "string"
+          },
+          "to": {
+            "description": "Exact mailbox address of the operator.",
+            "maxLength": 256,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "to",
+          "marker",
+          "subject"
         ],
         "type": "object"
       },

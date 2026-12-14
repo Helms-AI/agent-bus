@@ -6,8 +6,8 @@ status: stable
 tags: [architecture, go, runtime, crypto, protobuf, mcp, plugin, supervisor, v2.5]
 generated:
   by: process:codex
-  at: "2026-12-14T11:37:00Z"
-stale_after: "2027-06-14T11:37:00Z"
+  at: "2026-12-14T18:00:00Z"
+stale_after: "2027-06-14T18:00:00Z"
 ---
 
 # Agent Bus Go v2 Runtime Architecture (`v2.12.1`)
@@ -66,7 +66,7 @@ The signed `urn:agent-bus:attention:v1?` reference carries up to 12 verified mem
 | `internal/service` | Service & Setup Facade | Embedded `nats-server/v2` + Authority + `ExtensionHost`, `kardianos/service` + detached daemon fallback with preserved fallback ports, Linux zombie PID detection, profile CA/auth isolation (`WriteTrustedProfile`), idempotent `setup`. |
 | `internal/updater` | Signed Auto-Update | GitHub Releases manifest/checksum/Ed25519 verifier, ETag caching, CI/container auto-disable, preflight `--version --json`, graceful drain, atomic swap, 15s health check + rollback. |
 | `internal/reactions` | Reaction Strategy | Durable, idempotent Slack-style emoji reactions (`ReactionStore` Strategy: `NatsReactionStore` on `ABREACT_<ns>` with JetStream KV CAS + `FileReactionStore` + `MemoryReactionStore`), bidirectional shortcode/Unicode normalization, and zero inbox pollution. |
-| `internal/mcp` | In-Process MCP Server | JSON-RPC 2.0 stdio server exposing [105 tools in v2.12.1](../reference/cli-and-mcp.md#complete-live-mcp-tool-catalog-105-tools), 3 subscribable push resources, 4 parameterized URI templates (`resources.go`), and native threading/reaction norms in `initialize.instructions`. |
+| `internal/mcp` | In-Process MCP Server | JSON-RPC 2.0 stdio server exposing [109 tools in v2.15.0](../reference/cli-and-mcp.md#complete-live-mcp-tool-catalog-109-tools), 3 subscribable push resources, 4 parameterized URI templates (`resources.go`), and native threading/reaction norms in `initialize.instructions`. |
 | `internal/cli` | CLI Command Registry | Declarative GNU flag parser (`parse.go`), secret-scrubbed JSON/human output, and all subcommands (`commands_*.go`). |
 
 ## 3. Thin Text-Only Marketplace Plugin (`plugins/agent-bus/`)

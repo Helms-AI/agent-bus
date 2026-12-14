@@ -34,6 +34,7 @@ type SendRequest struct {
 	Body                 string
 	Refs                 []string
 	Mentions, Responders []string
+	MentionAddresses     []string // typed mentions: exact mailbox addresses only
 	ReplyTo              *string
 	Needs                string
 	TTL                  *float64
