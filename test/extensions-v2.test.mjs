@@ -812,6 +812,42 @@ describe('ExtensionStore SPI: Memory, File, Registry & live KVExtensionStore', (
     checkExtensionStore(file, { requireSubclass: true });
   });
 
+  it('lets a passive extension store inspect state without changing checkpoints, pause flags, or dead letters', async () => {
+    const writer = new FileExtensionStore(tmpDir);
+    const reader = new FileExtensionStore(tmpDir, { readOnly: true });
+    await writer.setCheckpoint('audit', { seq: 12, cursors: { local: 'first' } });
+    await writer.setCheckpoint('audit', { cursors: { relay: 'second' } });
+    await writer.markInboundSeen('audit', 'incoming');
+    await writer.setPaused('audit', true);
+    const record = await writer.addDeadLetter('audit', {
+      event: { seq: 13, kind: 'post', envelope: mk({ body: 'Pending inspection' }) },
+      error: new BusError('timeout', 'Delivery timed out'),
+    });
+
+    const checkpoint = await reader.getCheckpoint('audit');
+    assert.equal(checkpoint.seq, 12);
+    assert.deepEqual(checkpoint.cursors, { local: 'first', relay: 'second' });
+    assert.equal(await reader.isPaused('audit'), true);
+    assert.equal(await reader.hasInboundSeen('audit', 'incoming'), true);
+    assert.deepEqual(await reader.listDeadLetters('audit', { limit: 0 }), []);
+    assert.deepEqual(await reader.listDeadLetters('audit', { limit: 1 }), [record]);
+
+    for (const mutate of [
+      () => reader.setCheckpoint('audit', { seq: 30 }),
+      () => reader.setPaused('audit', false),
+      () => reader.markInboundSeen('audit', 'unseen'),
+      () => reader.addDeadLetter('audit', record),
+      () => reader.removeDeadLetter('audit', record.id),
+      () => reader.clearDeadLetters('audit'),
+    ]) {
+      await assert.rejects(mutate, { code: 'read_only' });
+    }
+    assert.deepEqual(await writer.getCheckpoint('audit'), checkpoint);
+    assert.equal(await writer.isPaused('audit'), true);
+    assert.equal(await writer.hasInboundSeen('audit', 'unseen'), false);
+    assert.deepEqual(await writer.listDeadLetters('audit'), [record]);
+  });
+
   it('persists FileExtensionStore checkpoints, inbound-seen, and DLQ with file locking and CLI dlq/health commands', async () => {
     const store = new FileExtensionStore(tmpDir);
     await store.setCheckpoint('audit', { seq: 12, cursors: { c1: '0001' } });
