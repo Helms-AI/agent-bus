@@ -641,3 +641,50 @@ func TestExtensionDeadLetterReplayUsesActiveSupervisor(t *testing.T) {
 		t.Fatalf("rejected replay = %v, %v; want supervisor error", got, err)
 	}
 }
+
+func TestExtensionDeadLetterPurgeCountsSupervisorAndLocalRecords(t *testing.T) {
+	ctx := t.Context()
+	route := conversationBroker(t)
+	cfg := &config.Config{Raw: map[string]any{
+		"root": t.TempDir(),
+		"adapters": map[string]any{"nats": map[string]any{
+			"servers": route.Servers, "namespace": route.Namespace, "provision": true,
+		}},
+	}}
+	local := extensions.NewFileExtensionStore(filepath.Join(cfg.Root(), "state"), false)
+	t.Cleanup(func() { _ = local.Close() })
+	if _, err := local.AddDeadLetter(ctx, "relay", extensions.DeadLetterRecord{
+		ID: "failed-delivery", Extension: "relay", Attempts: 1,
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	js, cc, release, err := OpenNatsJS(ctx, cfg, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(release)
+	subject, err := natsutil.ExtensionControlSubject(cc.Namespace, "relay", "dlq_purge")
+	if err != nil {
+		t.Fatal(err)
+	}
+	sub, err := js.Conn.Subscribe(subject, func(msg *nats.Msg) {
+		_ = msg.Respond([]byte(`{"ok":true,"purged":2}`))
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = sub.Unsubscribe() })
+	if err := js.Conn.Flush(); err != nil {
+		t.Fatal(err)
+	}
+
+	total, err := PurgeExtensionDeadLetters(ctx, cfg, nil, nil, "relay")
+	if err != nil || total != 3 {
+		t.Fatalf("purged %d records, %v; want one local record and two supervisor records", total, err)
+	}
+	rows, err := local.ListDeadLetters(ctx, "relay", 0)
+	if err != nil || len(rows) != 0 {
+		t.Fatalf("local records after purge = %v, %v; want none", rows, err)
+	}
+}
