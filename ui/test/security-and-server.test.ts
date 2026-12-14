@@ -1041,3 +1041,66 @@ describe('operator bridge projections', () => {
     expect(facade.getSnapshot().adapters.every(adapter => !adapter.paused)).toBe(true);
   });
 });
+
+describe('Console topology and configuration diagnostics', () => {
+  it('merges grant permissions and retains verified topology when grant inspection is unavailable', async () => {
+    const config = loadConfig({ AGENT_BUS_UI_MODE: 'operator', AGENT_BUS_OPERATOR_HANDLE: 'reviewer' });
+    const source = new HybridBusSource(config);
+    let offline = false;
+    const call = vi.spyOn(source, 'callTool').mockImplementation(async name => {
+      if (name === 'status') return {
+        identity: { mailbox: 'reviewer' },
+        backbone: { type: 'nats', namespace: 'review', stream: 'EVENTS_review' },
+      };
+      if (name === 'nats_grants') {
+        if (offline) throw new Error('Grant inspection unavailable');
+        return {
+          namespace: 'review',
+          buckets: ['DIRECTORY', null, { kind: 'ignored' }, { name: 'ARCHIVES', kind: 'object' }],
+          permissions: { publish: { allow: ['room.update', false] }, subscribe: ['room.update', '_INBOX.>', null] },
+          grants: [null, { subject: 'room.read', subscribe: true }],
+        };
+      }
+      return [];
+    });
+    const facade = new BusBridgeFacade(config, source);
+    expect(await facade.getNatsTopology()).toEqual({ stream: null, buckets: [], grants: [] });
+    expect(call).not.toHaveBeenCalled();
+    await facade.refreshAll();
+    expect(await facade.getNatsTopology()).toEqual({
+      stream: 'EVENTS_review',
+      buckets: [{ name: 'DIRECTORY', kind: 'kv' }, { name: 'ARCHIVES', kind: 'object' }],
+      grants: [
+        { subject: 'room.update', publish: true, subscribe: true, broad: false },
+        { subject: '_INBOX.>', publish: false, subscribe: true, broad: true },
+        { subject: 'room.read', publish: false, subscribe: true, broad: false },
+      ],
+    });
+    expect(call).toHaveBeenCalledWith('nats_grants', { role: 'extension', namespace: 'review', bridge: true });
+    offline = true;
+    const fallback = await facade.getNatsTopology();
+    expect(fallback.stream).toBe('EVENTS_review');
+    expect(fallback.buckets.map(bucket => bucket.kind)).toEqual(['directory', 'protocol', 'rooms', 'records', 'nonces']);
+    expect(fallback.grants).toEqual([]);
+  });
+
+  it('uses inherited config provenance, scrubs sensitive values, and leaves unlabelled rows built-in', async () => {
+    const config = loadConfig({});
+    const source = new HybridBusSource(config);
+    const dotfile = ['', 'ho' + 'me', 'fixture', '.config', 'agent-bus.json'].join('/');
+    vi.spyOn(source, 'callTool').mockResolvedValue({
+      effective: {
+        adapters: { nats: { auth_token: 'demo', token_env: 'BUS_LOGIN', peers: ['editor', 'worker'] } },
+        exclusive: false,
+      },
+      sources: { adapters: dotfile, 'adapters.nats.token_env': 'environment' },
+    });
+    const facade = new BusBridgeFacade(config, source);
+    expect(await facade.getConfigExplain()).toEqual([
+      { key: 'adapters.nats.auth_token', value: '[REDACTED]', source: '~/.config/agent-bus.json' },
+      { key: 'adapters.nats.token_env', value: 'BUS_LOGIN', source: 'environment' },
+      { key: 'adapters.nats.peers', value: '["editor","worker"]', source: '~/.config/agent-bus.json' },
+      { key: 'exclusive', value: 'false', source: 'built-in' },
+    ]);
+  });
+});
