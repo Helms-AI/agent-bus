@@ -1,7 +1,9 @@
 import { act, cleanup, fireEvent, render, waitFor } from '@testing-library/preact';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { BusApiClient } from '../src/api/client';
+import { operatorSnapshot } from './fixtures/operator-snapshot';
 import { parseHashRoute } from '../src/domain/selectors';
-import type { EnvelopeRecord, UiSnapshot } from '../src/domain/types';
+import type { EnvelopeRecord, RoomRecord, UiSnapshot } from '../src/domain/types';
 import { ConversationPage } from '../src/pages/ConversationPage';
 import { loadStatusSignal, messageJumpSignal, routeSignal, snapshotSignal } from '../src/state/store';
 
@@ -49,6 +51,7 @@ afterEach(() => {
   messageJumpSignal.value = null;
   routeSignal.value = parseHashRoute('#/inbox');
   window.history.replaceState(null, '', '#/inbox');
+  vi.restoreAllMocks();
 });
 
 describe('live question threads', () => {
@@ -128,5 +131,72 @@ describe('live question threads', () => {
     fireEvent.click(view.getByRole('button', answerLink));
     await waitFor(() => expect(view.container.querySelector('[data-answer-for="question"]')?.contains(document.activeElement)).toBe(true));
     expect(view.container.querySelectorAll('[data-answer-for]')).toHaveLength(1);
+  });
+});
+
+describe('room access and read receipts', () => {
+  it('records only a visible verified room post and permits retry after a failed read', async () => {
+    const seen = vi.spyOn(BusApiClient.prototype, 'seen')
+      .mockRejectedValueOnce(new Error('Route temporarily unavailable'))
+      .mockResolvedValue(undefined);
+    vi.spyOn(BusApiClient.prototype, 'getConfigExplain').mockResolvedValue([]);
+    const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible');
+    const rejected: EnvelopeRecord[] = [
+      { ...question, id: 'own', from: 'reviewer' },
+      { ...question, id: 'held', held: true },
+      { ...question, id: 'handled', handled: true },
+      { ...question, id: 'unverified', signatureState: 'signed' },
+      { ...question, id: 'direct', room: null, to: 'reviewer' },
+    ];
+    const base = operatorSnapshot({ envelopes: [question, ...rejected] });
+    const snapshot: UiSnapshot = { ...base, status: { ...base.status, connectionId: 'review', identity: 'reviewer' } };
+    snapshotSignal.value = snapshot;
+    loadStatusSignal.value = 'ready';
+    routeSignal.value = parseHashRoute('#/namespace/review/room/team');
+    render(<ConversationPage />);
+    const select = async (id: string): Promise<void> => {
+      await act(async () => {
+        routeSignal.value = { ...routeSignal.value, selection: { kind: 'env', id } };
+      });
+    };
+    for (const entry of rejected) await select(entry.id);
+    expect(seen).not.toHaveBeenCalled();
+
+    visibility.mockReturnValue('hidden');
+    await select(question.id);
+    expect(seen).not.toHaveBeenCalled();
+    visibility.mockReturnValue('visible');
+    await select('held');
+    await select(question.id);
+    expect(seen).toHaveBeenCalledExactlyOnceWith(question.id);
+    await select('held');
+    await select(question.id);
+    expect(seen.mock.calls).toEqual([[question.id], [question.id]]);
+
+    await act(async () => {
+      snapshotSignal.value = { ...snapshot, ts: '2026-12-12T12:00:05Z' };
+    });
+    expect(seen).toHaveBeenCalledTimes(2);
+  });
+
+  it('links invitations to the active namespace and removes the invitation link after archive', () => {
+    const room: RoomRecord = {
+      name: 'team', owner: 'reviewer', purpose: 'Release review', isPrivate: true, state: 'open',
+      archivedAt: null, refs: [], membersKnown: true, members: [], viewers: [],
+    };
+    snapshotSignal.value = operatorSnapshot({ mode: 'readonly', rooms: [room], envelopes: [question] });
+    loadStatusSignal.value = 'ready';
+    routeSignal.value = parseHashRoute('#/namespace/review/room/team');
+    const view = render(<ConversationPage />);
+    expect(view.getByRole('link', { name: 'Invite' }).getAttribute('href')).toBe('#/namespace/review/enrollment?room=team');
+    fireEvent.click(view.getByRole('button', { name: '0 members' }));
+    expect(routeSignal.value.selection).toEqual({ kind: 'room', name: 'team' });
+    act(() => {
+      snapshotSignal.value = operatorSnapshot({
+        mode: 'readonly', rooms: [{ ...room, state: 'archived', archivedAt: question.ts }], envelopes: [question],
+      });
+    });
+    expect(view.queryByRole('link', { name: 'Invite' })).toBeNull();
+    expect(view.getByText(/Archived room/)).toBeTruthy();
   });
 });
