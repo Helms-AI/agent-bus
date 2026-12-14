@@ -487,6 +487,44 @@ describe('ExtensionHost v2: transactional inbound commit, push ingress & lifecyc
     }
   });
 
+  it('reports extension health failures while skipping paused and disabled workers', async () => {
+    class UnavailableWorker extends FakeExtension {
+      async health() {
+        throw new BusError('network', 'Worker unavailable');
+      }
+    }
+    const store = new MemoryExtensionStore();
+    const source = {
+      ...makeTrackedSource('nats'),
+      async health() { return { ok: false, detail: 'Broker unavailable' }; },
+    };
+    const host = new ExtensionHost({
+      extensions: [
+        new UnavailableWorker({ name: 'failing', mode: 'tap' }),
+        new UnavailableWorker({ name: 'paused', mode: 'tap' }),
+        new UnavailableWorker({ name: 'disabled', mode: 'tap', enabled: false }),
+        new FakeExtension({ name: 'healthy', mode: 'tap' }),
+      ],
+      eventSource: source,
+      store,
+      pollMs: 0,
+    });
+    await store.setPaused('paused', true);
+    try {
+      const health = await host.health();
+      assert.equal(health.ok, false);
+      assert.deepEqual(health.backbone, { ok: false, detail: 'Broker unavailable' });
+      assert.equal(health.extensions.healthy.ok, true);
+      assert.deepEqual(health.extensions.paused, { ok: true, skipped: true, reason: 'paused', dlq_count: 0 });
+      assert.deepEqual(health.extensions.disabled, { ok: true, skipped: true, reason: 'disabled', dlq_count: 0 });
+      assert.deepEqual(health.extensions.failing, {
+        ok: false, code: 'network', detail: 'Worker unavailable', circuit: 'closed', dlq_count: 0,
+      });
+    } finally {
+      await host.close();
+    }
+  });
+
   it('closes other workers and the event source when a worker and the store reject shutdown', async () => {
     const stopped = [];
     const released = [];
