@@ -848,6 +848,36 @@ describe('ExtensionStore SPI: Memory, File, Registry & live KVExtensionStore', (
     assert.deepEqual(await writer.listDeadLetters('audit'), [record]);
   });
 
+  it('recovers from unexpected on-disk metadata while keeping extension queues independent', async () => {
+    const store = new FileExtensionStore(tmpDir);
+    const audit = path.join(tmpDir, 'extensions', 'audit');
+    fs.mkdirSync(audit, { recursive: true });
+    fs.writeFileSync(path.join(audit, 'checkpoint.json'), JSON.stringify({
+      seq: -1, cursors: ['invalid'], updated_at: 7,
+    }));
+    fs.writeFileSync(path.join(audit, 'inbound-seen.json'), JSON.stringify({ previous: true }));
+    fs.writeFileSync(path.join(audit, 'dlq.json'), JSON.stringify({ id: 'invalid' }));
+
+    assert.deepEqual(await store.getCheckpoint('audit'), { seq: 0, cursors: {}, updated_at: null });
+    assert.equal(await store.hasInboundSeen('audit', 'previous'), false);
+    assert.deepEqual(await store.listDeadLetters('audit'), []);
+    assert.equal(await store.removeDeadLetter('audit', 'missing'), false);
+    assert.equal(await store.clearDeadLetters('audit'), 0);
+
+    await store.markInboundSeen('audit', 'recovered');
+    assert.equal(await store.hasInboundSeen('audit', 'recovered'), true);
+    const first = await store.addDeadLetter('audit', {
+      event: { seq: 13, kind: 'post', envelope: mk({ body: 'First delivery' }) },
+      attempts: 1,
+    });
+    await store.addDeadLetter('audit', { ...first, attempts: 2 });
+    await store.addDeadLetter('relay', { ...first, attempts: 3 });
+    assert.deepEqual((await store.listDeadLetters('audit')).map((record) => record.attempts), [2]);
+    assert.equal(await store.clearDeadLetters('audit'), 1);
+    assert.deepEqual(await store.listDeadLetters('audit'), []);
+    assert.deepEqual((await store.listDeadLetters('relay')).map((record) => record.attempts), [3]);
+  });
+
   it('persists FileExtensionStore checkpoints, inbound-seen, and DLQ with file locking and CLI dlq/health commands', async () => {
     const store = new FileExtensionStore(tmpDir);
     await store.setCheckpoint('audit', { seq: 12, cursors: { c1: '0001' } });
