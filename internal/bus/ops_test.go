@@ -225,3 +225,47 @@ func TestFormatSendResultUsesEmptyReceiptArrays(t *testing.T) {
 		}
 	}
 }
+
+func TestAckUsesSelectionAndRejectsInvalidRequests(t *testing.T) {
+	ctx := t.Context()
+	a, b := conversationPeers(t, false)
+	sender, err := a.openContext(ctx, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = sender.Close() })
+	reader, err := b.openContext(ctx, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = reader.Close() })
+
+	send := func(thread string) string {
+		t.Helper()
+		result, err := sender.SendTyped(ctx, SendOptions{
+			To: reader.Endpoint, Marker: "PROGRESS", Thread: thread,
+			Subject: "Delivery update", Body: "The review is ready.", Needs: "none",
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return result.Envelope.ID
+	}
+	selected := send("release-review")
+	other := send("support")
+	for _, opts := range []AckOptions{{}, {IDs: []string{selected}, All: true}, {IDs: []string{"missing"}}} {
+		if result, err := reader.Ack(ctx, opts); err == nil || result != nil {
+			t.Errorf("invalid ack selection %+v returned %v, %v", opts, result, err)
+		}
+	}
+	check := func(opts AckOptions, want []string) {
+		t.Helper()
+		result, err := reader.Ack(ctx, opts)
+		if err != nil || !reflect.DeepEqual(result["acked"], want) {
+			t.Fatalf("ack %+v = %v, %v; want %v", opts, result, err, want)
+		}
+	}
+	check(AckOptions{Thread: "release-review", NoReply: true}, []string{selected})
+	check(AckOptions{Thread: "release-review", NoReply: true}, []string{})
+	check(AckOptions{IDs: []string{other}, NoReply: true}, []string{other})
+}
