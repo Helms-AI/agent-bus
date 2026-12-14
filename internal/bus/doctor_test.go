@@ -10,6 +10,7 @@ import (
 
 	"github.com/Helms-AI/agent-bus/internal/config"
 	"github.com/Helms-AI/agent-bus/internal/errors"
+	"github.com/Helms-AI/agent-bus/internal/spi"
 )
 
 func writeTestJSON(t *testing.T, path string, v any) {
@@ -679,5 +680,57 @@ func TestIsLinuxProcStatDead(t *testing.T) {
 		if got := isLinuxProcStatDead(tc.stat); got != tc.dead {
 			t.Fatalf("isLinuxProcStatDead(%q) = %v, want %v", tc.stat, got, tc.dead)
 		}
+	}
+}
+
+func TestDoctorUsesIsolatedDiscoveryProviderAndReportsLocalWiring(t *testing.T) {
+	home := t.TempDir()
+	env := map[string]string{"HOME": home, "HARNESS_SPI_HOME": filepath.Join(home, "spi")}
+	cursorConfig := filepath.Join(home, "custom-editor", "mcp.json")
+	writeTestJSON(t, cursorConfig, map[string]any{
+		"mcpServers": map[string]any{"relay": map[string]string{"command": "agent-bus"}},
+	})
+	writeTestJSON(t, filepath.Join(home, ".opencode", "opencode.json"), map[string]string{"unrelated": "built-in only"})
+	provider := spi.ProviderDescriptor{
+		SPIVersion: spi.SPIVersion, Contract: spi.ContractHarnessDiscovery, ContractVersion: "1.0.0",
+		ID: "fixture-discovery", Name: "Fixture Discovery", Version: "1.0.0",
+		Transport: "static", Features: []string{"detect", "resolve-homes"},
+		Static: json.RawMessage(`{"detect":{
+			"detectedIds":["cursor","cursor"," ","unknown"],
+			"harnesses":{
+				"cursor":{"detected":true,"configDir":"~/custom-editor","binaryVersion":"1.4.2"},
+				"unknown":{"detected":true,"configDir":"~/uninstalled","version":"2.1.0"},
+				"ignored":{"detected":false,"configDir":"~/not-installed"}
+			}
+		}}`),
+	}
+	if _, err := spi.RegisterProvider(provider, env); err != nil {
+		t.Fatal(err)
+	}
+	harnesses := DetectInstalledHarnessesWithContext(t.Context(), env)
+	if len(harnesses) != 2 || harnesses[0].Name != "cursor" || harnesses[1].Name != "unknown" {
+		t.Fatalf("discovery did not deduplicate or filter its results: %+v", harnesses)
+	}
+	editor, unknown := harnesses[0], harnesses[1]
+	if !editor.Installed || !editor.Configured || editor.ConfigPath != cursorConfig || editor.InstalledVersion != "1.4.2" {
+		t.Fatalf("provider-selected editor did not retain local wiring: %+v", editor)
+	}
+	if !unknown.Installed || unknown.Configured || unknown.ConfigPath != filepath.Join(home, "uninstalled") ||
+		unknown.InstalledVersion != "2.1.0" || !strings.Contains(unknown.Details, provider.ID) {
+		t.Fatalf("unknown discovered harness did not use provider metadata: %+v", unknown)
+	}
+	if env["CURSOR_CONFIG_DIR"] != "" {
+		t.Fatal("discovery altered its caller's environment")
+	}
+	if err := spi.WriteJSONAtomic(spi.BindingsPath(env), spi.BindingsFile{
+		SPIVersion: spi.SPIVersion, Contracts: map[string]spi.ContractBinding{
+			spi.ContractHarnessDiscovery: {Provider: "builtin"},
+		},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	builtin := DetectInstalledHarnessesWithContext(t.Context(), env)
+	if len(builtin) != 1 || builtin[0].Name != "opencode" || !builtin[0].Installed || builtin[0].Configured || builtin[0].Fix == "" {
+		t.Fatalf("explicit builtin directive did not restore local discovery: %+v", builtin)
 	}
 }
