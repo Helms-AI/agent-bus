@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/Helms-AI/agent-bus/internal/envelope"
+	buserr "github.com/Helms-AI/agent-bus/internal/errors"
 )
 
 func TestLocalHistoryResumesFilteredRoomMessagesWithoutReplay(t *testing.T) {
@@ -96,4 +97,69 @@ func TestLocalHistoryResumesFilteredRoomMessagesWithoutReplay(t *testing.T) {
 	}
 	stop()
 	stop()
+}
+
+func TestLocalDeliveryRestrictsPrivateRoomRecipientsAndSystemInvites(t *testing.T) {
+	ctx := t.Context()
+	root := t.TempDir()
+	open := func(agent string) *LocalAdapter {
+		t.Helper()
+		adapter, err := NewLocalAdapter(LocalOptions{Agent: agent, Root: root, MaxSize: 16})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return adapter
+	}
+	owner, invitee, outsider := open("owner"), open("invitee"), open("outsider")
+	room := "private-release"
+	if _, err := owner.CreateRoom(ctx, CreateRoomInput{Name: room, Private: true}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := owner.Invite(ctx, room, []string{"invitee"}); err != nil {
+		t.Fatal(err)
+	}
+	create := func(from, to, marker, body string, namedRoom *string) *envelope.Envelope {
+		t.Helper()
+		msg, err := envelope.CreateEnvelope(envelope.CreateInput{
+			From: from, To: to, Room: namedRoom, Marker: marker, Subject: "Reader invitation", Body: body,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return msg
+	}
+	expectFailure := func(adapter *LocalAdapter, msg *envelope.Envelope, opts SendOptions, code string) {
+		t.Helper()
+		if receipt, err := adapter.Send(ctx, msg, opts); receipt != nil || !buserr.HasCode(err, code) {
+			t.Fatalf("expected %s delivery refusal: %+v (%v)", code, receipt, err)
+		}
+	}
+
+	expectFailure(owner, create("owner", "invitee", "PROGRESS", "ééééééééé", nil), SendOptions{}, "too_large")
+	expectFailure(owner, create("owner", "invitee", "PROGRESS", "Post", &room), SendOptions{}, "not_member")
+	expectFailure(owner, create("owner", "invitee", "PROGRESS", "Post", &room), SendOptions{System: true}, "not_member")
+	expectFailure(outsider, create("outsider", "owner", "PROGRESS", "Post", &room), SendOptions{}, "not_member")
+	expectFailure(owner, create("owner", "outsider", "INVITE", "Join", &room), SendOptions{System: true}, "not_member")
+
+	invite := create("owner", "invitee", "INVITE", "Join", &room)
+	if receipt, err := owner.Send(ctx, invite, SendOptions{System: true}); err != nil || receipt.ID != invite.ID {
+		t.Fatalf("system invite to pending member was not delivered: %+v (%v)", receipt, err)
+	}
+	if _, err := invitee.Join(ctx, room); err != nil {
+		t.Fatal(err)
+	}
+	expectFailure(owner, create("owner", "invitee", "PROGRESS", "Post", &room), SendOptions{Recipients: []string{"owner"}}, "not_member")
+	if _, err := owner.ArchiveRoom(ctx, room); err != nil {
+		t.Fatal(err)
+	}
+	expectFailure(owner, create("owner", "invitee", "PROGRESS", "Post", &room), SendOptions{}, "room_archived")
+
+	history, err := invitee.History(ctx, HistoryFilter{Room: &room})
+	if err != nil || len(history) != 1 || history[0].Envelope.ID != invite.ID {
+		t.Fatalf("invitee received more than the authorized invitation: %+v (%v)", history, err)
+	}
+	history, err = outsider.History(ctx, HistoryFilter{})
+	if err != nil || len(history) != 0 {
+		t.Fatalf("outsider unexpectedly received room traffic: %+v (%v)", history, err)
+	}
 }
