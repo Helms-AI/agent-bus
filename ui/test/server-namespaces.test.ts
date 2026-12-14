@@ -123,6 +123,45 @@ describe('trusted console connections', () => {
     expect(env).toEqual(settings());
   });
 
+  it('keeps proxy-only profile reads anonymous and isolates attributed child sessions', () => {
+    const env = {
+      ...settings(),
+      AGENT_BUS_UI_TRUST_PROXY: '1',
+      AGENT_BUS_UI_OPERATOR_HEADER: 'x-reader',
+    };
+    const config = loadConfig({ ...env, AGENT_BUS_OPERATOR_HANDLE: undefined });
+    const child = buildBusChildEnv(config, env);
+    expect(child).toMatchObject({ AGENT_BUS_NO_REGISTER: '1', AGENT_BUS_PROFILE: 'two' });
+    for (const key of ['AGENT_BUS_ACTOR_KIND', 'AGENT_BUS_OPERATOR_HANDLE', 'AGENT_BUS_SESSION_ID']) {
+      expect(child[key]).toBeUndefined();
+    }
+
+    const attributed = buildBusChildEnv(config, env, {
+      AGENT_BUS_ACTOR_KIND: 'operator',
+      AGENT_BUS_OPERATOR_HANDLE: 'guest',
+      AGENT_BUS_HOST: 'console-host',
+    });
+    expect(attributed).toMatchObject({
+      AGENT_BUS_ACTOR_KIND: 'operator',
+      AGENT_BUS_OPERATOR_HANDLE: 'guest',
+      AGENT_BUS_HOST: 'console-host',
+      AGENT_BUS_SESSION_ID: 'ui-operator-two:guest',
+    });
+    expect(attributed['AGENT_BUS_NO_REGISTER']).toBeUndefined();
+  });
+
+  it('passes the configured operator email only to that operator and replaces a blank session pin', () => {
+    const env = { ...settings(), AGENT_BUS_OPERATOR_EMAIL: 'reader@example.test', AGENT_BUS_SESSION_ID: ' ' };
+    const config = loadConfig(env);
+    expect(buildBusChildEnv(config, env)).toMatchObject({
+      AGENT_BUS_OPERATOR_EMAIL: 'reader@example.test',
+      AGENT_BUS_SESSION_ID: 'ui-operator-two:reader',
+    });
+    const guest = buildBusChildEnv(config, env, { AGENT_BUS_OPERATOR_HANDLE: 'guest' });
+    expect(guest['AGENT_BUS_OPERATOR_EMAIL']).toBeUndefined();
+    expect(guest['AGENT_BUS_SESSION_ID']).toBe('ui-operator-two:guest');
+  });
+
   it('prevents room names from overriding the CLI fallback profile', async () => {
     const cli = new CliBusSource(loadConfig(settings()));
     const run = vi.spyOn(cli, 'runCli').mockResolvedValue([]);
