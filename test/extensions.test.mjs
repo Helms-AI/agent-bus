@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { BusError } from '../lib/errors.mjs';
 import { execFile, spawnSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import fs from 'node:fs';
@@ -469,6 +470,33 @@ describe('extensions: ExtensionHost Chain of Responsibility, fault isolation & d
     assert.deepEqual(await source.health(), { ok: true });
     await source.close();
     assert.equal(closed, true);
+  });
+
+  it('uses a configured publisher and preserves the adapter health result', async () => {
+    const health = { ok: false, reason: 'Offline' };
+    const post = { id: 'message' };
+    const calls = [];
+    const source = createAdapterEventSource({
+      name: 'custom',
+      adapter: {
+        async health() { return health; },
+        async send() { assert.fail('custom publisher should handle delivery'); },
+      },
+      async publish(envelope, metadata) {
+        calls.push({ envelope, metadata });
+        if (!metadata.system) throw new BusError('network', 'Publisher unavailable');
+        return { id: 'custom-receipt' };
+      },
+    });
+    assert.equal(source.name, 'custom');
+    assert.deepEqual(await source.health(), health);
+    await assert.rejects(source.publish(post), { code: 'network' });
+    assert.deepEqual(await source.publish(post, { system: true }), { id: 'custom-receipt' });
+    assert.deepEqual(calls, [
+      { envelope: post, metadata: {} },
+      { envelope: post, metadata: { system: true } },
+    ]);
+    await source.close();
   });
 
   it('can attach ExtensionHost to an Adapter stream via createAdapterEventSource', async () => {
