@@ -300,7 +300,7 @@ test('bootstrap composes a local setup through the fixture binary and emits prog
   writeFileSync(bin, `#!${process.execPath}
 const args = process.argv.slice(2);
 if (args[0] === '--version' && args[1] === '--json') {
-  console.log(JSON.stringify({ version: '2.14.0', wire_version: '1.4.0' }));
+  console.log(JSON.stringify({ version: '2.14.1', wire_version: '1.4.0' }));
 } else if (args[0] === 'setup' && args.includes('local') && args.includes('--non-interactive')) {
   console.log(JSON.stringify({
     mode: 'local', wire_version: '1.4.0', routes: ['local'], identity: 'fixture',

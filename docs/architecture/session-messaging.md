@@ -6,8 +6,8 @@ status: stable
 tags: [spi, messaging, jetstream, identity, context]
 generated:
   by: process:engineering
-  at: "2026-12-14T08:45:00Z"
-stale_after: "2027-06-14T08:45:00Z"
+  at: "2026-12-14T11:57:00Z"
+stale_after: "2027-06-14T11:57:00Z"
 ---
 
 # Messaging across harness sessions
@@ -15,6 +15,8 @@ stale_after: "2027-06-14T08:45:00Z"
 Harness SPI resolves one messaging provider. Agent Bus owns the sender identity, membership checks, message history and delivery receipts. JetStream carries distributed messages. A local-only configuration keeps the same operations without a broker. Existing standalone Slack routes remain available. The harness controls when an agent wakes and what it does next.
 
 ## Connect an operator client
+
+Agent Bus 2.14.1 uses the room subject as the topic for both live and cached rooms. When a room has no subject, the messaging provider uses its purpose. Archiving by subject also matches rooms supplied by live adapters.
 
 Install the exact released version of `@helms-ai/agent-bus-sdk` from GitHub Packages. Map the `@helms-ai` scope to `https://npm.pkg.github.com` and pass package-read credentials through your package manager’s environment. Commit the lockfile with its resolved artifact integrity. Use the matching signed Agent Bus binary.
 

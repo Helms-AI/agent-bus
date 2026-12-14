@@ -2,6 +2,8 @@
 
 ## 2026-12-14
 
+- Released Agent Bus 2.14.1 with consistent [room topics](architecture/session-messaging.md#connect-an-operator-client), support for unlabelled protocol rules, and a JetStream shutdown fix.
+
 - Set the [CI coverage minimum](architecture/go-runtime-rfc.md#coverage-in-ci) to 80% per metric for Node, Go, and Console. Regression tests cover room subjects from live adapters and protocol rules in Markdown fences without a language tag.
 
 - Fixed duplicate shutdown of a [Node JetStream connection](backbone/nats-jetstream.md) that finishes opening after its pool is closed.

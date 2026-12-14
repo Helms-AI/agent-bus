@@ -1,7 +1,7 @@
 {
   "spiVersion": "0.2",
   "plugin": "agent-bus",
-  "version": "2.14.0",
+  "version": "2.14.1",
   "provides": [
     {
       "contract": "agent-messaging@1",

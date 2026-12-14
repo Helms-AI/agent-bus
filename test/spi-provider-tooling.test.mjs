@@ -131,7 +131,7 @@ test('SPI exec falls back to disconnected status when a local fixture returns un
   const companion = join(home, 'fixture-provider');
   writeFileSync(companion, `#!${process.execPath}
 if (process.argv[2] === '--version') {
-  console.log(JSON.stringify({ version: '2.14.0', wire_version: '1.4.0' }));
+  console.log(JSON.stringify({ version: '2.14.1', wire_version: '1.4.0' }));
 } else {
   let request = '';
   process.stdin.on('data', chunk => { request += chunk; });

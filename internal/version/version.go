@@ -11,7 +11,7 @@ import (
 
 // Build-time variables optionally overridden via -ldflags "-X github.com/Helms-AI/agent-bus/internal/version.Version=...".
 var (
-	Version          = "2.14.0"
+	Version          = "2.14.1"
 	WireVersion      = "1.4.0"
 	WireVersions     = []string{"1.4.0", "2.0.0"}
 	DefaultWireCodec = "auto"
