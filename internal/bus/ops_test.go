@@ -13,6 +13,7 @@ import (
 	"github.com/Helms-AI/agent-bus/internal/natsutil"
 	"github.com/Helms-AI/agent-bus/internal/reactions"
 	"github.com/Helms-AI/agent-bus/internal/router"
+	"github.com/nats-io/nats.go"
 )
 
 func TestParseTTLDurationUnits(t *testing.T) {
@@ -381,7 +382,7 @@ func TestOpenReactionStorePersistsAcrossConnections(t *testing.T) {
 	}
 }
 
-func TestExtensionDiagnosticsUseStoredLogsWithoutLiveSupervisor(t *testing.T) {
+func TestExtensionDiagnosticsPreferLiveLogsWithSnapshotFallback(t *testing.T) {
 	route := conversationBroker(t)
 	ctx := t.Context()
 	pool := natsutil.NewConnectionPool()
@@ -433,6 +434,33 @@ func TestExtensionDiagnosticsUseStoredLogsWithoutLiveSupervisor(t *testing.T) {
 	}
 	if got, err := FetchExtensionLogs(ctx, cfg, nil, pool, "missing", 1); err == nil || got != nil {
 		t.Fatalf("missing extension logs = %v, %v; want error", got, err)
+	}
+
+	subject, err := natsutil.ExtensionControlSubject(route.Namespace, "relay", "logs")
+	if err != nil {
+		t.Fatal(err)
+	}
+	requests := make(chan []byte, 1)
+	sub, err := js.Conn.Subscribe(subject, func(msg *nats.Msg) {
+		requests <- msg.Data
+		_ = msg.Respond([]byte(`{"ok":true,"source":"worker","lines":["live worker log"]}`))
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = sub.Unsubscribe() })
+	if err := js.Conn.Flush(); err != nil {
+		t.Fatal(err)
+	}
+	got, err = FetchExtensionLogs(ctx, cfg, nil, pool, "relay", 7)
+	if err != nil || got["source"] != "worker" || !reflect.DeepEqual(got["lines"], []any{"live worker log"}) {
+		t.Fatalf("live extension logs = %v, %v", got, err)
+	}
+	var request struct {
+		Lines int `json:"lines"`
+	}
+	if err := json.Unmarshal(<-requests, &request); err != nil || request.Lines != 7 {
+		t.Fatalf("live request = %+v, %v; want limit 7", request, err)
 	}
 }
 
