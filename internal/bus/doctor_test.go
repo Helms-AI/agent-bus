@@ -734,3 +734,83 @@ func TestDoctorUsesIsolatedDiscoveryProviderAndReportsLocalWiring(t *testing.T) 
 		t.Fatalf("explicit builtin directive did not restore local discovery: %+v", builtin)
 	}
 }
+
+func TestDoctorCredentialEvidenceIgnoresTemporaryFilesAndRecognizesEnrollmentMetadata(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		file string
+		data any
+		want string
+	}{
+		{name: "empty metadata", file: "state/enroll/holders.json", data: struct{}{}},
+		{name: "other adapter", file: "state/enroll/holders.json", data: map[string]any{
+			"agent-alpha": map[string]any{"adapters": map[string]bool{"local": true}},
+		}},
+		{name: "adapter holder", file: "state/enroll/holders.json", data: map[string]any{
+			"agent-alpha": map[string]any{"adapters": map[string]bool{"nats": true}},
+		}, want: "enroll holders metadata"},
+		{name: "another registered holder", file: "state/enroll/holders.json", data: map[string]any{
+			"agent-other": map[string]any{"adapters": map[string]bool{"nats": true}},
+		}, want: "enroll holders metadata"},
+		{name: "other grant", file: "state/enroll/used/agent-other/grant", data: struct{}{}, want: "enrolled grant record"},
+		{name: "pending transaction", file: "state/enroll/transactions/agent-alpha.json", data: struct{}{}, want: "enrollment transaction metadata"},
+		{name: "legacy registration", file: "state/enroll.json", data: map[string]any{
+			"adapters": map[string]bool{"nats": true},
+		}, want: "enroll.json metadata"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			cwd, _, root, env := setupDoctorEnv(t, nil)
+			env["AGENT_BUS_CREDENTIAL_DIR"] = t.TempDir()
+			credentialDir := filepath.Join(env["AGENT_BUS_CREDENTIAL_DIR"], "nats")
+			writeTestJSON(t, filepath.Join(credentialDir, ".ignored"), struct{}{})
+			writeTestJSON(t, filepath.Join(credentialDir, "unfinished.tmp"), struct{}{})
+			if err := os.WriteFile(filepath.Join(credentialDir, "empty"), nil, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			writeTestJSON(t, filepath.Join(root, filepath.FromSlash(tc.file)), tc.data)
+			cfg, err := config.LoadConfig(config.LoadOptions{CWD: cwd, Env: env})
+			if err != nil {
+				t.Fatal(err)
+			}
+			found, source := HasEnrolledAdapterCreds(cfg, env, "nats")
+			if found != (tc.want != "") || source != tc.want {
+				t.Fatalf("credential hint source=%q found=%t, expected %q", source, found, tc.want)
+			}
+		})
+	}
+}
+
+func TestDoctorAdapterFailureUsesConfiguredEnvironmentAndEnrollmentEvidence(t *testing.T) {
+	cwd, _, root, env := setupDoctorEnv(t, map[string]any{
+		"adapters": map[string]any{"nats": map[string]string{
+			"type": "nats", "token_env": "FIXTURE_LOGIN", "user_env": "FIXTURE_LOGIN",
+			"password_env": "FIXTURE_ACCESS",
+		}},
+	})
+	env["AGENT_BUS_CREDENTIAL_DIR"] = t.TempDir()
+	env["FIXTURE_ACCESS"] = "demo"
+	cfg, err := config.LoadConfig(config.LoadOptions{CWD: cwd, Env: env})
+	if err != nil {
+		t.Fatal(err)
+	}
+	level, text, fix := diagnoseAdapterFailure(cfg, env, "nats", nil, "authentication failed", false)
+	if level != "warn" || !strings.Contains(text, "inactive adapter") ||
+		!strings.Contains(fix, "FIXTURE_LOGIN is not set") || strings.Contains(fix, "FIXTURE_ACCESS") {
+		t.Fatalf("unexpected missing-variable diagnostic: %q %q %q", level, text, fix)
+	}
+
+	writeTestJSON(t, filepath.Join(root, "state", "enroll.json"), map[string]any{"adapters": map[string]bool{"nats": true}})
+	level, _, fix = diagnoseAdapterFailure(cfg, env, "nats", nil, "authentication failed", true)
+	if level != "fail" || !strings.Contains(fix, "credential is stored") || !strings.Contains(fix, "export FIXTURE_LOGIN") {
+		t.Fatalf("missing variable should reference the existing enrollment: %q %q", level, fix)
+	}
+	env["FIXTURE_LOGIN"] = "demo"
+	_, _, fix = diagnoseAdapterFailure(cfg, env, "nats", nil, "authentication failed", true)
+	if !strings.Contains(fix, "enroll exec") || strings.Contains(fix, "export ") {
+		t.Fatalf("authentication error with no missing variables reported the wrong remediation: %q", fix)
+	}
+	_, _, fix = diagnoseAdapterFailure(cfg, env, "nats", nil, "connection refused", true)
+	if fix != "check adapter connectivity/credentials" {
+		t.Fatalf("connection failure should report a connectivity check: %q", fix)
+	}
+}
