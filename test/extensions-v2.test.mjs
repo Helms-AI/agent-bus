@@ -298,6 +298,22 @@ describe('ExtensionHost v2: HOL prevention, retry backoff, circuit breaker & DLQ
       assert.equal(st.extensions['cb-ext'].dlq_count, 1);
       assert.equal(st.extensions['cb-ext'].circuit.state, 'open');
 
+      const [queued] = await store.listDeadLetters('cb-ext');
+      await assert.rejects(host.replayDeadLetters('missing'), { code: 'not_found' });
+      await assert.rejects(host.replayDeadLetters('cb-ext', { id: 'missing' }), { code: 'not_found' });
+      await assert.rejects(host.replayDeadLetters('cb-ext', { seq: 999 }), { code: 'not_found' });
+      assert.deepEqual(await host.replayDeadLetters('cb-ext', { id: queued.id, limit: 0 }), {
+        extension: 'cb-ext', replayed: 0, failed: 0, items: [],
+      });
+      const retry = await host.replayDeadLetters('cb-ext', { id: queued.id, limit: 1 });
+      assert.equal(retry.replayed, 0);
+      assert.equal(retry.failed, 1);
+      assert.equal(retry.items[0].id, queued.id);
+      assert.equal(retry.items[0].ok, false);
+      const [retained] = await store.listDeadLetters('cb-ext');
+      assert.equal(retained.id, queued.id);
+      assert.equal(retained.attempts, queued.attempts + 1);
+
       // Endpoint recovers; advance past cooldown (t=2200) -> half-open probe delivers m2 and closes circuit!
       outage = false;
       now = 2_200;
