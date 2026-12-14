@@ -219,6 +219,35 @@ func RegisterDefaultResources(reg *ResourceRegistry, opts ServerOptions) {
 		})
 
 	}
+	reg.RegisterResource(ResourceDef{
+		URI:          URIRoomMembership,
+		Name:         "Visible Agent Bus room membership",
+		Subscribable: true,
+		Read: func(ctx context.Context, env map[string]string) (any, error) {
+			bc, err := openBus(ctx, env)
+			if err != nil {
+				return nil, err
+			}
+			defer func() { _ = bc.Close() }()
+			return readRoomMembership(ctx, bc)
+		},
+	})
+
+	reg.RegisterResource(ResourceDef{
+		URI:          URIMailboxDispositions,
+		Name:         "Bound Agent Bus mailbox disposition revision",
+		Subscribable: true,
+		Read: func(ctx context.Context, env map[string]string) (any, error) {
+			bc, err := openBus(ctx, env)
+			if err != nil {
+				return nil, err
+			}
+			defer func() { _ = bc.Close() }()
+			revision, err := mailboxDispositionRevision(ctx, bc)
+			return revisionResource{Revision: revision}, err
+		},
+	})
+
 	reg.RegisterTemplate(TemplateDef{
 		URITemplate: URIStatus,
 		Name:        "Agent Bus live status",
@@ -390,6 +419,12 @@ func (m *subManager) Subscribe(ctx context.Context, uri string, env map[string]s
 		}
 		m.mu.Unlock()
 		return nil
+
+	case URIRoomMembership:
+		return m.subscribeRevision(subCtx, cancel, uri, bc, roomMembershipRevision)
+
+	case URIMailboxDispositions:
+		return m.subscribeRevision(subCtx, cancel, uri, bc, mailboxDispositionRevision)
 
 	case URIInboxUnread, URIInboxMentions:
 		return m.subscribeInbox(subCtx, cancel, uri, bc)

@@ -16,7 +16,7 @@ const SENSITIVE_KEY_RE = /(token|secret|password|passwd|private_key|creds|author
 
 export function scrubText(input: unknown, extraSecrets: readonly string[] = []): string {
   let out = String(input ?? '');
-  const envToken = process.env['AGENT_BUS_NATS_TOKEN'] ?? '';
+  const envToken = typeof process === 'undefined' ? '' : process.env['AGENT_BUS_NATS_TOKEN'] ?? '';
   const secrets = envToken.length >= 8 ? [envToken, ...extraSecrets] : extraSecrets;
   for (const secret of secrets) {
     if (secret && secret.length >= 8) {

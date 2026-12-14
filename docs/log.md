@@ -1,5 +1,9 @@
 # Documentation Log
 
+## 2026-12-14
+
+- Added the shared [operator client SDK](architecture/session-messaging.md#connect-an-operator-client) and an MCP resource that notifies Console and external clients when visible room membership changes.
+
 ## 2026-12-13
 
 - Updated the Go module to `github.com/Helms-AI/agent-bus` and the installation instructions to use `Helms-AI/marketplace`. The installed catalog alias remains `ryanhelms`.

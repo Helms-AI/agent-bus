@@ -120,3 +120,51 @@ jobs:
             org.opencontainers.image.description=Portable Agent Bus Web UI paired with Go agent-bus ${{ needs.release.outputs.tag }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
+
+  release-operator-sdk:
+    needs: [release]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          registry-url: https://npm.pkg.github.com
+          scope: '@helms-ai'
+          cache: npm
+          cache-dependency-path: ui/package-lock.json
+      - name: Build SDK from the tested Console client
+        env:
+          NODE_AUTH_TOKEN: ${{ github.token }}
+        run: |
+          npm --prefix ui ci
+          npm --prefix ui run build:server
+          node ui/sdk/stage.mjs
+      - name: Publish tagged SDK
+        env:
+          NODE_AUTH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ needs.release.outputs.tag }}
+        run: |
+          test "v$(node -p "require('./ui/dist/operator-sdk/package.json').version")" = "$RELEASE_TAG"
+          if ! npm view "@helms-ai/agent-bus-sdk@${RELEASE_TAG#v}" version > /dev/null 2>&1; then
+            npm publish ./ui/dist/operator-sdk
+          fi
+      - name: Install and verify the SDK from GitHub Packages
+        env:
+          NODE_AUTH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ needs.release.outputs.tag }}
+        run: |
+          smoke="$(mktemp -d)"
+          cd "$smoke"
+          npm init -y > /dev/null
+          npm install --ignore-scripts --save-exact "@helms-ai/agent-bus-sdk@${RELEASE_TAG#v}"
+          node --input-type=module -e '
+            import assert from "node:assert/strict";
+            import { OperatorClient } from "@helms-ai/agent-bus-sdk";
+            import { openOperatorProcess } from "@helms-ai/agent-bus-sdk/node";
+            assert.equal(typeof OperatorClient, "function");
+            assert.equal(typeof openOperatorProcess, "function");
+          '

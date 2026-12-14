@@ -83,7 +83,7 @@ describe('bridge source recovery', () => {
       expect(old.killed).toBe(true);
       await vi.advanceTimersByTimeAsync(2100);
       expect(source.kind).toBe('mcp');
-      expect(current.requests.filter(request => request.method === 'resources/subscribe')).toHaveLength(2);
+      expect(current.requests.filter(request => request.method === 'resources/subscribe')).toHaveLength(4);
       const result = source.callTool('status');
       await vi.advanceTimersByTimeAsync(1);
       old.emit('exit');

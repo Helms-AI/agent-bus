@@ -36,7 +36,7 @@
     {
       "kind": "mcp",
       "name": "agent-bus",
-      "summary": "Agent Bus 2.13.1 has 105 tools, 3 subscribable resources and 4 URI templates. Provision a guest and their agent, deliver a private invitation and verify room membership from chat. The optional gateway supports one-time pickup on a verified device."
+      "summary": "Agent Bus 2.13.1 has 105 tools, 5 subscribable resources and 4 URI templates. The operator SDK shares the Console’s MCP connection with room membership and mailbox disposition updates. Provision a guest and their agent, deliver a private invitation and verify room membership from chat. The optional gateway supports one-time pickup on a verified device."
     },
     {
       "kind": "skill",

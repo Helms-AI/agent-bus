@@ -131,8 +131,8 @@ func TestGoldenMCPContractAndTranscripts(t *testing.T) {
 
 	resList := srv.HandleRequest(ctx, RPCRequest{JSONRPC: "2.0", ID: 4, Method: "resources/list"}, env, nil)
 	gotRes := resList["result"].(map[string]any)["resources"].([]ResourceDef)
-	// Preserve each legacy resource and the additional native personal feed.
-	wantResources := append(slices.Clone(vec.ResourceURIs), URIInboxMentions)
+	// Preserve the legacy resources alongside the native operator feeds.
+	wantResources := append(slices.Clone(vec.ResourceURIs), URIInboxMentions, URIRoomMembership, URIMailboxDispositions)
 	gotResources := make([]string, 0, len(gotRes))
 	for _, resource := range gotRes {
 		gotResources = append(gotResources, resource.URI)

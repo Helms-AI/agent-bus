@@ -207,7 +207,10 @@ export class BusBridgeFacade {
     await this.source.start();
     if (this.stopped) return;
     this.unsubResource = this.source.onResourceUpdated(uri => {
-      if (uri === 'agent-bus://inbox/unread') this.conversations.request();
+      if (uri === 'agent-bus://inbox/unread' || uri === 'agent-bus://operator/mailbox-dispositions') {
+        this.conversations.request();
+      }
+      else if (uri === 'agent-bus://operator/room-membership') this.rooms.request();
       else this.details.request();
     });
     this.pollTimer = setInterval(() => {

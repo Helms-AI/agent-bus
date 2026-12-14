@@ -6,13 +6,25 @@ status: stable
 tags: [spi, messaging, jetstream, identity, context]
 generated:
   by: process:engineering
-  at: "2026-12-13T06:46:00Z"
-stale_after: "2027-06-13T06:46:00Z"
+  at: "2026-12-14T08:45:00Z"
+stale_after: "2027-06-14T08:45:00Z"
 ---
 
 # Messaging across harness sessions
 
 Harness SPI resolves one messaging provider. Agent Bus owns the sender identity, membership checks, message history and delivery receipts. JetStream carries distributed messages. A local-only configuration keeps the same operations without a broker. Existing standalone Slack routes remain available. The harness controls when an agent wakes and what it does next.
+
+## Connect an operator client
+
+Install the exact released version of `@helms-ai/agent-bus-sdk` from GitHub Packages. Map the `@helms-ai` scope to `https://npm.pkg.github.com` and pass package-read credentials through your package manager’s environment. Commit the lockfile with its resolved artifact integrity. Use the matching signed Agent Bus binary.
+
+The package root exports the browser-compatible `OperatorClient`. Its `connect` callback opens a transport for one host-bound MCP session. The transport sends complete JSON messages and the host passes complete response lines to `onLine`. Call `onClose` when the transport can no longer exchange messages. The native host owns the executable, working context, operator identity, credentials and selected profile. A browser or webview receives only the approved MCP results it needs. The `/node` export provides `openOperatorProcess` for a Node process to manage standard input and output.
+
+Register resource and connection callbacks before calling `start()`. Use `listTools()` to discover available actions. Verify the connected operator and endpoint before issuing commands. Read the approved current state after subscribing and again whenever the connection returns. Call `stop()` on teardown. The SDK restores subscriptions after reconnect and leaves uncertain writes for explicit application retry.
+
+Subscribe to the [supported MCP resources](../reference/cli-and-mcp.md#subscribable-push-resources) needed by the interface. Use `room_list`, `room_members` and `identity_list` for discovery, `room_join` to join, and `room_invite` to invite existing endpoints. The `invite_create`, `invite_inspect` and `invite_join` tools handle the separate invitation flow for a new device. Get the exact inputs from the connected tool catalog.
+
+Inbox resource updates are read hints. Use `inbox` with `peek: true`, `all: true`, `latest: true` and a positive limit for a bounded view that includes handled items. An application that needs durable catch-up beyond the bounded history can use the session’s cursored Harness SPI inbox below. Keep message IDs for deduplication and keep each cursor scoped to its provider, endpoint and filter. Use `reply` with the parent message ID for progress or a final answer. Preserve the submission ID and payload for an identical write retry.
 
 ## Connect a session
 

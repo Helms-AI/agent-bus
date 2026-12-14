@@ -16,6 +16,7 @@
     "verbatimModuleSyntax": true,
     "isolatedModules": true,
     "skipLibCheck": true,
+    "declaration": true,
     "sourceMap": false
   },
   "include": ["server/**/*.ts"]

@@ -1,23 +1,17 @@
-import { execFile, spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
+import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { parseOperatorHandle, type UiConfig } from './config.js';
-import { BoundedLines } from './lines.js';
+import { OperatorClient, UnsupportedTool, readTimeout } from './operator-client.js';
+import { openOperatorProcess } from './operator-node.js';
 import { scrubText } from './scrub.js';
 
 const execFileAsync = promisify(execFile);
 const maxCliReads = 4;
 
-function readTimeout(name: string): number {
-  // An inbox peek can include history and verification across remote adapters.
-  return name === 'inbox' ? 30000 : 12000;
-}
-
 interface QueuedRead {
   readonly start: () => void;
   readonly reject: (error: Error) => void;
 }
-
-class UnsupportedTool extends Error {}
 
 /**
  * GoF Strategy + EIP Channel Adapter:
@@ -40,12 +34,6 @@ export interface CliRunOptions {
   readonly allowExit4?: boolean;
   readonly timeoutMs?: number;
   readonly envExtra?: Readonly<Record<string, string>>;
-}
-
-interface PendingRpc {
-  readonly resolve: (value: unknown) => void;
-  readonly reject: (err: Error) => void;
-  readonly timer: ReturnType<typeof setTimeout>;
 }
 
 const TOOL_TO_CLI: Readonly<Record<string, (args: Record<string, unknown>) => string[]>> = {
@@ -238,263 +226,27 @@ export class CliBusSource implements BusSource {
   }
 }
 
-export function unwrapMcpToolResult<T>(
-  name: string,
-  res: { isError?: boolean; content?: Array<{ type?: string; text?: string }> },
-): T {
-  const text = res.content?.find((c) => typeof c.text === 'string')?.text ?? '{}';
-  if (res.isError) {
-    let msg = text;
-    try {
-      const parsed = JSON.parse(text) as Record<string, unknown>;
-      // doctor and extension_health return structured JSON reports alongside isError: true when checks fail
-      if (
-        (name === 'doctor' && Array.isArray(parsed['checks'])) ||
-        (name === 'extension_health' && typeof parsed['ok'] === 'boolean' && !('error' in parsed))
-      ) {
-        return parsed as T;
-      }
-      const errObj = parsed['error'] as { message?: string } | undefined;
-      msg = errObj?.message ?? (typeof parsed['message'] === 'string' ? parsed['message'] : text);
-    } catch {
-      // plain error text
-    }
-    throw new Error(scrubText(msg));
-  }
-  try {
-    return JSON.parse(text) as T;
-  } catch {
-    return text as unknown as T;
-  }
-}
+export { unwrapMcpToolResult } from './operator-client.js';
 
-export class McpBusSource implements BusSource {
+export class McpBusSource extends OperatorClient implements BusSource {
   readonly kind = 'mcp' as const;
-  private readonly config: UiConfig;
   private readonly cliFallback: CliBusSource;
-  private child: ChildProcessWithoutNullStreams | null = null;
-  private nextId = 1;
-  private responses = 0;
-  private readonly pending = new Map<number, PendingRpc>();
-  private readonly listeners = new Set<(uri: string) => void>();
-  private ready = false;
-  private stopped = false;
-  private readyPromise: Promise<void> | null = null;
-  private restartTimer: ReturnType<typeof setTimeout> | null = null;
 
   constructor(config: UiConfig, cliFallback: CliBusSource) {
-    this.config = config;
+    super({
+      connect: observer => openOperatorProcess({
+        executable: config.busBin,
+        profile: config.profile,
+        environment: buildBusChildEnv(config),
+      }, observer),
+      resources: ['agent-bus://inbox/unread', 'agent-bus://protocol/active', 'agent-bus://operator/room-membership',
+        'agent-bus://operator/mailbox-dispositions'],
+    });
     this.cliFallback = cliFallback;
-  }
-
-  get connected(): boolean {
-    return this.ready;
-  }
-
-  async start(): Promise<void> {
-    this.stopped = false;
-    await this.ensureConnected();
-  }
-
-  async stop(): Promise<void> {
-    this.stopped = true;
-    if (this.restartTimer) {
-      clearTimeout(this.restartTimer);
-      this.restartTimer = null;
-    }
-    this.disconnect(new Error('MCP source stopped'));
-  }
-
-  onResourceUpdated(handler: (uri: string) => void): () => void {
-    this.listeners.add(handler);
-    return () => {
-      this.listeners.delete(handler);
-    };
   }
 
   async runCli<T>(args: readonly string[], options?: CliRunOptions): Promise<T> {
     return this.cliFallback.runCli<T>(args, options);
-  }
-
-  async callTool<T>(name: string, args: Record<string, unknown> = {}): Promise<T> {
-    await this.ensureConnected();
-    const res = (await this.rpc('tools/call', { name, arguments: args }, readTimeout(name))) as {
-      isError?: boolean;
-      content?: Array<{ type?: string; text?: string }>;
-    };
-    return unwrapMcpToolResult<T>(name, res);
-  }
-
-  private async ensureConnected(): Promise<void> {
-    if (this.stopped) throw new Error('MCP source stopped');
-    if (this.readyPromise) return this.readyPromise;
-    const handshake = this.spawnAndHandshake();
-    this.readyPromise = handshake;
-    try {
-      await handshake;
-      if (this.readyPromise !== handshake) throw new Error('MCP session closed');
-      this.ready = true;
-    } catch (err) {
-      if (this.readyPromise === handshake) this.disconnect(new Error('MCP handshake failed'));
-      throw err;
-    }
-  }
-
-  private disconnect(error: Error): void {
-    const child = this.child;
-    this.ready = false;
-    this.child = null;
-    this.readyPromise = null;
-    this.rejectAllPending(error);
-    if (child && child.exitCode === null && !child.killed) child.kill('SIGTERM');
-    if (this.stopped || this.restartTimer) return;
-    this.restartTimer = setTimeout(() => {
-      this.restartTimer = null;
-      void this.ensureConnected().catch(() => {});
-    }, 2000);
-  }
-
-  private async spawnAndHandshake(): Promise<void> {
-    const args: string[] = [];
-    if (this.config.profile) {
-      args.push('--profile', this.config.profile);
-    }
-    args.push('mcp');
-
-    const child = spawn(this.config.busBin, args, {
-      env: buildBusChildEnv(this.config, process.env),
-      stdio: ['pipe', 'pipe', 'pipe'],
-    });
-    this.child = child;
-    // A single inbox response can span many pipe reads. Scope the decoder
-    // to this process so late bytes from a replaced child are ignored.
-    const lines = new BoundedLines(64 * 1024 * 1024);
-    child.stdout.on('data', (chunk: Buffer) => {
-      if (this.child === child) lines.push(chunk, line => this.handleLine(line));
-    });
-
-    child.stderr.on('data', () => {
-      // ignore diagnostic stderr to keep stdio clean
-    });
-
-    const failed = (err: Error): void => {
-      if (this.child === child) this.disconnect(new Error(scrubText(err.message)));
-    };
-    child.once('exit', () => failed(new Error('MCP subprocess exited')));
-    child.stdout.once('end', () => failed(new Error('MCP output closed')));
-    child.on('error', failed);
-    child.stdin.on('error', failed);
-    child.stdout.on('error', failed);
-    child.stderr.on('error', failed);
-
-    await this.rpc(
-      'initialize',
-      {
-        protocolVersion: '2025-11-25',
-        capabilities: {},
-        clientInfo: { name: 'agent-bus-ui', version: '2.5.1' },
-      },
-      10000,
-    );
-
-    if (this.child !== child) throw new Error('MCP session closed');
-    this.notify('notifications/initialized', {});
-
-    // Subscribe to push resources (best effort; non-fatal if mode is local or unconfigured)
-    for (const uri of ['agent-bus://inbox/unread', 'agent-bus://protocol/active']) {
-      if (this.child !== child) throw new Error('MCP session closed');
-      try {
-        await this.rpc('resources/subscribe', { uri }, 5000);
-      } catch {
-        // Subscription optional when broker lacks push support
-      }
-    }
-  }
-
-  private notify(method: string, params: Record<string, unknown>): void {
-    if (!this.child || !this.child.stdin.writable) return;
-    this.child.stdin.write(JSON.stringify({ jsonrpc: '2.0', method, params }) + '\n');
-  }
-
-  private rpc(method: string, params: Record<string, unknown>, timeoutMs: number): Promise<unknown> {
-    return new Promise((resolve, reject) => {
-      if (!this.child || !this.child.stdin.writable) {
-        reject(new Error('MCP stdio transport is not open'));
-        return;
-      }
-      const id = this.nextId++;
-      const responses = this.responses;
-      const timer = setTimeout(() => {
-        this.pending.delete(id);
-        const error = new Error(`MCP request "${method}" timed out`);
-        reject(error);
-        if (method === 'tools/call') {
-          this.notify('notifications/cancelled', { requestId: id });
-          // A slow inbox should not restart a responsive bridge. If nothing
-          // answered during the entire inbox deadline, replace this session.
-          if (params['name'] === 'inbox' && responses === this.responses) this.disconnect(error);
-        }
-      }, timeoutMs);
-
-      this.pending.set(id, { resolve, reject, timer });
-      try {
-        this.child.stdin.write(JSON.stringify({ jsonrpc: '2.0', id, method, params }) + '\n');
-      } catch (err) {
-        clearTimeout(timer);
-        this.pending.delete(id);
-        reject(new Error(scrubText(String(err))));
-      }
-    });
-  }
-
-  private handleLine(line: string): void {
-    let msg: {
-      id?: number;
-      method?: string;
-      params?: { uri?: string };
-      result?: unknown;
-      error?: { message?: string };
-    };
-    try {
-      msg = JSON.parse(line) as typeof msg;
-    } catch {
-      return;
-    }
-    if (!msg || typeof msg !== 'object') return;
-
-    if (typeof msg.id === 'number') {
-      const slot = this.pending.get(msg.id);
-      if (!slot) return;
-      this.responses++;
-      clearTimeout(slot.timer);
-      this.pending.delete(msg.id);
-      if (msg.error) {
-        const message = scrubText(msg.error.message ?? 'MCP error');
-        slot.reject(message === 'Unknown tool' ? new UnsupportedTool(message) : new Error(message));
-      } else {
-        slot.resolve(msg.result);
-      }
-      return;
-    }
-
-    if (msg.method === 'notifications/resources/updated' && typeof msg.params?.uri === 'string') {
-      const uri = msg.params.uri;
-      for (const listener of this.listeners) {
-        try {
-          listener(uri);
-        } catch {
-          // isolate subscriber faults
-        }
-      }
-    }
-  }
-
-  private rejectAllPending(err: Error): void {
-    for (const [id, slot] of this.pending) {
-      clearTimeout(slot.timer);
-      slot.reject(err);
-      this.pending.delete(id);
-    }
   }
 }
 

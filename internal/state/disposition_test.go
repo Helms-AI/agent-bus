@@ -46,3 +46,48 @@ func TestPrefetchDispositionsOverlapsReadsAndPreservesRowErrors(t *testing.T) {
 		t.Fatalf("got %d reads, expected %d", started.Load(), count)
 	}
 }
+
+func TestDispositionRevisionReflectsCommittedMailboxChanges(t *testing.T) {
+	type revisionStore interface {
+		Store
+		DispositionRevisionSource
+	}
+	stores := map[string]revisionStore{
+		"file": NewFileState(t.TempDir()),
+		"kv":   NewKVState(NewMemoryKVRows(), "reader", nil),
+	}
+	for name, store := range stores {
+		t.Run(name, func(t *testing.T) {
+			ctx := t.Context()
+			revision := func() string {
+				t.Helper()
+				version, err := store.DispositionRevision(ctx, "reader")
+				if err != nil || version == "" {
+					t.Fatalf("revision %q: %v", version, err)
+				}
+				return version
+			}
+			before := revision()
+			if ok, err := store.MarkDeferred(ctx, "reader", "test-message"); !ok || err != nil {
+				t.Fatalf("defer: %t, %v", ok, err)
+			}
+			deferred := revision()
+			if deferred == before {
+				t.Fatal("deferral did not change revision")
+			}
+			if ok, err := store.MarkHandled(ctx, "reader", "test-message", "ack"); !ok || err != nil {
+				t.Fatalf("ack: %t, %v", ok, err)
+			}
+			handled := revision()
+			if handled == deferred {
+				t.Fatal("handling did not change revision")
+			}
+			if ok, err := store.MarkHandled(ctx, "reader", "test-message", "ack"); ok || err != nil {
+				t.Fatalf("repeat ack: %t, %v", ok, err)
+			}
+			if revision() != handled {
+				t.Fatal("repeat ack changed revision")
+			}
+		})
+	}
+}

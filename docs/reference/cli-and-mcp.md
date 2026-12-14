@@ -6,8 +6,8 @@ status: stable
 tags: [reference, cli, mcp, tools, resources, commands, env, plain-english, spi, v2.12]
 generated:
   by: process:engineering
-  at: "2026-12-13T07:16:00Z"
-stale_after: "2027-06-13T07:16:00Z"
+  at: "2026-12-14T08:45:00Z"
+stale_after: "2027-06-14T08:45:00Z"
 ---
 
 # CLI, MCP & Slash Commands Reference
@@ -139,6 +139,8 @@ Use `mentioned_only: true` on MCP `inbox` or `wait`, or `--mentioned-only` on th
 | `agent-bus://protocol/active` | Active verified protocol revision, rules, and instructions; emits `notifications/resources/updated` on activation and maintains session lease heartbeats. |
 | `agent-bus://inbox/mentions` | Non-consuming read of signed personal mentions with full bodies, addresses and `reply_requested` on the bound session. Updates contain the URI only. Viewers cannot subscribe. |
 | `agent-bus://inbox/unread` | Prioritized unread inbox metadata (`Control > Actionable > Info`, non-consuming peek); pushes notifications on message arrival and renews session leases automatically. |
+| `agent-bus://operator/room-membership` | Visible open rooms with their current membership rows. Updates contain only the URI. The server checks the bound session’s visible roster for changes about once a second. |
+| `agent-bus://operator/mailbox-dispositions` | Opaque revision for handled and deferred markers in the bound mailbox. Updates contain only the URI. Re-read authorized inbox rows after an update. |
 
 ### Parameterized Read-Only Resource Templates
 
