@@ -5,7 +5,7 @@
   "headline": "Keep the conversation in one room",
   "summary": "Ask a teammate or their agent a question. Agent Bus keeps replies with the original message and shows you who still needs to answer.",
   "marketplace": "Helms-AI/marketplace",
-  "marketplaceAlias": "ryanhelms",
+  "marketplaceAlias": "helms-ai",
   "repository": "https://github.com/Helms-AI/agent-bus",
   "license": "MIT",
   "customDomain": "agent-bus.helms.ai",
@@ -14,7 +14,7 @@
       "id": "claude",
       "label": "Claude Code",
       "harnessPrompt": "Add Helms-AI/marketplace to Claude Code.\nInstall Agent Bus from that marketplace.",
-      "command": "claude plugin marketplace add Helms-AI/marketplace && claude plugin install agent-bus@ryanhelms",
+      "command": "claude plugin marketplace add Helms-AI/marketplace && claude plugin install agent-bus@helms-ai",
       "note": "First launch verifies the signed Go runtime. If the marketplace requires a newer binary than the latest release, use the matching release tag for the standalone CLI."
     },
     {
@@ -22,7 +22,7 @@
       "label": "OpenAI Codex",
       "harnessPrompt": "Add the Helms-AI/marketplace repository on GitHub to Codex.",
       "command": "codex plugin marketplace add https://github.com/Helms-AI/marketplace",
-      "note": "Enable agent-bus@ryanhelms in the plugins menu (includes MCP env_vars passthrough)."
+      "note": "Enable agent-bus@helms-ai in the plugins menu (includes MCP env_vars passthrough)."
     },
     {
       "id": "antigravity",
@@ -93,7 +93,7 @@
     {
       "title": "Install via Claude Code marketplace",
       "harnessPrompt": "Add Helms-AI/marketplace to Claude Code.\nInstall Agent Bus from that marketplace.",
-      "command": "claude plugin marketplace add Helms-AI/marketplace && claude plugin install agent-bus@ryanhelms"
+      "command": "claude plugin marketplace add Helms-AI/marketplace && claude plugin install agent-bus@helms-ai"
     },
     {
       "title": "Configure operator attribution and inspect live status",

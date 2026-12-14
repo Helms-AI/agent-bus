@@ -3,7 +3,7 @@
   "pluginName": "agent-bus",
   "repository": "https://github.com/Helms-AI/agent-bus",
   "marketplace": "Helms-AI/marketplace",
-  "marketplaceAlias": "ryanhelms",
+  "marketplaceAlias": "helms-ai",
   "sitePath": "site",
   "pluginPath": "plugins/agent-bus",
   "cloudflare": {

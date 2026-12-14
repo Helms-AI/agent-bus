@@ -38,7 +38,7 @@ Install via the Claude Code marketplace (or configure Codex / Antigravity as sho
 
 ```sh
 claude plugin marketplace add Helms-AI/marketplace
-claude plugin install agent-bus@ryanhelms
+claude plugin install agent-bus@helms-ai
 ```
 
 Verify live connectivity, configure your human operator identity (pre-filled from `git config user.name`, with explicit email opt-in), and inspect health:

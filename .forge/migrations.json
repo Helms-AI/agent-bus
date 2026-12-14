@@ -1,4 +1,6 @@
 {
   "schemaVersion": 1,
-  "applied": []
+  "applied": [
+    "marketplace.legacy-name"
+  ]
 }
