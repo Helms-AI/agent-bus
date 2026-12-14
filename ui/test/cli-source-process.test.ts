@@ -46,6 +46,43 @@ describe('Console CLI transport with an isolated executable', () => {
     }
   });
 
+  it.skipIf(process.platform === 'win32')('preserves operator read options when falling back to CLI commands', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'console-cli-options-'));
+    const source = new CliBusSource(loadConfig({ AGENT_BUS_BIN: fixtureRunner(dir), AGENT_BUS_PROFILE: 'review' }));
+    const cases = [
+      ['status', { no_register: true, transport_only: true }, ['status', '--no-register', '--transport-only']],
+      ['room_list', { state: 'archived', no_register: true }, ['room', 'list', '--state', 'archived', '--no-register']],
+      ['room_members', { room: 'review-room' }, ['room', 'members', 'review-room']],
+      ['inbox', { all: true, peek: true, latest: true, limit: 5 }, ['inbox', '--all', '--peek', '--latest', '--limit', '5']],
+      ['reactions', { no_register: true }, ['reactions', '--limit', '500', '--no-register']],
+      ['records', {}, ['records', 'list']],
+      ['protocol_versions', {}, ['protocol', 'versions']],
+      ['protocol_status', {}, ['protocol', 'status', '--agents']],
+      ['extension_supervisor_status', {}, ['extension', 'supervisor']],
+      ['extension_health', { name: 'relay' }, ['extension', 'health', 'relay']],
+      ['extension_health', {}, ['extension', 'health']],
+      ['extension_dlq', {}, ['extension', 'dlq', 'list']],
+      ['extension_dlq', { name: 'relay' }, ['extension', 'dlq', 'list', 'relay']],
+      ['extension_logs', { name: 'relay', lines: 12 }, ['extension', 'logs', 'relay', '--lines', '12']],
+      ['enroll_pending', {}, ['enroll', 'pending']],
+      ['enroll_auto_status', {}, ['enroll', 'auto-status']],
+      ['config_explain', { no_register: true }, ['config', 'explain', '--no-register']],
+      ['service_status', {}, ['service', 'status']],
+      ['update_status', {}, ['update', 'status']],
+    ] as const;
+    try {
+      await Promise.all(cases.map(async ([tool, args, expected]) => {
+        await expect(source.callTool(tool, args)).resolves.toMatchObject({
+          argv: ['--profile', 'review', ...expected, '--json'],
+        });
+      }));
+      await expect(source.callTool('room_members', { name: '--help' })).rejects.toThrow('Invalid room name');
+    } finally {
+      await source.stop();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   it.skipIf(process.platform === 'win32')('cancels active commands on stop and opens a fresh process after restart', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'console-cli-cancel-'));
     const source = new CliBusSource(loadConfig({ AGENT_BUS_BIN: fixtureRunner(dir), AGENT_BUS_PROFILE: 'review' }));
