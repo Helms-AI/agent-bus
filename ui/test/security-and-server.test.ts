@@ -969,3 +969,75 @@ describe('operator event isolation', () => {
     }
   });
 });
+
+describe('operator bridge projections', () => {
+  it('merges enrollment request shapes without displaying duplicates or granted rows', async () => {
+    const config = loadConfig({});
+    const source = new HybridBusSource(config);
+    let auto: object = { env_off: true, paused: true, rules: [{}, {}] };
+    vi.spyOn(source, 'callTool').mockImplementation(async name => {
+      if (name === 'enroll_pending') {
+        return {
+          incoming: [null, { id: 'shared', requester: 'reviewer', adapters: ['nats', 42, ' '] }],
+          pending: [{ id: 'shared', requester: 'duplicate' }, { id: 'approved', granted: true }],
+          requests: [
+            { request_id: 'remote', from: 'worker', words: 'sample fingerprint', created_at: '2026-12-11T00:00:00Z' },
+          ],
+          local: [{ id: 'local', expires_at: '2026-12-11T01:00:00Z' }, { agent: 'missing-id' }],
+        };
+      }
+      if (name === 'enroll_auto_status') return auto;
+      return [];
+    });
+    const facade = new BusBridgeFacade(config, source);
+    await facade.refreshAll();
+    expect(facade.getSnapshot().enrollment).toEqual({
+      autoApprove: { state: 'env_off', ruleCount: 2 },
+      pending: [
+        { id: 'shared', requester: 'reviewer', host: null, fingerprint: '', adapters: ['nats'], requestedAt: null, expiresAt: null },
+        {
+          id: 'remote', requester: 'worker', host: null, fingerprint: 'sample fingerprint',
+          adapters: [], requestedAt: '2026-12-11T00:00:00Z', expiresAt: null,
+        },
+        { id: 'local', requester: 'unknown', host: null, fingerprint: '', adapters: [], requestedAt: null, expiresAt: '2026-12-11T01:00:00Z' },
+      ],
+    });
+    auto = { paused: true, enabled: true, rules: [{}] };
+    await facade.refreshAll();
+    expect(facade.getSnapshot().enrollment.autoApprove).toEqual({ state: 'paused', ruleCount: 1 });
+    auto = { enabled: true };
+    await facade.refreshAll();
+    expect(facade.getSnapshot().enrollment.autoApprove).toEqual({ state: 'on', ruleCount: 0 });
+    auto = {};
+    await facade.refreshAll();
+    expect(facade.getSnapshot().enrollment.autoApprove).toEqual({ state: 'off', ruleCount: 0 });
+  });
+
+  it('shows immediate adapter pauses and removes each overlay on resume', async () => {
+    const config = loadConfig({ AGENT_BUS_UI_MODE: 'operator', AGENT_BUS_OPERATOR_HANDLE: 'reviewer' });
+    const source = new HybridBusSource(config);
+    vi.spyOn(source, 'callTool').mockImplementation(async name => name === 'status'
+      ? { identity: { mailbox: 'reviewer' }, adapters: { local: {}, nats: {} } }
+      : []);
+    const run = vi.spyOn(source, 'runCli').mockResolvedValue({});
+    const facade = new BusBridgeFacade(config, source);
+    const operator = { handle: 'reviewer', name: 'Reviewer' };
+    await facade.refreshAll();
+
+    await facade.executeAction('adapter_pause', { adapter: 'local', reason: ' Maintenance ' }, operator);
+    await facade.executeAction('adapter_pause', { adapter: 'nats' }, operator);
+    expect(facade.getSnapshot().adapters.slice(1)).toEqual([
+      expect.objectContaining({ adapter: 'local', paused: true, pausedBy: '@reviewer', reason: 'Maintenance' }),
+      expect.objectContaining({ adapter: 'nats', paused: true, pausedBy: '@reviewer', reason: null }),
+    ]);
+    expect(run).toHaveBeenCalledWith(
+      ['pause', '--as-operator', '--operator-handle', 'reviewer', '--operator-name', 'Reviewer', 'local', '--reason', 'Maintenance'],
+      { envExtra: { AGENT_BUS_OPERATOR_HANDLE: 'reviewer', AGENT_BUS_OPERATOR_NAME: 'Reviewer', AGENT_BUS_ACTOR_KIND: 'operator' } },
+    );
+
+    await facade.executeAction('adapter_resume', { adapter: 'local' }, operator);
+    expect(facade.getSnapshot().adapters.slice(1).map(({ adapter, paused }) => [adapter, paused])).toEqual([['local', false], ['nats', true]]);
+    await facade.executeAction('adapter_resume', { adapter: 'ALL' }, operator);
+    expect(facade.getSnapshot().adapters.every(adapter => !adapter.paused)).toBe(true);
+  });
+});
