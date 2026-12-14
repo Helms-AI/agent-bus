@@ -1,11 +1,13 @@
-import { cleanup, fireEvent, render, within } from '@testing-library/preact';
+import { act, cleanup, fireEvent, render, waitFor, within } from '@testing-library/preact';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { busApi } from '../src/api/client';
+import { fixtureTime, operatorSnapshot } from './fixtures/operator-snapshot';
 import { CliBusSource } from '../server/bus-source';
 import { loadConfig } from '../server/config';
 import { BusBridgeFacade } from '../server/facade';
 import { busAttention, parseHashRoute } from '../src/domain/selectors';
 import { ProtocolPage } from '../src/pages/ProtocolPage';
-import { loadStatusSignal, routeSignal, snapshotSignal } from '../src/state/store';
+import { loadErrorSignal, loadStatusSignal, routeSignal, snapshotSignal, toastsSignal } from '../src/state/store';
 
 interface Head {
   readonly sequence: number;
@@ -42,6 +44,8 @@ afterEach(() => {
   vi.restoreAllMocks();
   snapshotSignal.value = null;
   loadStatusSignal.value = 'loading';
+  loadErrorSignal.value = null;
+  toastsSignal.value = [];
   routeSignal.value = parseHashRoute('#/inbox');
   window.history.replaceState(null, '', '#/inbox');
 });
@@ -205,5 +209,57 @@ describe('Fleet adoption', () => {
     await facade.refreshAll();
     expect(busAttention(facade.getSnapshot()).some(({ id }) => id === 'protocol')).toBe(false);
     expect(display(facade).textContent).toContain('No session adoption data is available');
+  });
+});
+
+describe('Console protocol revision', () => {
+  it('renders the active rules and revision history after retrying a failed snapshot', async () => {
+    const snapshot = operatorSnapshot({
+      protocol: {
+        head: {
+          ...active, id: 'review-protocol', title: 'Review room protocol', activatedAt: fixtureTime,
+          source: 'signed', markers: ['QUESTION'], rules: [{ marker: 'QUESTION', summary: 'Reply to the request' }],
+        },
+        versions: [
+          { ...active, state: 'active', publishedBy: 'review-author', at: fixtureTime },
+          { ...older, state: 'superseded', publishedBy: null, at: null },
+        ],
+        adoption: [],
+      },
+    });
+    const load = vi.spyOn(busApi, 'getSnapshot').mockResolvedValue(snapshot);
+    loadStatusSignal.value = 'error';
+    loadErrorSignal.value = 'Snapshot unavailable';
+    routeSignal.value = parseHashRoute('#/protocol');
+    const view = render(<ProtocolPage />);
+    expect(view.getAllByText('Snapshot unavailable').length).toBeGreaterThan(0);
+    fireEvent.click(view.getAllByRole('button', { name: 'Try again' })[0]!);
+    await waitFor(() => expect(view.getByText('review-protocol')).toBeTruthy());
+    expect(load).toHaveBeenCalledOnce();
+    const history = within(view.getByRole('table', { name: 'Protocol versions' }));
+    expect(history.getByText('review-author')).toBeTruthy();
+    expect(history.getByText('active')).toBeTruthy();
+    expect(history.getByText('superseded')).toBeTruthy();
+    expect(view.getByRole('button', { name: 'Copy the full revision digest' })).toBeTruthy();
+    fireEvent.click(view.getByText('Rules and markers (1)'));
+    expect(view.getByText('Reply to the request')).toBeTruthy();
+  });
+
+  it('reports reload failures and success and hides the action in read-only mode', async () => {
+    const action = vi.spyOn(busApi, 'executeAction')
+      .mockRejectedValueOnce(new Error('No current protocol'))
+      .mockResolvedValueOnce({});
+    snapshotSignal.value = operatorSnapshot();
+    loadStatusSignal.value = 'ready';
+    routeSignal.value = parseHashRoute('#/protocol');
+    const view = render(<ProtocolPage />);
+    expect(view.getByText('No active protocol')).toBeTruthy();
+    await act(async () => { fireEvent.click(view.getByRole('button', { name: 'Reload' })); });
+    expect(toastsSignal.value.at(-1)).toMatchObject({ tone: 'error', text: 'Could not reload the protocol: No current protocol' });
+    await act(async () => { fireEvent.click(view.getByRole('button', { name: 'Reload' })); });
+    expect(action.mock.calls).toEqual([['protocol_reload', {}], ['protocol_reload', {}]]);
+    expect(toastsSignal.value.at(-1)).toMatchObject({ text: 'Protocol reloaded.' });
+    act(() => { snapshotSignal.value = operatorSnapshot({ mode: 'readonly' }); });
+    expect(view.queryByRole('button', { name: 'Reload' })).toBeNull();
   });
 });
