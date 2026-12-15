@@ -7,10 +7,15 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
+	"net/http"
 	"strings"
 	"sync"
 	"time"
 )
+
+// DefaultAttestorJWKSURL is the default hosted Helms ADE Ed25519 JWKS endpoint.
+const DefaultAttestorJWKSURL = "https://helms-ade-attestor.killacoda.workers.dev/.well-known/jwks.json"
 
 // AttestationClaims represents the verified payload of a short-lived, audience-scoped
 // IdentityAttestation JWT minted by an `ade/identity-attestor@1` provider.
@@ -52,6 +57,45 @@ type StaticJWKSFetcher struct {
 
 func (f StaticJWKSFetcher) FetchJWKS(_ context.Context) (JWKSDocument, error) {
 	return f.Document, nil
+}
+
+// HTTPJWKSFetcher loads a JWKSDocument from an HTTPS/HTTP JWKS endpoint with bounded size and timeout.
+type HTTPJWKSFetcher struct {
+	URL    string
+	Client *http.Client
+}
+
+func (f HTTPJWKSFetcher) FetchJWKS(ctx context.Context) (JWKSDocument, error) {
+	target := strings.TrimSpace(f.URL)
+	if target == "" {
+		target = DefaultAttestorJWKSURL
+	}
+	client := f.Client
+	if client == nil {
+		client = &http.Client{Timeout: 10 * time.Second}
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, target, nil)
+	if err != nil {
+		return JWKSDocument{}, err
+	}
+	req.Header.Set("Accept", "application/json")
+	resp, err := client.Do(req)
+	if err != nil {
+		return JWKSDocument{}, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return JWKSDocument{}, fmt.Errorf("JWKS endpoint returned HTTP %d", resp.StatusCode)
+	}
+	body, err := io.ReadAll(io.LimitReader(resp.Body, 256<<10))
+	if err != nil {
+		return JWKSDocument{}, err
+	}
+	var doc JWKSDocument
+	if err := json.Unmarshal(body, &doc); err != nil {
+		return JWKSDocument{}, fmt.Errorf("invalid JWKS JSON: %w", err)
+	}
+	return doc, nil
 }
 
 // AttestationVerifier verifies short-lived audience-scoped identity attestation JWTs.

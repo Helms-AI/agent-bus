@@ -42,16 +42,23 @@ func cmdInviteGateway(ctx context.Context, rt *Runtime, flags ParsedFlags) error
 		broker = "tls://127.0.0.1:4222"
 	}
 	jwksFile := flags.Str("jwks-file")
-	if jwksFile == "" {
-		return buserr.New("usage", "invite gateway requires --jwks-file FILE [--listen ADDR] [--broker tls://HOST:PORT] [--allow-principal ISSUER|SUBJECT]")
-	}
-	raw, err := os.ReadFile(invitePath(rt.CWD, jwksFile))
-	if err != nil {
-		return buserr.New("io_error", fmt.Sprintf("unable to read jwks-file: %v", err))
-	}
-	var doc invitation.JWKSDocument
-	if err := json.Unmarshal(raw, &doc); err != nil {
-		return buserr.New("usage", fmt.Sprintf("invalid JWKS JSON: %v", err))
+	jwksURL := flags.Str("jwks-url")
+	var fetcher invitation.JWKSFetcher
+	if jwksFile != "" {
+		raw, err := os.ReadFile(invitePath(rt.CWD, jwksFile))
+		if err != nil {
+			return buserr.New("io_error", fmt.Sprintf("unable to read jwks-file: %v", err))
+		}
+		var doc invitation.JWKSDocument
+		if err := json.Unmarshal(raw, &doc); err != nil {
+			return buserr.New("usage", fmt.Sprintf("invalid JWKS JSON: %v", err))
+		}
+		fetcher = invitation.StaticJWKSFetcher{Document: doc}
+	} else {
+		if jwksURL == "" {
+			jwksURL = invitation.DefaultAttestorJWKSURL
+		}
+		fetcher = invitation.HTTPJWKSFetcher{URL: jwksURL}
 	}
 
 	var allowed []invitation.PrincipalRef
@@ -64,9 +71,11 @@ func cmdInviteGateway(ctx context.Context, rt *Runtime, flags ParsedFlags) error
 
 	svc := invitation.NewTargetService(invitation.TargetServiceConfig{
 		BrokerEndpoint:   broker,
+		NATSWebSocketURL: flags.Str("nats-ws-url"),
+		AllowAnonymousWS: true,
 		TLSFingerprint:   flags.Str("tls-fingerprint"),
 		SupportedIssuers: []string{"ade", "https://github.com", "https://gitlab.com", "https://bitbucket.org"},
-		Verifier:         invitation.NewJWKSAttestationVerifier(invitation.StaticJWKSFetcher{Document: doc}, 5*time.Minute, nil),
+		Verifier:         invitation.NewJWKSAttestationVerifier(fetcher, 5*time.Minute, nil),
 		Claims:           invitation.NewMemoryClaimStore(),
 		Issuer:           localGatewayCredentialIssuer{},
 		DirectPolicy:     invitation.NewAllowlistDirectConnectPolicy(allowed...),

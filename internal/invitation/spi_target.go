@@ -222,20 +222,53 @@ func (p *AllowlistDirectConnectPolicy) AuthorizeDirectConnect(_ context.Context,
 	return ok
 }
 
+// AnonymousInvitePolicy describes least-privilege NATS WebSocket permissions for anonymous
+// pre-enrollment connections used to receive signed invites and redeem claims.
+type AnonymousInvitePolicy struct {
+	Enabled          bool     `json:"enabled"`
+	SubscribePattern string   `json:"subscribePattern"`
+	RedeemSubject    string   `json:"redeemSubject"`
+	DirectSubject    string   `json:"directSubject"`
+	AllowPublish     []string `json:"allowPublish"`
+	AllowSubscribe   []string `json:"allowSubscribe"`
+}
+
+// AnonymousInviteGrants computes the strict least-privilege NATS subject permissions
+// for an anonymous WebSocket client listening for invites on routingKey (or "*" for wildcard).
+// Anonymous clients have zero access to room traffic, inboxes, or control subjects.
+func AnonymousInviteGrants(routingKey string) AnonymousInvitePolicy {
+	sub := "ade.invite.*"
+	if trimmed := strings.TrimSpace(routingKey); trimmed != "" {
+		sub = "ade.invite." + trimmed
+	}
+	return AnonymousInvitePolicy{
+		Enabled:          true,
+		SubscribePattern: "ade.invite.<routingKey>",
+		RedeemSubject:    "ade.invite.redeem",
+		DirectSubject:    "ade.invite.direct",
+		AllowPublish:     []string{"ade.invite.redeem", "ade.invite.direct"},
+		AllowSubscribe:   []string{sub, "_INBOX.ade.invite.*"},
+	}
+}
+
 // BrokerDiscoveryDocument is served at `GET /.well-known/agent-bus.json` for 1-click broker discovery.
 type BrokerDiscoveryDocument struct {
-	Contract          string   `json:"contract"`
-	TargetContract    string   `json:"targetContract"`
-	Endpoint          string   `json:"endpoint"`
-	TLSFingerprint    string   `json:"tlsFingerprint,omitempty"`
-	SupportedIssuers  []string `json:"supportedIssuers"`
-	RedeemPath        string   `json:"redeemPath"`
-	DirectConnectPath string   `json:"directConnectPath"`
+	Contract          string                 `json:"contract"`
+	TargetContract    string                 `json:"targetContract"`
+	Endpoint          string                 `json:"endpoint"`
+	NATSWebSocketURL  string                 `json:"natsWebSocketUrl,omitempty"`
+	TLSFingerprint    string                 `json:"tlsFingerprint,omitempty"`
+	SupportedIssuers  []string               `json:"supportedIssuers"`
+	RedeemPath        string                 `json:"redeemPath"`
+	DirectConnectPath string                 `json:"directConnectPath"`
+	AnonymousInvite   *AnonymousInvitePolicy `json:"anonymousInvite,omitempty"`
 }
 
 // TargetServiceConfig configures the broker-side `ade/invite-target@1` service.
 type TargetServiceConfig struct {
 	BrokerEndpoint   string
+	NATSWebSocketURL string
+	AllowAnonymousWS bool
 	TLSFingerprint   string
 	SupportedIssuers []string
 	Verifier         AttestationVerifier
@@ -262,14 +295,21 @@ func NewTargetService(cfg TargetServiceConfig) *TargetService {
 
 // Discovery returns the public, credential-free broker discovery metadata.
 func (s *TargetService) Discovery() BrokerDiscoveryDocument {
+	var anon *AnonymousInvitePolicy
+	if s.cfg.AllowAnonymousWS {
+		p := AnonymousInviteGrants("")
+		anon = &p
+	}
 	return BrokerDiscoveryDocument{
 		Contract:          InviteTargetContract,
 		TargetContract:    AgentMessagingTargetContract,
 		Endpoint:          s.cfg.BrokerEndpoint,
+		NATSWebSocketURL:  s.cfg.NATSWebSocketURL,
 		TLSFingerprint:    s.cfg.TLSFingerprint,
 		SupportedIssuers:  append([]string(nil), s.cfg.SupportedIssuers...),
 		RedeemPath:        "/v1/invite/redeem",
 		DirectConnectPath: "/v1/invite/direct-connect",
+		AnonymousInvite:   anon,
 	}
 }
 

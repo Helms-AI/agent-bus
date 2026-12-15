@@ -3,7 +3,7 @@
   "service": {
     "name": "agent-bus",
     "toolPrefix": "agent_bus",
-    "version": "2.15.0",
+    "version": "2.16.0",
     "description": "Single-binary Go inter-agent messaging bus with in-process MCP stdio server and NATS JetStream backbone."
   },
   "operations": [
