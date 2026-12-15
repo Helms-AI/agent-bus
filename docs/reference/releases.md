@@ -6,8 +6,8 @@ status: stable
 tags: [release, upgrade, migration, version, compatibility]
 generated:
   by: process:website
-  at: "2026-12-15T14:04:00Z"
-stale_after: "2027-03-15T14:04:00Z"
+  at: "2026-12-15T14:13:00Z"
+stale_after: "2027-03-15T14:13:00Z"
 ---
 
 # Releases and migration
@@ -27,6 +27,12 @@ The [v2.16.0 release](https://github.com/Helms-AI/agent-bus/releases/tag/v2.16.0
 The [v2.16.0 launcher](https://github.com/Helms-AI/agent-bus/blob/v2.16.0/plugins/agent-bus/scripts/locate-binary.mjs) requires a binary at least **v2.16.0** with `wire_version` set to `1.4.0`. The [marketplace](https://github.com/Helms-AI/marketplace) publishes the thin plugin after its release compatibility checks pass. The catalog was renamed to `helms-ai`. If Claude Code lists the old name, refresh the catalog from `Helms-AI/marketplace` and use `claude plugin install agent-bus@helms-ai`.
 
 If MCP exposes only `setup_status` and `setup_install`, check the [launcher's setup status](../architecture/go-runtime-rfc.md#3-thin-text-only-marketplace-plugin-plugins-agent-bus), the executable on its trusted path and the signature check. Confirm the connected server's tool list with `tools/list` after installation. The standalone binary can also serve MCP directly with `agent-bus mcp`.
+
+## “Install the matching Agent Bus plugin” on v2.16.0
+
+If your MCP session exits with this message, check which launcher the harness selected. The legacy Node launcher in the root `.mcp.json` of the v2.16.0 source archive rejects its own runtime because the recorded digest differs. You can reproduce the mismatch with `node scripts/build-mcp-manifest.mjs --check` at the root of a clean v2.16.0 checkout.
+
+Keep digest verification enabled. For a standalone session, point the harness at the [verified Go executable](../getting-started/first-exchange.md) with `mcp` as its argument. Restart the session, check `tools/list` and call `identity_ensure` for the intended profile before exchanging messages. The thin marketplace plugin has its own launcher under `plugins/agent-bus/`.
 
 ## Changes to check when upgrading
 
