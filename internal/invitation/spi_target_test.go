@@ -368,4 +368,13 @@ func TestTargetServiceValidationExpiryAndSPIHandlers(t *testing.T) {
 			t.Fatalf("httpStatusForWireError(%q) = %d, want %d", code, got, want)
 		}
 	}
+
+	// Verify anonymous NATS grants are strictly read-only (zero publish permissions).
+	anon := AnonymousInviteGrants("abcd1234")
+	if !anon.Enabled || !anon.ReadOnly || len(anon.AllowPublish) != 0 {
+		t.Fatalf("expected strict read-only anonymous grants with zero publish, got %+v", anon)
+	}
+	if len(anon.AllowSubscribe) != 1 || anon.AllowSubscribe[0] != "ade.invite.abcd1234" {
+		t.Fatalf("expected subscribe strictly to ade.invite.abcd1234, got %+v", anon.AllowSubscribe)
+	}
 }

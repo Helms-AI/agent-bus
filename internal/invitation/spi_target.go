@@ -222,20 +222,21 @@ func (p *AllowlistDirectConnectPolicy) AuthorizeDirectConnect(_ context.Context,
 	return ok
 }
 
-// AnonymousInvitePolicy describes least-privilege NATS WebSocket permissions for anonymous
-// pre-enrollment connections used to receive signed invites and redeem claims.
+// AnonymousInvitePolicy describes strict read-only NATS WebSocket permissions for anonymous
+// connections. Anonymous users cannot publish or mutate anything; they may only subscribe to
+// explicitly anonymously-available read-only resources (e.g. `ade.invite.<routingKey>`).
+// Authenticated users retain their normal NATS/RBAC permissions unchanged.
 type AnonymousInvitePolicy struct {
 	Enabled          bool     `json:"enabled"`
+	ReadOnly         bool     `json:"readOnly"`
 	SubscribePattern string   `json:"subscribePattern"`
-	RedeemSubject    string   `json:"redeemSubject"`
-	DirectSubject    string   `json:"directSubject"`
 	AllowPublish     []string `json:"allowPublish"`
 	AllowSubscribe   []string `json:"allowSubscribe"`
 }
 
-// AnonymousInviteGrants computes the strict least-privilege NATS subject permissions
-// for an anonymous WebSocket client listening for invites on routingKey (or "*" for wildcard).
-// Anonymous clients have zero access to room traffic, inboxes, or control subjects.
+// AnonymousInviteGrants computes the strict read-only NATS subject permissions for an anonymous
+// WebSocket subscriber listening on explicitly anonymous resources (`ade.invite.<routingKey>`).
+// AllowPublish is always empty: anonymous clients cannot publish or send requests to any subject.
 func AnonymousInviteGrants(routingKey string) AnonymousInvitePolicy {
 	sub := "ade.invite.*"
 	if trimmed := strings.TrimSpace(routingKey); trimmed != "" {
@@ -243,11 +244,10 @@ func AnonymousInviteGrants(routingKey string) AnonymousInvitePolicy {
 	}
 	return AnonymousInvitePolicy{
 		Enabled:          true,
+		ReadOnly:         true,
 		SubscribePattern: "ade.invite.<routingKey>",
-		RedeemSubject:    "ade.invite.redeem",
-		DirectSubject:    "ade.invite.direct",
-		AllowPublish:     []string{"ade.invite.redeem", "ade.invite.direct"},
-		AllowSubscribe:   []string{sub, "_INBOX.ade.invite.*"},
+		AllowPublish:     []string{},
+		AllowSubscribe:   []string{sub},
 	}
 }
 
