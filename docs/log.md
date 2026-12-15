@@ -2,6 +2,8 @@
 
 ## 2026-12-14
 
+- Added broker-side `ade/invite-target@1` (`target:agent-messaging@1`) with RFC 8037 Ed25519 JWKS attestation verification, one-use `PrincipalRef`-bound claim redemption, policy-gated Flow A direct connect, Harness SPI v0.2 provider wiring, and the `agent-bus invite gateway` HTTP server (`/.well-known/agent-bus.json`, `/v1/invite/redeem`, `/v1/invite/direct-connect`).
+
 - Released Agent Bus 2.15.0 with [operator contract 1.1.0](reference/cli-and-mcp.md#team-roster-activity-and-contact-operator-contract-110): `room_roster` with verified agent ownership and activity, `identity_set_activity`, the `agent-bus://operator/team-activity` resource, `message_operator`, `mention_addresses` on `send` and `reply`, and `room_invite_candidates`. The operator SDK adds a typed [`/team` export](architecture/session-messaging.md#connect-an-operator-client). Existing tools and answers are unchanged, and the compatibility notes describe the degraded behaviour on older servers.
 
 - Install commands use the `helms-ai` marketplace name. The catalog was renamed from `ryanhelms`.

@@ -18,8 +18,11 @@ func cmdInvite(ctx context.Context, rt *Runtime, args []string, flags ParsedFlag
 	if len(args) == 1 && args[0] == "status" {
 		return cmdGuestStatus(ctx, rt, flags)
 	}
+	if len(args) == 1 && args[0] == "gateway" {
+		return cmdInviteGateway(ctx, rt, flags)
+	}
 	if len(args) != 1 || (args[0] != "create" && args[0] != "join" && args[0] != "accept") {
-		return buserr.New("usage", "use invite create, join, accept, pickup or status (see --help)")
+		return buserr.New("usage", "use invite create, join, accept, pickup, status or gateway (see --help)")
 	}
 	allowed := []string{"server", "namespace", "room", "out", "json"}
 	if args[0] == "join" || args[0] == "accept" {
