@@ -139,7 +139,7 @@
     {
       "version": "2.16.0",
       "date": "2026-12-15",
-      "summary": "The invitation gateway verifies signed identity claims using a local or remote JSON Web Key Set. Keep this HTTP integration on loopback. Use the host gateway for paired devices."
+      "summary": "The invitation gateway verifies signed identity claims using a local or remote JSON Web Key Set. Keep this HTTP integration on loopback. Use the host gateway for paired devices. If the legacy Node launcher stops at the digest check, see Releases and migration for the signed Go MCP path."
     },
     {
       "version": "2.15.0",

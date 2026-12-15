@@ -2,6 +2,7 @@
 
 ## 2026-12-15
 
+- Added [MCP startup troubleshooting](reference/releases.md) for the legacy v2.16.0 Node launcher. Search accepts the launcher’s error message.
 - Verified the [first exchange](getting-started/first-exchange.md) against v2.16.0. Updated the [operator SDK example](architecture/developer-integrations.md) and the [MCP catalog](reference/cli-and-mcp.md) for team activity.
 - Restored the v2.15.0 release entry and added checks for missing releases, install commands and changes to the operation manifest. The [migration guide](reference/releases.md) distinguishes the released invitation gateway from the later policy change on main.
 

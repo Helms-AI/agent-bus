@@ -100,6 +100,7 @@ describe('published machine-readable content', () => {
       ['first local exchange', 'getting-started/first-exchange'],
       ['shared broker', 'getting-started/remote-connection'],
       ['Harness SPI', 'architecture/developer-integrations'],
+      ['Install the matching Agent Bus plugin', 'reference/releases'],
     ] as const) {
       const results = [...engine.score(query)].sort((a, b) => b[1] - a[1]);
       expect(results.slice(0, 5).map(([name]) => name), query).toContain(key);
