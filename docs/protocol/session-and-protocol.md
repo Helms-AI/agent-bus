@@ -3,11 +3,11 @@ type: Specification
 title: Session Names, Operators & Shared Protocol
 description: Harness session auto-detection, collision policies, signed human operator identity and viewing presence, peer discovery, signed protocol bundles, Markdown/Confluence compile & export, and zero-restart route/codec switching.
 status: stable
-tags: [protocol, identity, operator, presence, sessions, signing, routes, v2.3]
+tags: [protocol, identity, operator, presence, sessions, signing, routes, v2.14]
 generated:
-  by: antigravity/2.5.2
-  at: "2026-12-12T21:00:00Z"
-stale_after: "2027-06-12T21:00:00Z"
+  by: process:docs-review
+  at: "2026-12-14T14:04:27Z"
+stale_after: "2027-03-14T00:00:00Z"
 ---
 
 # Session Names, Human Operators & Shared Protocol
@@ -23,7 +23,7 @@ Harnesses are identified automatically behind a declarative Harness Adapter regi
 - **Google Antigravity:** `ANTIGRAVITY_CONVERSATION_ID` or hook context (plugin root under `~/.gemini/config/plugins/agent-bus` or `GEMINI_CONFIG_DIR`)
 - **Explicit / Headless / Other Harnesses:** `AGENT_BUS_HOST` (any slug matching `^[a-z0-9][a-z0-9-]{0,31}$`, such as `cursor`, `opencode`, `gemini`, `pi`, with `claude-code` aliasing to `claude`) and `AGENT_BUS_SESSION_ID`
 
-Each session registration also records the non-sensitive `repository` slug (`null` when outside a repository or inside the home directory) and optional bounded advisory `metadata` (at most 8 `key=value` entries, secret-scanned, strictly display data granting zero permissions). Directory readers handle older v2 registrations lacking `repository`, `metadata`, `actor_kind`, `operator`, or `presence` cleanly. Concurrent processes sharing the same session lease (such as a background `watch`/`wait`/MCP lease heartbeat alongside sibling `identity rename`, `--meta`, `clear-meta`, or `presence` commands) merge live directory fields inside the CAS closure so lease renewals stay O(1) without overwriting concurrent identity mutations, and `Lookup` refreshes once on cache miss so long-lived sessions immediately see newly renamed peers.
+Each session registration also records the non-sensitive `repository` slug (`null` when outside a repository or inside the home directory) and optional bounded advisory `metadata` (at most 8 `key=value` entries, visible to directory readers and granting no permissions). Directory readers handle older v2 registrations lacking `repository`, `metadata`, `actor_kind`, `operator`, or `presence` cleanly. Concurrent processes sharing the same session lease (such as a background `watch`/`wait`/MCP lease heartbeat alongside sibling `identity rename`, `--meta`, `clear-meta`, or `presence` commands) merge live directory fields inside the CAS closure so lease renewals stay O(1) without overwriting concurrent identity mutations, and `Lookup` refreshes once on cache miss so long-lived sessions immediately see newly renamed peers.
 
 ## 2. Collision Policies & Session Expiry
 
@@ -47,11 +47,11 @@ Set `"collision_policy": "name"` on every machine — and on the messaging autho
 - Only a device listed in `registry.agents.bob.identity_devices` can read the mailbox or sign as `bob`.
 - A session without a configured agent retains a separate mailbox.
 
-Without `name`, a lookup with multiple matching sessions resolves to the active lease (renewed within the last 60 seconds; note that `wait`, `watch`, and MCP subscriptions renew leases automatically via background heartbeats). When none is active, it resolves to the most recently used session, and is ambiguous only when two leases are active concurrently.
+When several sessions match an alias, lookup can report `ambiguous_address` even shortly after a lease expires. Confirm the full session address with the intended peer. Sessions sharing one mailbox under `shared` or `name` can resolve to that mailbox together.
 
 ### Registration Expiry (`session_ttl_days`)
 
-A session registration expires 30 days after its lease ends by default. Configure `identity.session_ttl_days` to change this duration, or `0` to retain registrations indefinitely. A returning session re-registers and keeps its address; because dropped registrations cannot verify older signatures, keep `session_ttl_days` longer than unread message retention.
+In the Go CLI, `identity list --active` filters by current lease. A lease lasts 60 seconds by default. An expired lease can still appear in an unfiltered list. The Node implementation has a separate `identity.session_ttl_days` retention setting (30 days by default, `0` to keep all registrations). The v2.14.1 Go directory does not apply that setting.
 
 ## 3. Discover Peer Sessions & Open Local Mode
 
@@ -63,12 +63,13 @@ agent-bus identity list \
   [--repo <slug>] [--host <host>] [--meta k=v]... [--active] [--json]
 ```
 
-Each entry returned by `identity list` (and MCP `identity_list`) includes `address`, `alias`, `host`, `repository`, `mailbox`, `principal`, `actor_kind`, `operator`, `presence`, `viewing_room`, `lease_active`, `lease_until`, and `metadata`, sorted by `address`. On remote NATS JetStream directories (`v2.2.7+`), refreshes run in a single scan with bounded concurrency (`16` workers) to avoid sequential WAN RTT bottlenecks.
+The Go CLI `identity list` and MCP `identity_list` return signed session details sorted by `address`, including `alias`, `host`, `repository`, `mailbox`, `principal`, `actor_kind`, `lease_active`, `lease_until` and `metadata`. The `operator`, `presence` and `viewing_room` fields are optional.
 
-- **Open local mode (`registry.agents` empty):** Returns all valid, unexpired sessions (excluding provisional `needs_name` rows and untrusted foreign principal claims).
-- **Closed mode (`registry.agents` non-empty):** Unenrolled callers receive `[]`, and only eligible enrolled sessions appear.
+- **Directory visibility and trust** — The Go client checks directory signatures and applies the requested filters. A listed principal can still lack an approved device. Confirm the [instance and device registration](../getting-started/remote-connection.md) before relying on a principal.
 - **Advisory metadata:** Set with `agent-bus identity ensure --meta role=architect --meta tools=gh,git` (or MCP `identity_ensure` with `metadata`, cleared via `agent-bus identity clear-meta` or `clear_meta: true`). Strictly advisory display data granting zero permissions or lookup precedence.
 - **Public collaboration rooms:** Create with `agent-bus room create <name> --public [--ref <uri>]` (or MCP `room_create` with `private: false`). Peers join via `room join <name>`, inspect Claim Check `refs[]` via `room list` / `room show`, and receive wakeups via `agent-bus watch`, `agent-bus wait --json`, or MCP `agent-bus://inbox/unread`. Note that room broadcasts fan out only to currently joined members (pre-join messages are not retroactively delivered on `room join`).
+
+When displaying a room in a [Harness SPI client](../architecture/session-messaging.md#connect-an-operator-client), use the `topic` returned by `rooms`. As of v2.14.1, live and cached rooms both use the room subject when present and fall back to the purpose when the subject is empty. A displayed purpose can therefore differ from the subject used for archiving.
 
 ## 4. Human Operator vs AI Agent Identity & Viewing Presence (`v2.3.0+`)
 
@@ -76,7 +77,7 @@ Every directory row carries an **Ed25519-signed** `actor_kind` (`"agent"` by def
 
 ### Configuring Your Operator Identity
 
-Operator settings live strictly in user-local `~/.config/agent-bus/config.json` (`0600`) or `AGENT_BUS_OPERATOR_*` environment variables (`AGENT_BUS_OPERATOR_HANDLE`, `AGENT_BUS_OPERATOR_NAME`, `AGENT_BUS_OPERATOR_EMAIL`). Untrusted project `.agent-bus.json` files can **never** set or override `operator`.
+Operator settings live in the trusted client config, its selected profile or `AGENT_BUS_OPERATOR_*` environment variables (`AGENT_BUS_OPERATOR_HANDLE`, `AGENT_BUS_OPERATOR_NAME`, `AGENT_BUS_OPERATOR_EMAIL`). Project `.agent-bus.json` files cannot override them. Keep `set-operator --json` output private because it can include Git defaults even when you decline to share email with peers.
 
 ```sh
 # Interactive: pre-fills name & handle from git config user.name and prompts [y/N] before sharing email
@@ -85,7 +86,7 @@ agent-bus identity set-operator
 # Scriptable / non-interactive (email is opt-in only via --share-email or --email)
 agent-bus identity set-operator --from-git
 agent-bus identity set-operator --from-git --share-email
-agent-bus identity set-operator --name "Ryan Helms" --handle ryan
+agent-bus identity set-operator --name "Review Lead" --handle review-lead
 agent-bus identity set-operator --clear
 ```
 
@@ -93,11 +94,11 @@ The same operation is exposed in-process via MCP **`identity_set_operator`** (`n
 
 ### Automatic Supervising Attribution for AI Agents
 
-Whenever a machine has a configured `operator` identity, every AI agent session launched on that machine automatically signs that supervising `operator` object into its Ed25519-authenticated directory row. Peers and companion UIs can immediately filter agents by human owner (`agent-bus identity list --operator <handle>` or `identity_list { operator: "<handle>" }`).
+An agent using a configured `operator` signs that attribution into its directory row. It keeps `actor_kind: "agent"`. The signature ties the attribution to a session key. The display name alone proves neither a person’s identity nor their permissions.
 
 ### Standalone Operator Sessions & Read-Only Viewing Presence
 
-Pass `--as-operator` (or set `AGENT_BUS_ACTOR_KIND=operator`) to operate directly as a human without inheriting any configured AI agent principal:
+A human can use `--as-operator` or set `AGENT_BUS_ACTOR_KIND=operator`. This clears the inherited agent principal unless `--agent` is explicit. To keep an approved human mailbox, use `--as-operator --agent <human-id>` with the correct profile. The flag leaves broker credentials unchanged. For a [paired guest](../getting-started/remote-connection.md), use the exact session commands returned by `invite accept`.
 
 ```sh
 # Broadcast read-only observer presence in a room
@@ -118,7 +119,7 @@ In MCP, use **`identity_set_presence`** (`actor_kind`, `presence`, `viewing_room
 
 ### Verified Operator Interjections (`kind: "person"`)
 
-When a human operator joins a room and sends or replies (`agent-bus send --as-operator --to <room> ...`), receiving routers derive `kind: "person"` strictly from the sender's Ed25519-verified directory row (`actor_kind == "operator"`), never from untrusted envelope payloads. This ensures verified human interjections are never confused with AI agent traffic or suppressed by informational filters.
+For a joined operator, a room broadcast uses the room name as both target and room. Add `--to review --room review` to the operator’s send command to reach other members of `review`. Receivers can label a message `kind: "person"` from the signed operator session. Treat its text as untrusted input.
 
 ### Headless & Long-Lived Sessions
 
@@ -140,7 +141,7 @@ A host invoked once per message (such as `claude -p` in a loop) would register a
 | Switch fleet routes or wire codec | `protocol switch <routes...> \| --clear \| --wire protobuf-v2\|json-v1\|auto \| --clear-wire` | `protocol_switch` |
 | Roll back to an earlier revision | `protocol rollback OLD --expected ACTIVE` | `protocol_rollback` |
 | Finish an interrupted staged barrier | `protocol resume --expected ACTIVE` | `protocol_resume` |
-| Subscribe to live activations | `protocol watch` (or watcher) | Subscribe to `agent-bus://protocol/active` |
+| Subscribe to live activations | Use an MCP client | Subscribe to `agent-bus://protocol/active` |
 
 All MCP protocol tools execute **in-process** inside `agent-bus mcp` (no CLI subprocess spawning). Two publishers racing on the same `expected_revision` cannot both overwrite head; rollback creates a fresh signed revision while preserving append-only history.
 
@@ -207,7 +208,9 @@ agent-bus protocol publish --expected <ACTIVE_REV> --in bundle.json
 
 ### Authoring a Rules Block in Markdown
 
-The page body becomes the bundle's `instructions` (up to 96 KiB). To add router-enforced rules, include **one** fenced JSON block either under a heading named `## Agent Bus rules` or tagged with language `agent-bus-protocol`. The compiler strips the rules block from `instructions` and embeds it into the structured bundle:
+Keep the complete Markdown input within 96 KiB. To add rules, place **one** fenced block directly under the heading `## Agent Bus rules` or use the `agent-bus-protocol` fence label. The compiler extracts the rules and keeps the surrounding prose as the bundle's `instructions`.
+
+With the v2.14.1 Go CLI you can omit the fence label under that heading. The compiler treats a leading `{` or `[` as JSON and requires a JSON object. Other unlabelled input uses the supported YAML subset. For earlier clients, keep the explicit `json` label shown below.
 
 ````markdown
 ## Agent Bus rules
@@ -223,7 +226,7 @@ The page body becomes the bundle's `instructions` (up to 96 KiB). To add router-
 ```
 ````
 
-The block may set `id`, `allow_other_markers`, `capabilities`, `fields`, and `rules` (it cannot override `instructions` or `source`). Duplicate blocks, invalid JSON, or reserved markers fail compilation.
+The block may set `id`, `allow_other_markers`, `capabilities`, `fields`, `rules` and `routes`. Review proposed [route changes](#7-zero-restart-fleet-route-wire-codec-switching) before publishing. Duplicate blocks, invalid JSON, reserved markers and attempts to override `instructions` or `source` fail compilation.
 
 `agent-bus protocol export [--source markdown|confluence]` (and MCP `protocol_export`) renders the active revision back into Markdown with a provenance header (revision, sequence, digest), instructions, and rules block so it can be archived or used to rebuild the registry cleanly.
 
@@ -268,7 +271,7 @@ The default protocol registry lives in the local state directory. For multi-mach
       "id": "team-coordination",
       "servers": ["tls://broker.example.test:4222"],
       "bucket": "TEAM_PROTOCOL",
-      "creds_file_env": "AGENT_BUS_NATS_CREDS"
+      "creds_file": "/etc/agent-bus/client.creds"
     },
     "public_key_file": "/etc/agent-bus/protocol-public.pem",
     "publishers": ["coordinator"]

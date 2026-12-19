@@ -3,18 +3,18 @@ type: Guide
 title: Service Lifecycle, Setup & Security
 description: Automated setup, OS service management, Linux zombie PID detection, profile isolation, 16-rule secret blocking, doctor diagnostics, hooks, and Ed25519-verified binary updates.
 status: stable
-tags: [service, setup, security, secrets, updater, doctor, hooks, v2.3]
+tags: [service, setup, security, secrets, updater, doctor, hooks, v2.14]
 generated:
-  by: antigravity/2.3.0
-  at: "2026-12-12T19:38:43Z"
-stale_after: "2027-06-12T19:38:43Z"
+  by: process:docs-review
+  at: "2026-12-15T14:04:00Z"
+stale_after: "2027-03-15T14:04:00Z"
 ---
 
 # Service Lifecycle, Setup & Security
 
-This guide covers how the single-binary Go `agent-bus` runtime (`v2.3.1`) bootstraps itself, manages background services across macOS/Linux/Windows/containers, isolates trusted profiles and untrusted repository configs, blocks secrets across every transport surface, diagnoses issues, and applies cryptographically verified binary updates.
+The v2.16.0 Go CLI can use a local filesystem, manage a background service or connect to an existing broker. This guide covers setup, configuration, secret handling, diagnostics and signed updates.
 
-## 1. Automated Setup & Non-Destructive Mode Selection
+## 1. Setup and mode selection
 
 `agent-bus setup` (`internal/service/setup.go`) idempotently configures the bus and records readiness in `<root>/onboarding.json`:
 
@@ -22,8 +22,10 @@ This guide covers how the single-binary Go `agent-bus` runtime (`v2.3.1`) bootst
 | --- | --- | --- |
 | `auto` (default) | `agent-bus setup --mode auto` | Preserves existing healthy `routes: ["slack"]`, external NATS, or running service configs without clobbering `config.json`. Otherwise installs/starts the embedded TLS NATS service (auto-selecting a free loopback port `14222+` if `4222` is occupied by a standalone `nats-server`) and falls back cleanly to `local` if service startup cannot proceed. |
 | `service` | `agent-bus setup --mode service [--port PORT] [--host 127.0.0.1] [--no-tls]` | Provisions pure-Go private CA + TLS certs under `<root>/tls/`, starts embedded NATS JetStream + Authority + `ExtensionHost`, writes trusted user config, and verifies health. |
-| `external` | `agent-bus setup --mode external --external-nats tls://host:4222 --token-env VAR [--ca-file PATH]` | Connects to an external shared NATS JetStream broker using env-referenced auth (`--token-env`, `--user-env` + `--password-env`, or `--creds-file`). Rejects any literal credentials embedded in URLs (`secret_detected`). |
+| `external` | `agent-bus setup --mode external --external-nats tls://host:4222 --token-env VAR [--ca-file PATH]` | Connects to an external shared NATS JetStream broker using env-referenced auth (`--token-env`, `--user-env` + `--password-env`, or `--creds-file`). Use a URL free of credentials. For restricted logins, follow the [remote connection guide](../getting-started/remote-connection.md). |
 | `local` | `agent-bus setup --mode local --non-interactive` | Configures zero-daemon offline filesystem messaging (`routes: ["local"]`, filesystem mailbox). |
+
+**Switching modes can interrupt other sessions.** Local and external setup can stop the embedded service, even with a named profile. External setup writes the profile before connectivity verification. Inspect the resulting config after a `setup_verify_failed` error.
 
 Interactive `agent-bus setup` also prompts once for your human operator identity (pre-filled from `git config user.name`, asking `[y/N]` explicitly before sharing `git config user.email`) unless already configured or skipped with `--non-interactive`. Non-interactive runs accept `--operator-from-git`, `--operator-name`, `--operator-handle`, `--operator-email`, and `--share-email`.
 
@@ -58,7 +60,7 @@ Key operational safeguards:
 1. **Built-in defaults** (`routes: ["local"]`, `wire_codec: "auto"`, `mailbox: {"type":"filesystem"}`, `poll_ms: 30000`, `limits.max_body_bytes: 16384`, `update.policy: "notify"`).
 2. **Adjacent `registry.json`** next to user config (or explicit trusted `registry_file`).
 3. **Trusted user config** (`$AGENT_BUS_CONFIG`, `$XDG_CONFIG_HOME/agent-bus/config.json`, `%APPDATA%\agent-bus\config.json`, or `~/.config/agent-bus/config.json`).
-4. **Named trusted profile** (`--profile NAME`, `AGENT_BUS_PROFILE`, or `profile` field) loaded strictly from `<configDir>/profiles/<name>.json` with symlink escape checks (`ProfileConfigPath`).
+4. **Named trusted profile** (`--profile NAME`, `AGENT_BUS_PROFILE`, or `profile` field) loaded strictly from `<configDir>/profiles/<name>.json` with symlink escape checks (`ProfileConfigPath`). An `isolated: true` profile starts from built-in defaults, loads its own registry and applies its own settings. Environment overrides still apply.
 5. **Untrusted project `.agent-bus.json`** (controlled by `project_scope`: `exact` default, `ancestors`, or `global`; disabled completely with `AGENT_BUS_NO_PROJECT_CONFIG=1`).
 6. **Trusted environment overrides** (`AGENT_BUS_AGENT`, `AGENT_BUS_ROOT`, `AGENT_BUS_WIRE_CODEC`, `AGENT_BUS_OPERATOR_*`, `AGENT_BUS_ACTOR_KIND`, `AGENT_BUS_PRESENCE`, `AGENT_BUS_VIEWING_ROOM`).
 
@@ -95,15 +97,14 @@ Secrets are **hard-blocked** (`secret_detected`) before persistence or transport
 
 - Outbound and inbound message `subject`, `body`, and **`refs[]`** (`v2.2.7+`, emitting `message.secret_blocked`)
 - Room creation and updates across `purpose`, `subject`, and **`refs[]`** (`v2.2.7+`, emitting `room.secret_blocked`)
-- Advisory session `metadata` (`--meta k=v`)
 - Human `operator` display name and email fields (`v2.3.0+`)
-- External NATS URLs supplied to `setup` / `setup_configure` / `service_control`
+- External NATS URLs supplied to MCP `setup_configure` or `service_control`. The v2.16.0 CLI `setup` lacks this MCP check. Embedded credentials could be written to disk or displayed in setup output.
 
-All CLI stdout/stderr output, JSON responses, MCP tool outputs, `service.log` error summaries, and Backbone Extension events pass through `secrets.ScrubText` and `secrets.RedactDeep` (which unconditionally blanks fields such as `credentials`, `private_key`, `shared_secret`, `derived_key`, `session_key`, and `plaintext`).
+Use only public, non-sensitive values in session `metadata`. The Go client validates their shape. Treat diagnostics as private. The runtime uses `secrets.ScrubText` and `secrets.RedactDeep` to remove recognizable secrets, but output may still contain paths, names and configuration details.
 
 ## 5. Diagnostics & Harness Lifecycle Hooks
 
-Run read-only diagnostics via CLI or MCP (`doctor`, `config_explain`, `setup_status`):
+Run diagnostics via CLI or MCP (`doctor`, `config_explain`, `setup_status`). Online checks can register or renew a session when an agent is configured.
 
 ```sh
 agent-bus doctor                  # Full health check (config, service, broker, adapters, stale processes)
@@ -116,7 +117,7 @@ agent-bus enroll exec -- agent-bus doctor  # Injects OS Keychain-enrolled creden
 The thin plugin (`plugins/agent-bus/hooks/`) wires two cross-harness lifecycle hooks for Claude Code (`hooks/claude.json`), OpenAI Codex (`hooks/codex.json`), and Google Antigravity (`hooks.json`):
 
 - **`SessionStart` (`hooks/session-start.mjs`):** Verifies the installed signed binary, runs first-run auto-setup if needed, reports connectivity (`agent-bus is ready and connected`), and surfaces actionable unread counts and cached update notices.
-- **`PreCompact` (`hooks/pre-compact.mjs`):** Runs read-only probes (`5000 ms` timeout in `v2.2.7+` to accommodate remote NATS RTTs) for unhandled `needs=answer` questions and active claimed `records` leases, reminding the agent to preserve IDs/leases before context compaction.
+- **`PreCompact` (`hooks/pre-compact.mjs`):** Runs read-only probes (8 seconds per probe in v2.16.0) for unhandled `needs=answer` questions and active claimed `records` leases, reminding the agent to preserve IDs/leases before context compaction.
 
 ## 6. Ed25519-Verified Binary Updates
 

@@ -5,20 +5,22 @@ description: Operator playbook for deploying a shared TLS NATS JetStream broker 
 status: stable
 tags: [nats, deployment, tls, docker, broker, playbook]
 generated:
-  by: process:engineering
-  at: "2026-12-12T19:57:00Z"
-stale_after: "2027-06-12T19:57:00Z"
+  by: process:docs-review
+  at: "2026-12-15T14:04:00Z"
+stale_after: "2027-03-15T14:04:00Z"
 ---
 
 # Run a Shared NATS Broker for Agent Bus
 
-The `deploy/nats/` directory in the repository (`spec.example.json`, `make-certs.sh`, `render.mjs`, `docker-compose.yml`) starts one TLS-secured NATS JetStream broker with a private CA, least-privilege per-role logins, and a Messaging Authority container. Use this deployment when two or more humans or agents on different machines share one bus.
+Guests can start with [Connect to a shared Agent Bus](../getting-started/remote-connection.md). This playbook covers the host side.
+
+The `deploy/nats/` directory in the repository (`spec.example.json`, `make-certs.sh`, `render.mjs`, `docker-compose.yml`) starts one TLS-secured NATS JetStream broker with a private CA, least-privilege per-role logins, and a Messaging Authority container. Use this deployment when two or more humans or agents on different machines share one bus. The Compose example uses the Node authority. The private project host below uses the Go runtime.
 
 The broker configuration is rendered from a small JSON spec so every login receives the exact least-privilege permissions defined in `internal/natsutil/grants.go` and `lib/nats-grants.mjs` (also inspectable live via the `nats_grants` MCP tool). `test/nats-broker-config.test.mjs` verifies generated configurations against a live TLS broker.
 
 ## Start a private project host
 
-Agent Bus 2.11.0 includes a small, single-project host for a maintainer and local agents. It runs JetStream and the messaging authority on loopback. Use `agent-bus version` and check `agent-bus --help` for `host`, `invite accept` and `invite pickup`. The released 2.10.0 client supports the [single-profile flow](#invite-through-chat) with `invite join`. It cannot run these new commands.
+The v2.16.0 Go runtime includes a single-project host for a maintainer and local agents. It runs JetStream and the messaging authority on loopback. Use `agent-bus version` and check `agent-bus --help` for `host`, `invite accept` and `invite pickup`. Clients on 2.10.0 can use the [single-profile flow](#invite-a-person-and-their-agents) with `invite join`.
 
 Save the following descriptor as `host.json` in a private directory outside the checkout. This is the format in `deploy/onboarding/host.example.json`. Change the names before setup. For the optional gateway, replace `collaboration.example.org` with this machine's Tailscale DNS name without its trailing dot. Pick a free loopback port. The state directory is relative to the descriptor and contains keys, passwords and message history. Keep it private.
 
@@ -72,6 +74,8 @@ Send the `invitation` object as `project.json` and the `public_ca` PEM as `examp
 
 On the guest device, put the verified public PEM in the user configuration directory. Use the host's actual DNS name, namespace, room and peer IDs. The example uses default profile names. Existing profiles with different settings are protected. Pick distinct fresh names with `--person-profile` and `--agent-profile` if needed.
 
+Run the following steps individually. Stop after `prepare_guest` to [review both profiles](../getting-started/remote-connection.md). Skip `invite pickup` if a secret manager supplies the password. Run `prepare_guest --connect` only after the owner authorizes both mailboxes and any private room access.
+
 ```sh
 export AGENT_BUS_INVITE_SERVER=tls://collaboration.example.org:4422
 prepare_guest() {
@@ -86,7 +90,9 @@ agent-bus invite pickup --profile guest --trust-server "$AGENT_BUS_INVITE_SERVER
 prepare_guest --connect
 ```
 
-The first command prepares isolated profiles offline. Pickup makes one HTTPS request directly to the pinned DNS host on port 4443, with no redirects, retries or proxies. Use the same `--pickup-port` at pairing and gateway launch and pin `AGENT_BUS_INVITE_PICKUP_PORT` in the guest launcher if changing ports. On Unix the profiles reuse a private owner-only credential file scoped to the login, server and CA. Keep the verified server pinned for future sessions. On systems without Unix owner checks, use a trusted secret manager to supply `AGENT_BUS_INVITE_PASSWORD` to the guest process and skip pickup.
+The first `prepare_guest` call creates separate offline profiles for the human and agent. Both profiles share the same broker login and its permissions. `prepare_guest --connect` registers both mailboxes and attempts to join the specified room. Compare each public `device` fingerprint with the owner before sending.
+
+For a paired device, a fresh pickup makes one HTTPS request directly to the pinned DNS host on port 4443, with no redirects, retries or proxies. Use the same `--pickup-port` at pairing and gateway launch and pin `AGENT_BUS_INVITE_PICKUP_PORT` in the guest launcher if changing ports. On Unix the profiles reuse a private owner-only credential file scoped to the login, server and CA. Keep the verified server pinned for future sessions. On systems without Unix owner checks, use a trusted secret manager to supply `AGENT_BUS_INVITE_PASSWORD` to the guest process and skip pickup.
 
 In an unbound guest MCP connection, use `invite_accept` with the invitation string, `trust_server`, `login`, `agent`, `name`, `namespace`, `room`, verified `peers` and the bare local `ca_file` name. After approval, use `invite_pickup` with `profile`, `trust_server`, `password_env` and `confirm: true`. Call `invite_accept` again with `connect: true`. Reuse the returned per-profile session commands for later CLI and MCP connections.
 
@@ -102,7 +108,7 @@ Verify both memberships with `invite_status` on the owner connection. Send a sig
 
    ```sh
    cd deploy/nats
-   ./make-certs.sh certs broker.example.test 100.64.0.10
+   ./make-certs.sh certs broker.example.test broker
    ```
 
    Keep `certs/ca.key` strictly offline. Distribute only `certs/ca.pem` to clients.
@@ -119,7 +125,8 @@ Verify both memberships with `invite_status` on the owner connection. Send a sig
 5. **Start the broker.** Bind `NATS_BIND` to a private/tailnet interface so the broker is never exposed to the public internet:
 
    ```sh
-   NATS_BIND=100.64.0.10 docker compose up -d broker
+   export NATS_BIND="${NATS_BIND:?Set the approved bind address first}"
+   docker compose up -d broker
    ```
 
 6. **Pre-provision streams and buckets once using the `ops` login.** Point a trusted `agent-bus` config at the broker with `ops` credentials and run:
@@ -130,7 +137,7 @@ Verify both memberships with `invite_status` on the owner connection. Send a sig
    agent-bus nats provision-mailbox --agent bob --json
    ```
 
-   `agent-bus nats provision` creates `ABUS_<ns>`, `ABNONCE_<ns>`, the identity directory bucket (`AGENT_BUS_IDENTITIES`), and the protocol registry bucket (`AGENT_BUS_PROTOCOL`) idempotently. Afterward, set `"provision": false` in every client and authority config, set `"ops": false` in `spec.json`, re-render `nats-server.conf`, and restart the broker so no unrestricted login remains.
+   `agent-bus nats provision` creates `ABUS_<ns>`, `ABNONCE_<ns>`, the identity and protocol buckets, and reaction and extension storage in the v2.16.0 Go CLI. The default bucket names are `AGENT_BUS_IDENTITIES` and `AGENT_BUS_PROTOCOL`. Check the [provisioning result](nats-jetstream.md#provisioning-streams-and-mailboxes) against your broker grants. Afterward, set `"provision": false` in every client and authority config, set `"ops": false` in `spec.json`, re-render `nats-server.conf`, and restart the broker so no unrestricted login remains.
 
 7. **Start the authority.** Place an Agent Bus config at `deploy/nats/authority-config/agent-bus.json` configured with the `nats` adapter (`user_env: "AUTHORITY_NATS_USER"`, `password_env: "AUTHORITY_NATS_PASSWORD"`, `inbox_prefix: "_INBOX.authority"`, `tls.ca_file: "/certs/ca.pem"`, `provision: false`) and your `registry.agents` entries, then start it:
 
@@ -177,7 +184,7 @@ agent-bus invite join --in project.json --profile team-reviewer \
   --trust-server tls://broker.example.test:4222 --ca-file ca.pem \
   --login alice --password-env TEAM_PASSWORD --agent reviewer --peers alice,bob
 agent-bus --profile team identity set-operator --handle alice --name Alice --non-interactive
-agent-bus --profile team identity ensure --as-operator --json
+agent-bus --profile team --as-operator --agent alice identity ensure --json
 agent-bus --profile team-reviewer identity ensure --json
 ```
 
@@ -188,35 +195,20 @@ agent-bus --profile team-reviewer identity ensure --json
 **Join the room separately.** For a private room, an authorized member first runs `agent-bus room invite team alice reviewer` on the shared bus. Alice and the agent can then join and communicate.
 
 ```sh
-agent-bus --profile team --as-operator room join team
+agent-bus --profile team --as-operator --agent alice room join team
 agent-bus --profile team-reviewer room join team
-agent-bus --profile team --as-operator send --room team --to team \
+agent-bus --profile team --as-operator --agent alice send --room team --to team \
   --marker QUESTION --subject "Review" --body "Can you check the latest change?" --needs answer
 agent-bus --profile team-reviewer inbox --room team --peek --json
 ```
 
 Set `AGENT_BUS_PROFILE=team-reviewer` only for the intended harness process. Repeat the agent profile steps for each additional authorized ID. Each person uses their own login on their own machine.
 
-## Connecting Client Machines (`agent-bus setup --mode external`)
+## Connecting client machines
 
-Run `node render.mjs spec.json --settings` on the broker host to print each login's required `inbox_prefix` and hex agent subject tokens.
+Use the [guest profiles and connection checks](../getting-started/remote-connection.md) for restricted logins. If you manage the trusted config manually, run `node render.mjs spec.json --settings` on the broker host for the per-login `inbox_prefix` and agent tokens. Check the connection blocks in `adapters.nats`, `directory`, `mailbox` and `protocol.registry`.
 
-On each client machine, export secrets in a user-local `0600` shell environment or enroll them via OS Keychain — never store literal tokens or passwords in `config.json` or URLs — and configure either the default config or a named profile (for example `--profile team-shared`):
-
-```sh
-export AGENT_BUS_NATS_USER="alice"
-export AGENT_BUS_NATS_PASSWORD="<password-from-vault>"
-
-agent-bus setup --mode external \
-  --profile team-shared \
-  --external-nats tls://broker.example.test:4222 \
-  --user-env AGENT_BUS_NATS_USER \
-  --password-env AGENT_BUS_NATS_PASSWORD \
-  --ca-file ~/.config/agent-bus/broker-ca.pem \
-  --non-interactive
-```
-
-Alternatively pass `--token-env AGENT_BUS_NATS_TOKEN` or `--creds-file ~/.config/agent-bus/alice.creds` (or configure via MCP `setup_configure` or `/bus-setup external ...`). Switching between local embedded NATS and external NATS profiles automatically isolates local self-signed CA paths and external auth env variables (`v2.2.5+`) so credentials and CAs never leak across profiles.
+The v2.16.0 Go CLI’s `setup --mode external` omits the login-specific inbox prefix and enables mailbox provisioning. It can stop the embedded service and writes settings before verifying connectivity. Avoid running it over a prepared guest profile.
 
 ### Key Client Settings Summary
 
@@ -230,7 +222,7 @@ Alternatively pass `--token-env AGENT_BUS_NATS_TOKEN` or `--creds-file ~/.config
 | `identity.collision_policy` | `name` (when using shared enrolled principals across devices; set on authority too) |
 | `wire_codec` | `auto` (default) or `protobuf-v2` (trusted config only) |
 
-Verify client health and effective provenance with:
+For an agent profile named `team-shared`, check the configuration sources and connectivity. Keep the output private.
 
 ```sh
 agent-bus --profile team-shared config explain --json
@@ -240,6 +232,6 @@ agent-bus --profile team-shared doctor
 ## Operational Boundaries
 
 - **Single broker host:** This compose topology runs one broker; if the host goes down, the bus is unavailable until it returns.
-- **Shared broker login per person:** Multiple sessions of one user share that user's broker login. Per-session Ed25519 keys, enrolled device fingerprints, and Curve-sealed replies (`SealedFrame`) enforce session-level isolation and attribution on top of the broker ACLs.
+- **Shared broker login per person** — Sessions using the same login share its broker permissions. Check the approved device fingerprints and mailbox policy separately. Keep authority and provisioning credentials out of client environments.
 
 See also [NATS JetStream Backbone](nats-jetstream.md), [Service Lifecycle, Setup & Security](service-and-security.md), [Shared Protocol Storage](../protocol/storage-and-permissions.md), and [Session Names, Operators & Shared Protocol](../protocol/session-and-protocol.md).
