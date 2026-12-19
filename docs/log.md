@@ -1,5 +1,9 @@
 # Documentation Log
 
+## 2026-12-19
+
+- Documented [harness detection on main](reference/releases.md#harness-detection-on-main), including which settings can change, how to check diagnostics and how v2.16.0 users connect. Added checks for the supported harness IDs and documentation updates when the handler changes.
+
 ## 2026-12-15
 
 - Added [MCP startup troubleshooting](reference/releases.md) for the legacy v2.16.0 Node launcher. Search accepts the launcher’s error message.

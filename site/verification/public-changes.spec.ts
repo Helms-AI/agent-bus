@@ -31,13 +31,13 @@ function missingUpdates(paths: string[]): string[] {
 describe('documentation review for public changes', () => {
   it('requires a guide, log entry and site metadata together', () => {
     for (const file of ['internal/cli/parse.go', 'proto/transport.proto', 'types/sdk.d.ts',
-      'plugins/agent-bus/scripts/bootstrap.mjs', 'capabilities.json', 'operations.spec.json',
+      'scripts/harness-detection-sync.mjs', 'plugins/agent-bus/scripts/bootstrap.mjs', 'capabilities.json', 'operations.spec.json',
       'ui/server/config.ts', 'ui/server/team-contract.ts',
       'deploy/onboarding/host.example.json', 'testdata/spi/agent-messaging.json', 'ui/sdk/stage.mjs']) {
       expect(missingUpdates([file, 'docs/log.md', 'docs/reference/index.md']), file).toHaveLength(2);
       expect(missingUpdates([file, 'docs/log.md', 'docs/reference/releases.md', 'site/plugin.site.json'])).toEqual([]);
     }
-    expect(missingUpdates(['internal/cli/cli_test.go', 'ui/test/page.spec.tsx', 'site/src/App.tsx'])).toEqual([]);
+    expect(missingUpdates(['scripts/harness-detection-sync.test.mjs', 'internal/cli/cli_test.go', 'ui/test/page.spec.tsx', 'site/src/App.tsx'])).toEqual([]);
   });
 
   const base = process.env.DOCS_BASE_SHA;

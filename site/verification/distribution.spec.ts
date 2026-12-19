@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import site from '../plugin.site.json';
@@ -23,4 +24,20 @@ describe('published distribution', () => {
     expect(readFileSync('../README.md', 'utf8')).toContain(install);
     expect(migration).toContain(install);
   });
+});
+
+it('distinguishes repository harness sync from the signed v2.16.0 install', () => {
+  const script = 'scripts/harness-detection-sync.mjs';
+  // Read the public target registry without running sync or touching a harness.
+  const targets = execFileSync(process.execPath, ['--input-type=module', '-e', `
+    import { defaultTargets } from '../${script}';
+    console.log(Object.keys(defaultTargets('agent-bus', 'fixture')).sort().join(' '));
+  `], { encoding: 'utf8' }).trim().split(' ');
+  const section = migration.split('## Harness detection on main')[1]?.split('\n## ')[0] ?? '';
+  expect(section).toContain(script);
+  expect(section).toContain('absent from the v2.16.0 tag');
+  const supported = section.split('\n').find((line) => line.startsWith('Supported IDs')) ?? '';
+  const ids = Array.from(supported.matchAll(/`([a-z0-9-]+)`/g), (match) => match[1]);
+  expect(ids.sort()).toEqual(targets);
+  expect(site.capabilities.find(({ kind }) => kind === 'mcp')?.summary).toContain('Harness detection');
 });
