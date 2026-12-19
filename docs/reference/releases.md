@@ -6,8 +6,8 @@ status: stable
 tags: [release, upgrade, migration, version, compatibility]
 generated:
   by: process:website
-  at: "2026-12-15T14:13:00Z"
-stale_after: "2027-03-15T14:13:00Z"
+  at: "2026-12-19T14:57:00Z"
+stale_after: "2027-03-19T14:57:00Z"
 ---
 
 # Releases and migration
@@ -50,6 +50,19 @@ Keep digest verification enabled. For a standalone session, point the harness at
 ### Anonymous WebSocket permissions
 
 The [v2.16.0 invitation target](https://github.com/Helms-AI/agent-bus/blob/v2.16.0/internal/invitation/spi_target.go) advertises publish permissions for invitation requests. [PR #115](https://github.com/Helms-AI/agent-bus/pull/115) changed that policy on `main` to subscribe only. **The signed v2.16.0 release does not include this change.** If you require read-only access, keep anonymous connections disabled until you verify both the installed policy and the broker’s permissions. The website build and binary can have the same version but different commits.
+
+## Harness detection on main
+
+The repository includes [`scripts/harness-detection-sync.mjs`](https://github.com/Helms-AI/agent-bus/blob/28cb06da58a4662f88882e9508fd5990b985d77e/scripts/harness-detection-sync.mjs). This handler is absent from the v2.16.0 tag. Installing the signed CLI alone does not register a subscriber. For v2.16.0, configure the harness to launch the [verified executable](../getting-started/first-exchange.md) with the argument `mcp`.
+
+Supported IDs are `copilot`, `cursor`, `gemini-cli`, `kiro`, `opencode` and `pi`.
+
+The handler writes a local MCP server entry for the selected harness. OpenCode uses the `mcp` map. The others use `mcpServers`.
+
+- **Before syncing**, back up the harness settings. The handler replaces the entire `agent-bus` entry, including custom arguments and environment settings. A `harness_removed` event deletes that entry without restoring its previous contents.
+- **Check the scope.** The handler reads `HD_EVENT_JSON` before `--event-json`. A named harness limits the operation to that target. A missing or malformed event can select all supported detections in the local cache. Review the target list before allowing writes.
+- **Check identity.** If the existing Agent Bus configuration lacks a nonblank agent name, the handler derives one from the local username and hostname. Set an explicit name first to avoid disclosing machine details. A missing configuration stays missing.
+- **Verify the result.** Check each result and the separate `doctor` report. The top-level `ok` can be true when diagnostics fail. Restart the harness, confirm the active identity and [verify a reply](../getting-started/first-exchange.md). Keep diagnostic output private.
 
 ## Before changing an installation
 
