@@ -98,6 +98,10 @@ func Run(ctx context.Context, argv []string, rt Runtime) int {
 		return ExitOK
 	}
 
+	if err := rt.applyProfileEnvironment(cmd, rest, &flags); err != nil {
+		return rt.fail(flags, err)
+	}
+
 	listening := cmd == "host" || cmd == "wait" || cmd == "watch" || (cmd == "spi" && len(rest) > 0 && rest[0] == "watch-events")
 	if listening {
 		var stop context.CancelFunc
@@ -207,6 +211,33 @@ func Run(ctx context.Context, argv []string, rt Runtime) int {
 		return rt.fail(flags, err)
 	}
 	return code
+}
+
+// applyProfileEnvironment runs once, before any command reads its settings.
+// Commands that create or install a profile still see the original selection.
+func (rt *Runtime) applyProfileEnvironment(cmd string, rest []string, flags *ParsedFlags) error {
+	switch cmd {
+	case "init", "setup", "invite", "host", "version", "help":
+		return nil
+	case "service":
+		if len(rest) == 0 || rest[0] != "run" {
+			return nil
+		}
+	}
+	env := rt.Env
+	if path := flags.Str("config"); path != "" {
+		env = copyEnv(env)
+		env["AGENT_BUS_CONFIG"] = path
+	}
+	applied, err := config.ApplyProfileEnvironment(env, env["HOME"], flags.Str("profile"))
+	if err != nil {
+		return err
+	}
+	rt.Env = applied.Env
+	if applied.Relocated {
+		*flags = flags.without("profile", "config")
+	}
+	return nil
 }
 
 func cmdVersion(rt *Runtime, flags ParsedFlags) int {

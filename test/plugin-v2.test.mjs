@@ -421,6 +421,17 @@ test("detectState accurately classifies all five first-run onboarding states", (
     JSON.stringify({ running: true, healthy: true, draining: false, nats_url: "tls://127.0.0.1:4222" }),
   );
   assert.equal(detectState({ env: baseEnv, cwd: ws }).state, "ready");
+
+  // A session profile holds only an env block that selects the shared bus.
+  const profiles = join(cfgDir, "profiles");
+  mkdirSync(profiles, { recursive: true });
+  writeFileSync(join(profiles, "team-bus.json"), JSON.stringify({
+    routes: ["nats"], adapters: { nats: { type: "nats", servers: ["tls://bus.example.test:4222"] } },
+  }));
+  writeFileSync(join(profiles, "reviewer.json"), JSON.stringify({ env: { AGENT_BUS_CONFIG: "team-bus.json" } }));
+  const selected = detectState({ env: { ...baseEnv, AGENT_BUS_PROFILE: "reviewer" }, cwd: ws });
+  assert.equal(selected.state, "ready");
+  assert.equal(selected.configPath, join(profiles, "team-bus.json"));
 });
 
 test("first-run bootstrap rejects tampered signatures/checksums and auto-bootstraps SessionStart + MCP with zero restart", async () => {
