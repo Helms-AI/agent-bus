@@ -37,6 +37,7 @@ type OpenOptions struct {
 	Agent           string
 	Host            string
 	Session         string
+	Address         string // Use a session already held on this device.
 	Title           string
 	Repository      string
 	Rename          string
@@ -221,8 +222,12 @@ func Open(ctx context.Context, opts OpenOptions) (*Context, error) {
 		if hostVal == "" && launched != nil {
 			hostVal = launched.Host
 		}
+		address := opts.Address
+		if address == "" && opts.Session == "" {
+			address = env["AGENT_BUS_ADDRESS"]
+		}
 		sessVal := opts.Session
-		if sessVal == "" && launched != nil {
+		if sessVal == "" && address == "" && launched != nil {
 			sessVal = launched.SessionID
 		}
 		titleVal := opts.Title
@@ -281,6 +286,7 @@ func Open(ctx context.Context, opts OpenOptions) (*Context, error) {
 			Principal:       sessionPrincipal,
 			Host:            hostVal,
 			Session:         sessVal,
+			Address:         address,
 			Title:           titleVal,
 			Rename:          opts.Rename,
 			Join:            opts.Join,
@@ -302,6 +308,9 @@ func Open(ctx context.Context, opts OpenOptions) (*Context, error) {
 		if err != nil {
 			cleanupPartial(dir)
 			return nil, err
+		}
+		if address != "" {
+			principal = sess.Principal
 		}
 		if sess.Legacy && sess.Principal != "" {
 			endpoint = sess.Principal

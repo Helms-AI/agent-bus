@@ -6,6 +6,7 @@ package identity
 import (
 	"context"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -329,7 +330,14 @@ func LaunchIdentity(opts LaunchOptions) *LaunchIdentityResult {
 	if host != "" {
 		host = NormalizedHost(host)
 	}
-	for id, ad := range HarnessAdapters {
+	// Check the selected harness first, then the rest in a fixed order. One
+	// process can inherit session variables from more than one harness.
+	order := slices.Sorted(maps.Keys(HarnessAdapters))
+	if i := slices.Index(order, host); i > 0 {
+		order = slices.Insert(slices.Delete(order, i, i+1), 0, host)
+	}
+	for _, id := range order {
+		ad := HarnessAdapters[id]
 		if sessID == "" {
 			for _, ek := range ad.EnvSessionKeys {
 				if v := env[ek]; v != "" {

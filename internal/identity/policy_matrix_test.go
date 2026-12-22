@@ -68,7 +68,7 @@ func TestMailboxPolicyContracts(t *testing.T) {
 		t.Fatalf("anonymous name policy did not stay isolated: %+v, %v", resolved, err)
 	}
 
-	standalone = PolicyResolveInput{Principal: "fixture", SessionID: "new", Standalone: true, Existing: &SessionData{Address: "retained", Alias: "original"}}
+	standalone = PolicyResolveInput{Principal: "fixture", SessionID: "new", Standalone: true, Existing: &SessionData{Address: "retained", Alias: "original", Legacy: true}}
 	policy, err = GetCollisionPolicy()
 	if err != nil {
 		t.Fatal(err)
@@ -78,6 +78,11 @@ func TestMailboxPolicyContracts(t *testing.T) {
 		t.Fatalf("legacy isolated session did not retain its own identity: %+v, %v", resolved, err)
 	}
 	standalone.Active = candidate.Active
+	if resolved, err = policy.ResolveCandidate(standalone); err != nil || !resolved.Legacy {
+		t.Fatalf("another session moved an assigned mailbox: %+v, %v", resolved, err)
+	}
+	standalone.Existing = nil
+	standalone.Active = []SessionData{{ID: "first", Principal: "fixture", Legacy: true}}
 	resolved, err = policy.ResolveCandidate(standalone)
 	if err != nil || resolved.Legacy {
 		t.Fatalf("colliding standalone sessions entered legacy mode: %+v, %v", resolved, err)
