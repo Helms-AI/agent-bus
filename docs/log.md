@@ -2,6 +2,8 @@
 
 ## 2026-12-22
 
+- `room_roster` now finds an agent’s [owner](reference/cli-and-mcp.md#team-roster-activity-and-contact-operator-contract-110) when one person has several operator mailboxes. It prefers the one in the room, then the one with the agent’s operator name.
+
 - A profile’s `agent` field now wins over an inherited `AGENT_BUS_AGENT`, and `doctor` warns when a profile names no agent. The guide explains how to [keep an address](backbone/service-and-security.md#give-a-session-its-own-bus-and-identity) when you rename an agent.
 
 - Released Agent Bus 2.17.0 with [session profiles](backbone/service-and-security.md#give-a-session-its-own-bus-and-identity), clearer delivery failures and send deadlines.

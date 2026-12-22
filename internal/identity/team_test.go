@@ -321,3 +321,47 @@ func TestTeamHelpersPreferLeasedAndRecentSessions(t *testing.T) {
 		t.Fatal("zero time rendered")
 	}
 }
+
+func TestTeamOwnerAmongOperatorsSharingAHandle(t *testing.T) {
+	f := newTeamFixture(t)
+	short := &OperatorInfo{Handle: "casey", Name: "casey"}
+	app := f.ensure(t, "app", ActorKindOperator, short)
+	shell := f.ensure(t, "shell", ActorKindOperator, casey)
+	extra := f.ensure(t, "extra", ActorKindOperator, casey)
+	fromApp := f.ensure(t, "from-app", ActorKindAgent, short)
+	fromShell := f.ensure(t, "from-shell", ActorKindAgent, casey)
+	unnamed := f.ensure(t, "unnamed", ActorKindAgent, &OperatorInfo{Handle: "casey", Name: "Someone Else"})
+
+	team, err := app.Team(f.ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name   string
+		joined []string
+		agent  *Session
+		want   string
+	}{
+		{"name match without a room", nil, fromApp, app.Mailbox},
+		{"two same-named operators without a room", nil, fromShell, ""},
+		{"both joined, app name", []string{app.Mailbox, shell.Mailbox}, fromApp, app.Mailbox},
+		{"both joined, shell name", []string{app.Mailbox, shell.Mailbox}, fromShell, shell.Mailbox},
+		{"both joined, no name match", []string{app.Mailbox, shell.Mailbox}, unnamed, ""},
+		{"only one joined", []string{shell.Mailbox}, unnamed, shell.Mailbox},
+		{"same-named operators both joined", []string{shell.Mailbox, extra.Mailbox}, fromShell, ""},
+		{"joined by session address", []string{shell.Address}, unnamed, shell.Mailbox},
+		{"unrelated member joined", []string{unnamed.Mailbox, "missing"}, fromApp, app.Mailbox},
+	} {
+		m, ok := team.InRoom(tc.joined).Member(tc.agent.Mailbox)
+		got := ""
+		if m.Owner != nil {
+			got = *m.Owner
+		}
+		if !ok || got != tc.want {
+			t.Errorf("%s: owner = %q, want %q", tc.name, got, tc.want)
+		}
+	}
+	if m, _ := team.Member(unnamed.Mailbox); m.Owner != nil {
+		t.Fatalf("InRoom changed the original team: %q", *m.Owner)
+	}
+}

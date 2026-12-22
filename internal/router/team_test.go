@@ -340,3 +340,58 @@ func TestPrepareAttentionAcceptsTypedMentionsOfRoomMembers(t *testing.T) {
 		}
 	}
 }
+
+func TestRosterResolvesOwnerAmongOperatorsSharingAHandle(t *testing.T) {
+	w := newTeamWorld(t)
+	short := &identity.OperatorInfo{Handle: "casey", Name: "casey"}
+	app := w.join(t, "app", identity.ActorKindOperator, short)
+	shell := w.join(t, "shell", identity.ActorKindOperator, opCasey)
+	spare := w.join(t, "spare", identity.ActorKindOperator, opCasey)
+	helper := w.join(t, "helper", identity.ActorKindAgent, short)
+	other := w.join(t, "other", identity.ActorKindAgent, &identity.OperatorInfo{Handle: "casey", Name: "Other"})
+
+	if _, err := app.Rooms.Create(w.ctx, adapters.CreateRoomInput{Name: "team-room", Private: true}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := app.Rooms.Invite(w.ctx, "team-room", []string{helper.Self, other.Self, shell.Self, spare.Self}); err != nil {
+		t.Fatal(err)
+	}
+	check := func(stage string, want map[string]string) {
+		t.Helper()
+		roster, err := app.Rooms.Roster(w.ctx, "team-room")
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, p := range roster.Participants {
+			expected, ok := want[p.Address]
+			if !ok {
+				continue
+			}
+			got := ""
+			if p.Owner != nil {
+				got = *p.Owner
+			}
+			if got != expected {
+				t.Errorf("%s: owner of %s = %q, want %q", stage, p.Address, got, expected)
+			}
+		}
+		found, err := app.Rooms.InviteCandidates(w.ctx, "team-room", "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, op := range found.Operators {
+			for _, ag := range op.Agents {
+				if want[ag.Address] != op.Address {
+					t.Errorf("%s: candidates list %s under %s, roster says %q", stage, ag.Address, op.Address, want[ag.Address])
+				}
+			}
+		}
+	}
+
+	// Invited operators have not joined, so only the app's mailbox counts.
+	check("one joined", map[string]string{helper.Self: app.Self, other.Self: app.Self})
+	if _, err := shell.Rooms.Join(w.ctx, "team-room"); err != nil {
+		t.Fatal(err)
+	}
+	check("two joined", map[string]string{helper.Self: app.Self, other.Self: ""})
+}

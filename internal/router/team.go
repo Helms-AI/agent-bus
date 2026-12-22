@@ -34,7 +34,7 @@ const (
 const MaxInviteCandidates = 50
 
 // RosterEntry is one present room participant. Owner is set for agents and
-// unknown participants, and null when the owner is unknown or unverified.
+// unknown participants, and null when the owner is unknown, unverified or ambiguous.
 // Operators never carry an owner. Activity is null for unknown participants.
 type RosterEntry struct {
 	Address  string
@@ -120,6 +120,21 @@ func (rm *RoomManager) visibleMembers(ctx context.Context, roomName string) ([]a
 	return rm.Members(ctx, roomName)
 }
 
+// roomTeam loads the team with ownership resolved for a room's joined members.
+func (rm *RoomManager) roomTeam(ctx context.Context, members []adapters.RoomMember) (identity.Team, error) {
+	team, err := rm.team(ctx)
+	if err != nil {
+		return identity.Team{}, err
+	}
+	joined := []string{}
+	for _, m := range members {
+		if RoomStatus(m.Status) == RoomStatusMember {
+			joined = append(joined, m.Address)
+		}
+	}
+	return team.InRoom(joined), nil
+}
+
 func (rm *RoomManager) team(ctx context.Context) (identity.Team, error) {
 	if rm.router == nil || rm.router.Identity == nil {
 		return identity.Team{}, nil
@@ -133,7 +148,7 @@ func (rm *RoomManager) Roster(ctx context.Context, roomName string) (Roster, err
 	if err != nil {
 		return Roster{}, err
 	}
-	team, err := rm.team(ctx)
+	team, err := rm.roomTeam(ctx, members)
 	if err != nil {
 		return Roster{}, err
 	}
@@ -172,7 +187,7 @@ func (rm *RoomManager) InviteCandidates(ctx context.Context, roomName, query str
 	if err != nil {
 		return InviteCandidates{}, err
 	}
-	team, err := rm.team(ctx)
+	team, err := rm.roomTeam(ctx, members)
 	if err != nil {
 		return InviteCandidates{}, err
 	}

@@ -4061,12 +4061,12 @@
           "room",
           "roster"
         ],
-        "summary": "List a visible room's members and invitees with kind, display name, verified owning operator (agents only, null when unknown or unverified) and activity."
+        "summary": "List a visible room's members and invitees with kind, display name, verified owning operator (agents only, null when unknown, unverified or ambiguous) and activity."
       },
       "mcp": {
         "name": "room_roster",
         "title": "Room Roster",
-        "description": "List a visible room's members and invitees with kind, display name, verified owning operator (agents only, null when unknown or unverified) and activity. Ownership is display data and grants nothing."
+        "description": "List a visible room's members and invitees with kind, display name, verified owning operator (agents only, null when unknown, unverified or ambiguous) and activity. Ownership is display data and grants nothing."
       },
       "policy": {
         "access": "read",

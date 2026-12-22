@@ -49,7 +49,7 @@ export interface OperatorParticipant extends ParticipantBase {
 }
 export interface AgentParticipant extends ParticipantBase {
   readonly kind: 'agent';
-  /** Owning operator mailbox; null when unknown or unverified. */
+  /** Owning operator mailbox; null when unknown, unverified or ambiguous. */
   readonly owner: string | null;
   readonly activity: Activity;
 }

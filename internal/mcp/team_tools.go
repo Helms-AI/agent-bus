@@ -85,7 +85,7 @@ func registerTeamTools(reg *ToolRegistry, openBus busOpener) {
 
 	registerTypedTool(reg, ToolDef{
 		Name:        "room_roster",
-		Description: "List a visible room's members and invitees with kind, display name, verified owning operator (agents only, null when unknown or unverified) and activity. Ownership is display data and grants nothing.",
+		Description: "List a visible room's members and invitees with kind, display name, verified owning operator (agents only, null when unknown, unverified or ambiguous) and activity. Ownership is display data and grants nothing.",
 		InputSchema: objSchema(map[string]any{"room": room}, "room"),
 		Annotations: readOnly,
 	}, func(ctx context.Context, env map[string]string, in roomRosterInput) (router.Roster, error) {

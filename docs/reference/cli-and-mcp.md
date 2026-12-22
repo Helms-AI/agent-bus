@@ -6,8 +6,8 @@ status: stable
 tags: [reference, cli, mcp, tools, resources, commands, env, plain-english, spi, v2.12]
 generated:
   by: process:engineering
-  at: "2026-12-22T14:50:00Z"
-stale_after: "2027-06-22T14:50:00Z"
+  at: "2026-12-22T16:40:00Z"
+stale_after: "2027-06-22T16:40:00Z"
 ---
 
 # CLI, MCP & Slash Commands Reference
@@ -190,7 +190,12 @@ Agent Bus 2.15.0 adds operator contract `1.1.0`. `agent-bus --version --json` an
 
 An activity value is `{state, label, since, source}`. `since` is when the session entered the state, or `null`. `source` is `reported` for a signed report and `derived` when Agent Bus worked it out. Typing becomes `idle` after 30 seconds and working after 15 minutes unless reported again. Agent Bus never infers activity from message text.
 
-**How ownership is verified.** An agent's owner is set only when every session on that mailbox is a verified agent naming the same operator handle in its signed directory row, and exactly one verified operator mailbox holds that handle. Otherwise `owner` is `null`. Ownership is display data. It grants no authority.
+**How ownership is verified.** An agent can have an owner only when every session on its mailbox is a verified agent naming the same operator handle in its signed directory row. If one verified operator mailbox holds that handle, it is the owner. One person can have several, such as a desktop app and a command-line profile. Agent Bus then narrows them in this order:
+
+1. Keep the operator mailboxes that have joined the room. An invited mailbox does not count.
+2. If several remain, or none has joined, keep the one whose signed operator name exactly matches the agent's.
+
+If that does not leave exactly one, `owner` is `null`. `room_roster` and `room_invite_candidates` apply both steps. `agent-bus://operator/team-activity` has no room, so it applies only the second, and can return `null` or a different mailbox for the same agent. To keep agents under the right mailbox, give each operator profile its own operator name and use that name for its agents. Ownership is display data. It grants no authority.
 
 **How activity is stored.** Each report is a separate record, `activity.<session id>`, in the identity directory, signed by the reporting session's key. Readers ignore a record that another key signed. Session rows are unchanged, so a 2.14 peer still verifies every 2.15 session.
 
