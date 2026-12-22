@@ -34,7 +34,7 @@ func TestJWKSAttestationVerifierValidAndFailurePaths(t *testing.T) {
 		Document: JWKSDocument{Keys: []Ed25519JWK{Ed25519PublicKeyToJWK("kid-1", pub)}},
 	}, time.Minute, func() time.Time { return now })
 
-	broker := "tls://agent-bus.dev.adaggroup.dev:4222"
+	broker := "tls://bus.example.test:4222"
 	validJWT, err := SignAttestationJWT(priv, "kid-1", AttestationClaims{
 		Issuer:          "HTTPS://GITHUB.COM/",
 		Subject:         "4242",
@@ -103,7 +103,7 @@ func TestTargetSPIProviderAndHTTPEndpointsEndToEnd(t *testing.T) {
 		t.Fatalf("generate key: %v", err)
 	}
 	now := time.Date(2026, 12, 14, 20, 0, 0, 0, time.UTC)
-	broker := "tls://agent-bus.dev.adaggroup.dev:4222"
+	broker := "tls://bus.example.test:4222"
 	ghUser := PrincipalRef{Issuer: "https://github.com", Subject: "777001", DisplayHandle: "@ryanhelms"}
 	otherUser := PrincipalRef{Issuer: "https://gitlab.com", Subject: "999", DisplayHandle: "@other"}
 
@@ -164,7 +164,7 @@ func TestTargetSPIProviderAndHTTPEndpointsEndToEnd(t *testing.T) {
 	}
 
 	// 3. Wrong recipient trying to redeem claim via HTTP -> 403 Forbidden
-	otherJWT, _ := SignAttestationJWT(priv, "kid-1", AttestationClaims{
+	altJWT, _ := SignAttestationJWT(priv, "kid-1", AttestationClaims{
 		Issuer:          otherUser.Issuer,
 		Subject:         otherUser.Subject,
 		Audience:        broker,
@@ -175,7 +175,7 @@ func TestTargetSPIProviderAndHTTPEndpointsEndToEnd(t *testing.T) {
 	})
 	wrongBody, _ := json.Marshal(RedeemClaimParams{
 		Claim:        claim,
-		Attestation:  WireAttestation{Token: otherJWT, Principal: otherUser, Audience: broker, DevicePublicKey: "ed25519:other-pub"},
+		Attestation:  WireAttestation{Token: altJWT, Principal: otherUser, Audience: broker, DevicePublicKey: "ed25519:other-pub"},
 		ProjectScope: "proj-1",
 	})
 	wrongResp, err := http.Post(ts.URL+"/v1/invite/redeem", "application/json", bytes.NewReader(wrongBody))
@@ -243,7 +243,7 @@ func TestTargetSPIProviderAndHTTPEndpointsEndToEnd(t *testing.T) {
 		TargetContract: AgentMessagingTargetContract,
 		Endpoint:       broker,
 		Namespace:      "helms-team",
-		Attestation:    WireAttestation{Token: otherJWT, Principal: otherUser, Audience: broker, DevicePublicKey: "ed25519:other-pub"},
+		Attestation:    WireAttestation{Token: altJWT, Principal: otherUser, Audience: broker, DevicePublicKey: "ed25519:other-pub"},
 		ProjectScope:   "proj-1",
 	})
 	deniedDirectResp, err := http.Post(ts.URL+"/v1/invite/direct-connect", "application/json", bytes.NewReader(deniedDirectBody))
@@ -262,7 +262,7 @@ func TestTargetServiceValidationExpiryAndSPIHandlers(t *testing.T) {
 		t.Fatalf("generate key: %v", err)
 	}
 	now := time.Date(2026, 12, 14, 20, 0, 0, 0, time.UTC)
-	broker := "tls://agent-bus.dev.adaggroup.dev:4222"
+	broker := "tls://bus.example.test:4222"
 	ghUser := PrincipalRef{Issuer: "https://github.com", Subject: "555", DisplayHandle: "@ryan"}
 
 	// Cover NewJWKSAttestationVerifier defaults and malformed JWS / excessive TTL rejection.
@@ -316,7 +316,7 @@ func TestTargetServiceValidationExpiryAndSPIHandlers(t *testing.T) {
 
 	// Advance clock past claim expiry -> EXPIRED (410).
 	clock = now.Add(2 * time.Minute)
-	freshJWT, _ := SignAttestationJWT(priv, "kid-1", AttestationClaims{
+	newJWT, _ := SignAttestationJWT(priv, "kid-1", AttestationClaims{
 		Issuer:          ghUser.Issuer,
 		Subject:         ghUser.Subject,
 		Audience:        broker,
@@ -328,7 +328,7 @@ func TestTargetServiceValidationExpiryAndSPIHandlers(t *testing.T) {
 	provider := NewTargetSPIProvider(svc, "")
 	redeemParams, _ := json.Marshal(RedeemClaimParams{
 		Claim:        claim,
-		Attestation:  WireAttestation{Token: freshJWT, Principal: ghUser},
+		Attestation:  WireAttestation{Token: newJWT, Principal: ghUser},
 		ProjectScope: "proj-1",
 	})
 	expiredResp := provider.HandleEnvelope(context.Background(), spi.WireRequestEnvelope{
@@ -342,7 +342,7 @@ func TestTargetServiceValidationExpiryAndSPIHandlers(t *testing.T) {
 	directParams, _ := json.Marshal(DirectConnectParams{
 		Namespace:    "ns",
 		Room:         "room-1",
-		Attestation:  WireAttestation{Token: freshJWT, Principal: ghUser},
+		Attestation:  WireAttestation{Token: newJWT, Principal: ghUser},
 		ProjectScope: "proj-1",
 	})
 	directResp := provider.HandleEnvelope(context.Background(), spi.WireRequestEnvelope{

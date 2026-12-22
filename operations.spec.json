@@ -4841,6 +4841,7 @@
               "host gateway",
               "host pair",
               "identity export-binding",
+              "invite gateway",
               "mcp",
               "nats serve",
               "service run",
