@@ -172,8 +172,10 @@ func RunDoctor(ctx context.Context, opts DoctorOptions) *DoctorReport {
 	}
 
 	// Open context cleanly in read-only mode
-	probeAgent := agent
-	if probeAgent == "" {
+	// Pass only an explicitly requested agent. Open resolves the configured one
+	// itself, so an operator session keeps the mailbox other commands use.
+	probeAgent := opts.Agent
+	if agent == "" {
 		probeAgent = "doctor-probe"
 	}
 	bc, oErr := Open(ctx, OpenOptions{

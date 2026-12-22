@@ -969,3 +969,37 @@ func TestDoctorFlagsOnlyLongRunningAgentBusProcesses(t *testing.T) {
 		})
 	}
 }
+
+func TestRunDoctor_OperatorKeepsItsOwnMailbox(t *testing.T) {
+	stubDoctorHooks(t, nil, nil)
+	cwd, _, root, env := setupDoctorEnv(t, nil)
+	env["AGENT_BUS_ACTOR_KIND"] = "operator"
+	env["AGENT_BUS_OPERATOR_HANDLE"] = "casey"
+	env["AGENT_BUS_OPERATOR_NAME"] = "Casey Doe"
+
+	bc, err := Open(t.Context(), OpenOptions{CWD: cwd, Env: env})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := bc.Close(); err != nil {
+		t.Fatal(err)
+	}
+	sessions := func() []string {
+		t.Helper()
+		found, err := filepath.Glob(filepath.Join(root, "identity", "device", "sessions", "*.json"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return found
+	}
+	before := sessions()
+	if len(before) != 1 {
+		t.Fatalf("expected one operator session, got %v", before)
+	}
+	if rep := RunDoctor(t.Context(), DoctorOptions{CWD: cwd, Env: env}); rep.Fail != 0 {
+		t.Fatalf("doctor failed: %+v", rep.Checks)
+	}
+	if after := sessions(); len(after) != 1 {
+		t.Fatalf("doctor registered another operator mailbox: %v", after)
+	}
+}
