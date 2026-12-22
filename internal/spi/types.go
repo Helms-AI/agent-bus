@@ -638,6 +638,10 @@ type DLPScanResult struct {
 	Reason       *string        `json:"reason,omitempty"`
 	Provider     *string        `json:"provider,omitempty"`
 	FailClosed   bool           `json:"failClosed,omitempty"`
+
+	// failure is set only by this process, never decoded from a provider, so a
+	// finding cannot pass itself off as a scanner failure.
+	failure string
 }
 
 // DLPRedactPayloadParams parameterizes dlp-sanitizer@0.1 redact-payload.

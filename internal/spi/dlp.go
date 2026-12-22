@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 
+	buserr "github.com/Helms-AI/agent-bus/internal/errors"
 	"github.com/Helms-AI/agent-bus/internal/secrets"
 )
 
@@ -29,28 +30,53 @@ type MessageFields struct {
 	Refs    []string
 }
 
+// AdmissionFailure is the typed detail on an AdmitMessage error.
+type AdmissionFailure struct {
+	Rule string `json:"rule"`
+}
+
+// AdmitMessage blocks a message that contains a finding or could not be scanned.
+// Both fail closed. Only the first is a secret_detected; a scanner that did not
+// answer is a retryable dlp_unavailable.
+func (p *PolicyGuardConsumer) AdmitMessage(ctx context.Context, msg MessageFields) error {
+	rule, failure := p.inspectMessage(ctx, msg)
+	switch {
+	case rule == "":
+		return nil
+	case failure != "":
+		return buserr.New("dlp_unavailable", "message not sent: the secret scan did not finish ("+rule+", "+failure+"). Retry when the scanner is available", AdmissionFailure{Rule: rule})
+	default:
+		return buserr.New("secret_detected", "message blocked: secret pattern "+rule, AdmissionFailure{Rule: rule})
+	}
+}
+
 // MatchMessage returns the first blocking rule. Discarding the preview, message
 // and payload avoids including provider diagnostics in the public bus trace.
 func (p *PolicyGuardConsumer) MatchMessage(ctx context.Context, msg MessageFields) string {
+	rule, _ := p.inspectMessage(ctx, msg)
+	return rule
+}
+
+func (p *PolicyGuardConsumer) inspectMessage(ctx context.Context, msg MessageFields) (rule, failure string) {
 	fields := map[string]string{"subject": msg.Subject, "body": msg.Body, "refs": strings.Join(msg.Refs, " ")}
 	if hits := secrets.ScanStringFields(fields); len(hits) != 0 {
-		return hits[0].Rule
+		return hits[0].Rule, ""
 	}
 	// Keep the original per-reference checks as well as the provider's joined representation.
 	if len(msg.Refs) > 1 {
 		for _, ref := range msg.Refs {
 			if hits := secrets.Scan(ref); len(hits) != 0 {
-				return hits[0]
+				return hits[0], ""
 			}
 		}
 	}
 	if verdict, handled := p.scanPayload(ctx, fields, true); handled && verdict.Decision == PolicyDeny {
 		if len(verdict.Findings) > 0 && safeRuleID.MatchString(verdict.Findings[0].RuleID) {
-			return verdict.Findings[0].RuleID
+			return verdict.Findings[0].RuleID, verdict.failure
 		}
-		return "DLP_DENIED"
+		return "DLP_DENIED", verdict.failure
 	}
-	return ""
+	return "", ""
 }
 
 var safeRuleID = regexp.MustCompile(`^[a-zA-Z0-9_.:-]{1,96}$`)
@@ -126,11 +152,20 @@ func (p *PolicyGuardConsumer) scanPayload(ctx context.Context, fields map[string
 			return optional && ctx.Err() == nil && e != nil && (e.Code == ErrUnavailable || e.Code == ErrTimeout)
 		},
 		ShouldStopFn: func(r DLPScanResult) bool { return r.Decision == PolicyDeny },
-		OnStageErrFn: func(_ string, err *WireError) DLPScanResult {
-			if err != nil && err.Code == ErrSchemaMismatch {
-				return stageDenied("DLP_INVALID_VERDICT")
+		OnStageErrFn: func(provider string, err *WireError) DLPScanResult {
+			rule, code := "DLP_STAGE_UNAVAILABLE", ErrUnavailable
+			if err != nil {
+				code = err.Code
+				if err.Code == ErrSchemaMismatch {
+					rule = "DLP_INVALID_VERDICT"
+				}
 			}
-			return stageDenied("DLP_STAGE_UNAVAILABLE")
+			denied := stageDenied(rule)
+			// Name the stage and its code. The provider's own text stays private.
+			if safeRuleID.MatchString(provider) && safeRuleID.MatchString(string(code)) {
+				denied.failure = "provider " + provider + ": " + string(code)
+			}
+			return denied
 		},
 	})
 	if err != nil {
@@ -143,6 +178,7 @@ func stageDenied(rule string) DLPScanResult {
 	return DLPScanResult{
 		Decision: PolicyDeny, FailClosed: true, FindingCount: 1,
 		Findings: []DLPFinding{{RuleID: rule, Category: "security", Severity: "critical"}},
+		failure:  "scanner unavailable",
 	}
 }
 

@@ -376,6 +376,10 @@ func BuildContextProviderDescriptor(opts DescriptorOptions) ProviderDescriptor {
 	}
 }
 
+// scannerTimeoutMs allows for process start-up on a busy machine. Scanners fail
+// closed, so a deadline that is too short blocks every message.
+const scannerTimeoutMs = 10_000
+
 // BuildPolicyGuardDescriptor builds the policy-guard@1 DLP secret guard descriptor for agent-bus.
 func BuildPolicyGuardDescriptor(opts DescriptorOptions) ProviderDescriptor {
 	enabled := true
@@ -409,7 +413,7 @@ func BuildPolicyGuardDescriptor(opts DescriptorOptions) ProviderDescriptor {
 		Exec: &ExecTransportConfig{
 			Command:   opts.Command,
 			Args:      opts.Args,
-			TimeoutMs: 2500,
+			TimeoutMs: scannerTimeoutMs,
 		},
 		Health: health,
 		Metadata: &ProviderMetadata{
@@ -452,7 +456,7 @@ func BuildDLPSanitizerDescriptor(opts DescriptorOptions) ProviderDescriptor {
 		Exec: &ExecTransportConfig{
 			Command:   opts.Command,
 			Args:      opts.Args,
-			TimeoutMs: 2500,
+			TimeoutMs: scannerTimeoutMs,
 		},
 		Health: health,
 		Metadata: &ProviderMetadata{
