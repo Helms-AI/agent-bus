@@ -2,6 +2,8 @@
 
 ## 2026-12-22
 
+- Released Agent Bus 2.17.0 with [session profiles](backbone/service-and-security.md#give-a-session-its-own-bus-and-identity), clearer delivery failures and send deadlines.
+
 - A selected profile now applies its [`env` block](backbone/service-and-security.md#give-a-session-its-own-bus-and-identity). A session or project can use its own bus and identity. `config explain --json` no longer prints the block.
 
 - Added [`--address`](reference/cli-and-mcp.md#1-global-cli-flags--posix-exit-codes) to act as a session already held on this device. A session keeps its first mailbox when others with the same agent name come and go.
