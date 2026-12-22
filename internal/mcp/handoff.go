@@ -40,6 +40,11 @@ var operatorGuides = map[string]handoffGuide{
 		Usage:        "agent-bus host pair --config FILE --login USER --account ACCOUNT --device NAME --address IP [--apply]",
 		Prerequisite: "Independently verify the guest, Tailscale login and device before enabling exactly one pickup. Never put credentials in a chat.",
 	},
+	"invite gateway": {
+		Usage:        "agent-bus invite gateway [--listen HOST:PORT] [--broker URL] [--jwks-file FILE | --jwks-url URL] [--allow-principal ISSUER|SUBJECT]",
+		Prerequisite: "Run on the broker host in a separate supervised process. Keep the listener on loopback or behind TLS. Review each allowed principal before starting it.",
+		MCP:          "Use invite_status to check a guest after they join.",
+	},
 	"enroll approve": {
 		Usage:        "agent-bus enroll approve <fingerprint words> [--in <request file>] [--out <grant file>]",
 		Prerequisite: "A configured approver must verify the requester and fingerprint independently, then type the words in a trusted terminal. Keep grant files private.",

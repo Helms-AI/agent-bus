@@ -1,5 +1,9 @@
 # Documentation Log
 
+## 2026-12-22
+
+- Added `invite gateway` to the [operator handoff](reference/cli-and-mcp.md#private-invitations-and-operator-controls) guide, so every CLI command has an MCP counterpart again.
+
 ## 2026-12-14
 
 - Added broker-side `ade/invite-target@1` (`target:agent-messaging@1`) with RFC 8037 Ed25519 JWKS attestation verification, one-use `PrincipalRef`-bound claim redemption, policy-gated Flow A direct connect, Harness SPI v0.2 provider wiring, and the `agent-bus invite gateway` HTTP server (`/.well-known/agent-bus.json`, `/v1/invite/redeem`, `/v1/invite/direct-connect`).
