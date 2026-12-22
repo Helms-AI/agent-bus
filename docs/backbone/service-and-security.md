@@ -135,7 +135,9 @@ Secrets are **hard-blocked** (`secret_detected`) before persistence or transport
 
 ### When a scanner does not answer
 
-Scanning always fails closed. If a configured `dlp-sanitizer` provider times out, crashes or returns an invalid verdict, the message is not sent. The error is `dlp_unavailable`, not `secret_detected`, and it names the provider and its error code. The router emits `message.scan_unavailable`. This error is retryable because no secret was found.
+The Go runtime on `main` distinguishes a failed scan from a detected secret. The v2.16.0 runtime lacks this separate error code.
+
+If a required `dlp-sanitizer` provider times out, crashes or returns an invalid verdict, the message is not sent. The `dlp_unavailable` error names the provider and its error code. The router emits `message.scan_unavailable`. Check the provider and retry the same submission once scanning works again. A failed scan cannot establish whether the message contains a secret.
 
 The router and the messaging authority each scan the message. The built-in `agent-bus-dlp` and `agent-bus-guard` providers allow 10 seconds. Other providers use the `timeoutMs` in their own descriptor. A provider that starts a new process for each scan is slowest on a busy machine. Set `"pool": true` only if it answers one request per input line and keeps running.
 

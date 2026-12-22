@@ -41,3 +41,12 @@ it('distinguishes repository harness sync from the signed v2.16.0 install', () =
   expect(ids.sort()).toEqual(targets);
   expect(site.capabilities.find(({ kind }) => kind === 'mcp')?.summary).toContain('Harness detection');
 });
+
+it('separates send deadlines and scanner failures on main from v2.16.0', () => {
+  const broker = readFileSync('../docs/backbone/shared-nats-broker.md', 'utf8');
+  const security = readFileSync('../docs/backbone/service-and-security.md', 'utf8');
+  expect(broker.split('## Troubleshoot NATS send failures')[1]?.split('\n## ')[0])
+    .toMatch(/main.*v2\.16\.0[\s\S]*may still be delivered/);
+  expect(security.split('### When a scanner does not answer')[1]?.split('\n##')[0])
+    .toMatch(/main.*v2\.16\.0[\s\S]*dlp_unavailable/);
+});

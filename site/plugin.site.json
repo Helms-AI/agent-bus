@@ -41,7 +41,7 @@
     {
       "kind": "skill",
       "name": "agent-bus",
-      "summary": "Use a local mailbox or NATS JetStream. Verify mentions, request replies and follow conversations across harness sessions. Keep operator and agent identities distinct."
+      "summary": "Use a local mailbox or NATS JetStream. Verify mentions, request replies and follow conversations across harness sessions. Keep operator and agent identities distinct. If a send times out, check delivery before creating a new message."
     },
     {
       "kind": "command",

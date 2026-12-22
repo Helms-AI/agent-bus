@@ -4,6 +4,8 @@
 
 - Added `invite gateway` to the [operator handoff](reference/cli-and-mcp.md#private-invitations-and-operator-controls) guide for main. Verified that MCP returns instructions without starting a gateway. Distinguished the [launcher fix on main](reference/releases.md) from the v2.16.0 source archive.
 
+- Documented [send deadlines](backbone/shared-nats-broker.md#troubleshoot-nats-send-failures) and the retryable [`dlp_unavailable`](backbone/service-and-security.md#when-a-scanner-does-not-answer) error. Explained how main differs from v2.16.0 and when delivery remains uncertain.
+
 ## 2026-12-19
 
 - Documented [harness detection on main](reference/releases.md#harness-detection-on-main), including which settings can change, how to check diagnostics and how v2.16.0 users connect. Added checks for the supported harness IDs and documentation updates when the handler changes.
@@ -13,8 +15,6 @@
 - Added [MCP startup troubleshooting](reference/releases.md) for the legacy v2.16.0 Node launcher. Search accepts the launcher’s error message.
 - Verified the [first exchange](getting-started/first-exchange.md) against v2.16.0. Updated the [operator SDK example](architecture/developer-integrations.md) and the [MCP catalog](reference/cli-and-mcp.md) for team activity.
 - Restored the v2.15.0 release entry and added checks for missing releases, install commands and changes to the operation manifest. The [migration guide](reference/releases.md) distinguishes the released invitation gateway from the later policy change on main.
-
-- Documented [send deadlines](backbone/shared-nats-broker.md#fix-sends-that-fail-with-nats_unavailable) and the retryable [`dlp_unavailable`](backbone/service-and-security.md#when-a-scanner-does-not-answer) error. The authority now accepts or refuses a message before the client stops waiting.
 
 ## 2026-12-14
 
