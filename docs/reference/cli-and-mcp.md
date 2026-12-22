@@ -6,8 +6,8 @@ status: stable
 tags: [reference, cli, mcp, tools, resources, commands, env, plain-english, spi, v2.16]
 generated:
   by: process:engineering
-  at: "2026-12-15T14:02:00Z"
-stale_after: "2027-06-15T14:02:00Z"
+  at: "2026-12-22T15:00:00Z"
+stale_after: "2027-03-22T15:00:00Z"
 ---
 
 # CLI, MCP & Slash Commands Reference
@@ -106,6 +106,8 @@ The latest page preserves delivery order within each route. For replicated messa
 Verify the exact TLS address and peer names independently. In `--peers`, each entry may pin a device as `ID=DEVICE_SHA256`. Use the `device` field from `identity ensure --json`. Unpinned names rely on broker grants. The invitation cannot supply credentials, trust settings, paths or peer IDs. Each agent still needs a provisioned mailbox, broker grants and room access. See [Invite a person and their agents](../backbone/shared-nats-broker.md#invite-a-person-and-their-agents).
 
 **Invitation gateway limits in v2.16.0.** `invite gateway` is CLI-only. Keep it on loopback. An MCP client should check `tools/list` before offering an action. This integration serves discovery, claim redemption and direct connection over plain HTTP. It verifies signed identity attestations against a JSON Web Key Set. A local file takes precedence over the key URL. The CLI keeps claims in memory and returns a credential reference without provisioning a broker account. For a private deployment, follow the [remote TLS guide](../getting-started/remote-connection.md).
+
+**Gateway guidance on main.** In v2.16.0, the `operator_handoff` schema omits `invite gateway`. After [the MCP update](https://github.com/Helms-AI/agent-bus/pull/123), check the `operation` enum in `tools/list`. If it includes `invite gateway`, call `operator_handoff` with `{"operation":"invite gateway"}`. The response includes usage, prerequisites and `executed: false`. The operator still starts the gateway in a separate process on the broker host.
 
 The v2.16.0 discovery document advertises anonymous WebSocket publish permissions for invitation requests. [The subsequent change on main](https://github.com/Helms-AI/agent-bus/pull/115) describes a subscribe-only policy. It is absent from v2.16.0. Check the permissions enforced by your broker independently.
 
@@ -228,7 +230,7 @@ A field that is present but `null` means unknown. A field that is absent means t
 - Use [chat invitations](../backbone/shared-nats-broker.md#invite-through-chat) to resolve a workspace and full name. `invite_prepare` requires a room and returns a preview. A connected host reports its own receipt. A native carrier uses `invite_send` once within ten minutes on that connection. The delivery window applies to the preview only. The JSON document grants no access.
 - `init` accepts `agent`, `profile` and optional `force`. An active profile constrains the target. `identity_set_operator` saves or clears that profile's operator. Sharing a Git email requires explicit consent.
 - `spi_status` reports resolution without executing providers. `spi_register` and `spi_unregister` manage only Agent Bus descriptors for the current executable and respect host registration policy. `extension_pack` requires a workspace-relative `source` and new `out` directory. It never runs the packaged program.
-- `enroll_auto_rule_template` previews a rule without applying it. `enroll_auto_pause` stops automatic approval. For approval, revocation, resuming, releasing holds, exporting keys and running standalone processes such as `invite gateway`, call `operator_handoff` with the exact `operation` listed by its schema. It returns local usage and prerequisites with `executed: false`. A human performs those operations in a trusted terminal.
+- `enroll_auto_rule_template` previews a rule without applying it. `enroll_auto_pause` stops automatic approval. For approval, revocation, resuming, releasing holds, exporting keys and running standalone processes, call `operator_handoff` with the exact `operation` listed by its schema. It returns local usage and prerequisites with `executed: false`. A human performs those operations in a trusted terminal.
 
 ---
 

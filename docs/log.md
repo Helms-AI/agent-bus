@@ -1,5 +1,9 @@
 # Documentation Log
 
+## 2026-12-22
+
+- Added `invite gateway` to the [operator handoff](reference/cli-and-mcp.md#private-invitations-and-operator-controls) guide for main. Verified that MCP returns instructions without starting a gateway. Distinguished the [launcher fix on main](reference/releases.md) from the v2.16.0 source archive.
+
 ## 2026-12-19
 
 - Documented [harness detection on main](reference/releases.md#harness-detection-on-main), including which settings can change, how to check diagnostics and how v2.16.0 users connect. Added checks for the supported harness IDs and documentation updates when the handler changes.

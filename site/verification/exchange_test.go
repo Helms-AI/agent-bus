@@ -188,3 +188,33 @@ func TestDocumentedMCPExchange(t *testing.T) {
 		}
 	}
 }
+
+type gatewayGuideResult struct {
+	Operation string `json:"operation"`
+	Executed  *bool  `json:"executed"`
+	Usage     string `json:"usage"`
+}
+
+func TestDocumentedGatewayHandoff(t *testing.T) {
+	guide, err := os.ReadFile("../../docs/reference/cli-and-mcp.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, example, found := strings.Cut(string(guide), "call `operator_handoff` with `{")
+	if !found {
+		t.Fatal("missing operator_handoff example for the invitation gateway")
+	}
+	args, _, closed := strings.Cut(example, "`")
+	if !closed || !json.Valid([]byte("{"+args)) {
+		t.Fatal("expected inline JSON arguments")
+	}
+	server := mcp.NewServer(mcp.ServerOptions{CWD: t.TempDir()})
+	reply := callGuideTool(t, server, guideToolCall{Name: "operator_handoff", Arguments: json.RawMessage("{" + args)})
+	var result gatewayGuideResult
+	if err := json.Unmarshal([]byte(reply), &result); err != nil {
+		t.Fatal(err)
+	}
+	if result.Operation != "invite gateway" || result.Executed == nil || *result.Executed || !strings.HasPrefix(result.Usage, "agent-bus invite gateway ") {
+		t.Fatal("expected gateway instructions with executed: false")
+	}
+}

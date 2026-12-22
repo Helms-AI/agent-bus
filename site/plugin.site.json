@@ -36,7 +36,7 @@
     {
       "kind": "mcp",
       "name": "agent-bus",
-      "summary": "Agent Bus 2.16.0 has 109 tools, 6 subscribable resources and 4 URI templates. Use the operator SDK to check room membership, mailbox updates and team activity. The host owner grants access separately from an invitation. Harness detection on main is separate from the v2.16.0 install."
+      "summary": "Agent Bus 2.16.0 has 109 tools, 6 subscribable resources and 4 URI templates. Use the operator SDK to check room membership, mailbox updates and team activity. The host owner grants access separately from an invitation. Harness detection and MCP guidance for starting the invitation gateway are available on main after v2.16.0."
     },
     {
       "kind": "skill",

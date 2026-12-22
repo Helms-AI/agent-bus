@@ -6,8 +6,8 @@ status: stable
 tags: [release, upgrade, migration, version, compatibility]
 generated:
   by: process:website
-  at: "2026-12-19T14:57:00Z"
-stale_after: "2027-03-19T14:57:00Z"
+  at: "2026-12-22T15:00:00Z"
+stale_after: "2027-03-22T15:00:00Z"
 ---
 
 # Releases and migration
@@ -31,6 +31,8 @@ If MCP exposes only `setup_status` and `setup_install`, check the [launcher's se
 ## “Install the matching Agent Bus plugin” on v2.16.0
 
 If your MCP session exits with this message, check which launcher the harness selected. The legacy Node launcher in the root `.mcp.json` of the v2.16.0 source archive rejects its own runtime because the recorded digest differs. You can reproduce the mismatch with `node scripts/build-mcp-manifest.mjs --check` at the root of a clean v2.16.0 checkout.
+
+[The fix on main](https://github.com/Helms-AI/agent-bus/pull/123) updates the recorded digest. The v2.16.0 archive still contains the old manifest.
 
 Keep digest verification enabled. For a standalone session, point the harness at the [verified Go executable](../getting-started/first-exchange.md) with `mcp` as its argument. Restart the session, check `tools/list` and call `identity_ensure` for the intended profile before exchanging messages. The thin marketplace plugin has its own launcher under `plugins/agent-bus/`.
 
