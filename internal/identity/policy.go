@@ -87,11 +87,14 @@ func (separatePolicy) ResolveCandidate(in PolicyResolveInput) (PolicyResolution,
 			alias = in.Existing.Alias
 		}
 	}
-	legacy := false
-	if in.Standalone {
-		legacy = true
+	// A mailbox stays where it was first assigned. Working it out again on each
+	// call would move it whenever a session with the same agent name came or went.
+	legacy := in.Standalone
+	if in.Existing != nil {
+		legacy = in.Existing.Legacy
+	} else if legacy {
 		for _, a := range in.Active {
-			if a.ID != in.SessionID && a.Principal == in.Principal {
+			if a.ID != in.SessionID && a.Legacy && a.Principal == in.Principal {
 				legacy = false
 				break
 			}

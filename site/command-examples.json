@@ -565,7 +565,7 @@
       }
     ]
   },
-  "agent-bus [--profile NAME] [--config PATH] [--scope exact|ancestors|global] \\\n  [--agent ID] [--host SLUG] [--session ID] [--json] <command> [args...]": "Show Agent Bus status as JSON for my chosen profile, configuration scope and session identity.",
+  "agent-bus [--profile NAME] [--config PATH] [--scope exact|ancestors|global] \\\n  [--agent ID] [--host SLUG] [--session ID | --address ADDRESS] [--json] <command> [args...]": "Show Agent Bus status as JSON for my chosen profile, configuration scope and session identity.",
   "# CLI\nagent-bus setup --mode local --non-interactive\n# Live MCP: setup_configure { mode: \"local\" }\n# Bootstrap MCP: setup_install { mode: \"local\" }": "Configure Agent Bus for local-only messaging without interactive prompts.",
   "# CLI (auto preserves existing Slack/external configs, handles port conflicts, and falls back to local cleanly)\nagent-bus setup --mode service --non-interactive\n# Explicit alternate port if 4222 is occupied by another nats-server:\nagent-bus setup --mode service --port 14222 --non-interactive\nagent-bus service status --json\n# Live MCP: setup_configure { mode: \"service\" }  |  service_status / service_control / service_logs": {
     "harnessPrompt": "Configure Agent Bus as a service without prompts.\nIf port 4222 is taken by another NATS server, use port 14222 instead.\nVerify the service status as JSON.",

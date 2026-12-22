@@ -85,6 +85,7 @@ type EnsureOptions struct {
 	Principal       string
 	Host            string
 	Session         string
+	Address         string // Select a session already held on this device instead of deriving one.
 	ConnectionID    string
 	Title           string
 	Rename          string
@@ -211,6 +212,17 @@ func EnsureIdentity(ctx context.Context, opts EnsureOptions) (*Session, error) {
 		}
 	}
 
+	var selected *localSelection
+	if opts.Address != "" {
+		if opts.Session != "" || opts.Join != "" {
+			return nil, errors.New("usage", "an address cannot be combined with a session ID or a shared join")
+		}
+		if selected, err = selectLocalAddress(ctx, dir, opts.Root, devID, opts.Address); err != nil {
+			return nil, err
+		}
+		opts.Principal, opts.Host = selected.principal, selected.row.Data.Host
+	}
+
 	host := NormalizedHost(opts.Host)
 	if actorKind == ActorKindOperator && (opts.Host == "" || host == "cli") {
 		host = "operator"
@@ -227,6 +239,9 @@ func EnsureIdentity(ctx context.Context, opts EnsureOptions) (*Session, error) {
 	}
 
 	bindKeyHash := crypto.SHA256Hex([]byte(fmt.Sprintf("%s\x00%s\x00%s\x00%s", host, sessionToken, opts.Principal, devID)))
+	if selected != nil {
+		bindKeyHash, standalone = selected.key, selected.row.Data.Legacy
+	}
 	bindFile := filepath.Join(opts.Root, "identity", "device", "sessions", bindKeyHash+".json")
 	bind, err := loadOrCreateSessionBinding(bindFile, devKP, opts.Principal, opts.ExistingOnly)
 	if err != nil {
@@ -259,7 +274,12 @@ func EnsureIdentity(ctx context.Context, opts EnsureOptions) (*Session, error) {
 		baseAlias = slugifyLabel(filepath.Base(filepath.Clean(opts.CWD))) + "-" + host
 	}
 
-	addrSuffix := sessID[:10]
+	if selected != nil {
+		// Posting from another folder does not move the session there.
+		repoPtr, sourceKind = selected.row.Data.Repository, selected.row.Data.Source
+	}
+
+	addrSuffix := sessID[:addressSuffixLen]
 	defaultAddr := baseAlias + "-" + addrSuffix
 	if len(defaultAddr) > 64 {
 		defaultAddr = defaultAddr[:53] + "-" + addrSuffix

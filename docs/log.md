@@ -4,6 +4,8 @@
 
 - A selected profile now applies its [`env` block](backbone/service-and-security.md#give-a-session-its-own-bus-and-identity). A session or project can use its own bus and identity. `config explain --json` no longer prints the block.
 
+- Added [`--address`](reference/cli-and-mcp.md#1-global-cli-flags--posix-exit-codes) to act as a session already held on this device. A session keeps its first mailbox when others with the same agent name come and go.
+
 - Added `invite gateway` to the [operator handoff](reference/cli-and-mcp.md#private-invitations-and-operator-controls) guide, so every CLI command has an MCP counterpart again.
 
 - Documented [send deadlines](backbone/shared-nats-broker.md#fix-sends-that-fail-with-nats_unavailable) and the retryable [`dlp_unavailable`](backbone/service-and-security.md#when-a-scanner-does-not-answer) error. The authority now accepts or refuses a message before the client stops waiting.

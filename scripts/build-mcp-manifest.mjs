@@ -46,6 +46,7 @@ const harnessPluginRootVars = collectHarnessEnvVars(HARNESS_ADAPTERS, { includeS
 const envVars = [...new Set([
   'AGENT_BUS_HOST',
   'AGENT_BUS_SESSION_ID',
+  'AGENT_BUS_ADDRESS',
   'AGENT_BUS_SESSION_TITLE',
   'AGENT_BUS_REPOSITORY',
   'AGENT_BUS_CONNECTION_ID',

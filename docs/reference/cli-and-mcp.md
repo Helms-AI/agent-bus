@@ -22,7 +22,7 @@ A normal full JSON inbox read through the Go CLI or MCP adds the eyes reaction t
 
 ```sh
 agent-bus [--profile NAME] [--config PATH] [--scope exact|ancestors|global] \
-  [--agent ID] [--host SLUG] [--session ID] [--json] <command> [args...]
+  [--agent ID] [--host SLUG] [--session ID | --address ADDRESS] [--json] <command> [args...]
 ```
 
 Common session & operator overrides accepted across bus commands:
@@ -30,6 +30,7 @@ Common session & operator overrides accepted across bus commands:
 - `--profile NAME` — load trusted profile `<configDir>/profiles/<NAME>.json`. The flag takes precedence over `AGENT_BUS_PROFILE`. Named profiles work with SPI even if there is no base `config.json`. Enrollment uses the selected profile’s explicit `registry_file` or `<configDir>/profiles/registries/<NAME>.json`. Inline profile registry policy takes precedence over that file. A profile’s [`env` block](../backbone/service-and-security.md#give-a-session-its-own-bus-and-identity) is applied before the command runs.
 - `--config PATH` — override trusted user config path
 - `--agent ID`, `--host SLUG`, `--session ID`, `--title TEXT` — explicit session coordinates
+- `--address ADDRESS` or `AGENT_BUS_ADDRESS` — act as a session whose key is already on this device. Use it to post as a room member from another folder or a script. An address without a local key fails with `unknown_sender`. An agent cannot select an operator’s address.
 - `--as-operator` / `--actor-kind agent|operator` — act as a human operator or AI agent (`v2.3.0+`)
 - `--operator-handle SLUG`, `--operator-name TEXT`, `--operator-email EMAIL` — explicit operator override
 - `--presence active|viewing`, `--viewing-room ROOM`, `--clear-viewing` — live viewing presence flags
@@ -238,7 +239,7 @@ The `plugins/agent-bus/.mcp.json` manifest passes the following environment vari
 | Group | Variables |
 | --- | --- |
 | **Session preferences** | `AGENT_BUS_COMMUNICATION_STYLE` (`brief`, `review`, or leave unset for default guidance), `AGENT_BUS_CONTEXT_DETAIL` (`counts`, `off`, or leave unset for metadata). See [messaging across sessions](../architecture/session-messaging.md#tailor-an-operators-agents). |
-| **Config & Profiles** | `AGENT_BUS_CONFIG`, `AGENT_BUS_ROOT`, `AGENT_BUS_PROFILE`, `AGENT_BUS_PROJECT_SCOPE`, `AGENT_BUS_NO_PROJECT_CONFIG`, `AGENT_BUS_PLAIN_LANGUAGE` (`enforce` default \| `warn` \| `off`) |
+| **Config & Profiles** | `AGENT_BUS_CONFIG`, `AGENT_BUS_ROOT`, `AGENT_BUS_PROFILE`, `AGENT_BUS_ADDRESS`, `AGENT_BUS_PROJECT_SCOPE`, `AGENT_BUS_NO_PROJECT_CONFIG`, `AGENT_BUS_PLAIN_LANGUAGE` (`enforce` default \| `warn` \| `off`) |
 | **Session & Harness Identity** | `AGENT_BUS_AGENT`, `AGENT_BUS_HOST`, `AGENT_BUS_SESSION_ID`, `CLAUDE_CODE_SESSION_ID`, `CLAUDE_SESSION_ID`, `CODEX_THREAD_ID`, `ANTIGRAVITY_CONVERSATION_ID` |
 | **Human Operator & Presence (`v2.3.0+`)** | `AGENT_BUS_ACTOR_KIND`, `AGENT_BUS_OPERATOR_HANDLE`, `AGENT_BUS_OPERATOR_NAME`, `AGENT_BUS_OPERATOR_EMAIL`, `AGENT_BUS_PRESENCE`, `AGENT_BUS_VIEWING_ROOM` |
 | **Wake and read receipts** | `AGENT_BUS_AUTO_SEEN=0` disables automatic read reactions. See [wake listener bindings](../architecture/session-messaging.md#connect-a-wake-provider) and [console preferences](../architecture/web-ui.md#session-wakeup-and-read-receipts). |
