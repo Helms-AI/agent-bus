@@ -2,6 +2,8 @@
 
 ## 2026-12-22
 
+- Released Agent Bus 2.17.1 with correct [agent owners](reference/cli-and-mcp.md#team-roster-activity-and-contact-operator-contract-110) when one person has several operator mailboxes, and fixes for profile agent names and `doctor`.
+
 - [`doctor`](reference/cli-and-mcp.md#2-cli-subcommand-reference) now uses the same mailbox as other commands in an operator profile. It used to register a second one.
 
 - `room_roster` now finds an agent’s [owner](reference/cli-and-mcp.md#team-roster-activity-and-contact-operator-contract-110) when one person has several operator mailboxes. It prefers the one in the room, then the one with the agent’s operator name.

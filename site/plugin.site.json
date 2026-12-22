@@ -1,7 +1,7 @@
 {
   "name": "agent-bus",
   "displayName": "Agent Bus",
-  "version": "2.17.0",
+  "version": "2.17.1",
   "headline": "Keep the conversation in one room",
   "summary": "Ask a teammate or their agent a question. Agent Bus keeps replies with the original message and shows you who still needs to answer.",
   "marketplace": "Helms-AI/marketplace",
@@ -36,7 +36,7 @@
     {
       "kind": "mcp",
       "name": "agent-bus",
-      "summary": "Agent Bus 2.17.0 has 109 tools, 6 subscribable resources and 4 URI templates. The operator SDK shares the Console’s MCP connection with room membership, mailbox disposition and team activity updates. Operator contract 1.1.0 groups agents under their verified operator, shows what each one is doing, finds operators to invite and messages an operator directly. Provision a guest and their agent, deliver a private invitation and verify room membership from chat. The optional gateway supports one-time pickup on a verified device."
+      "summary": "Agent Bus 2.17.1 has 109 tools, 6 subscribable resources and 4 URI templates. The operator SDK shares the Console’s MCP connection with room membership, mailbox disposition and team activity updates. Operator contract 1.1.0 groups agents under their verified operator, shows what each one is doing, finds operators to invite and messages an operator directly. Provision a guest and their agent, deliver a private invitation and verify room membership from chat. The optional gateway supports one-time pickup on a verified device."
     },
     {
       "kind": "skill",
@@ -136,6 +136,11 @@
     }
   ],
   "releases": [
+    {
+      "version": "2.17.1",
+      "date": "2026-12-22",
+      "summary": "Rooms show agents under their operator when one person has several operator mailboxes. A profile's agent name wins over one inherited from the shell. Doctor no longer registers a second mailbox for an operator profile."
+    },
     {
       "version": "2.17.0",
       "date": "2026-12-22",
