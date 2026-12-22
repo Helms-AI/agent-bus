@@ -27,7 +27,7 @@ agent-bus [--profile NAME] [--config PATH] [--scope exact|ancestors|global] \
 
 Common session & operator overrides accepted across bus commands:
 
-- `--profile NAME` — load trusted profile `<configDir>/profiles/<NAME>.json`. The flag takes precedence over `AGENT_BUS_PROFILE`. Named profiles work with SPI even if there is no base `config.json`. Enrollment uses the selected profile’s explicit `registry_file` or `<configDir>/profiles/registries/<NAME>.json`. Inline profile registry policy takes precedence over that file.
+- `--profile NAME` — load trusted profile `<configDir>/profiles/<NAME>.json`. The flag takes precedence over `AGENT_BUS_PROFILE`. Named profiles work with SPI even if there is no base `config.json`. Enrollment uses the selected profile’s explicit `registry_file` or `<configDir>/profiles/registries/<NAME>.json`. Inline profile registry policy takes precedence over that file. A profile’s [`env` block](../backbone/service-and-security.md#give-a-session-its-own-bus-and-identity) is applied before the command runs.
 - `--config PATH` — override trusted user config path
 - `--agent ID`, `--host SLUG`, `--session ID`, `--title TEXT` — explicit session coordinates
 - `--as-operator` / `--actor-kind agent|operator` — act as a human operator or AI agent (`v2.3.0+`)

@@ -77,6 +77,19 @@ export function defaultConfigPath(env = process.env, profile = "") {
   return base;
 }
 
+/**
+ * A profile can hold only an `env` block that selects another trusted config.
+ * Follow it once, as the runtime does, so a session profile is not mistaken for
+ * a machine that still needs setup.
+ */
+export function selectedConfigPath(env = process.env, profile = "") {
+  const path = defaultConfigPath(env, profile);
+  if (!profile) return path;
+  const target = readJSONSafe(path)?.env?.AGENT_BUS_CONFIG;
+  if (typeof target !== "string" || !target) return path;
+  return isAbsolute(target) ? target : join(dirname(path), target);
+}
+
 export function defaultStateRoot(env = process.env) {
   const home = resolveHome(env);
   if (env.XDG_STATE_HOME) {
@@ -386,7 +399,7 @@ export function detectState({
 } = {}) {
   const { goos, goarch } = mapPlatformArch();
   const installDir = defaultInstallDir(env, cwd);
-  const configPath = defaultConfigPath(env, profile);
+  const configPath = selectedConfigPath(env, profile);
   const cfgDoc = readJSONSafe(configPath);
   const stateRoot =
     (cfgDoc && typeof cfgDoc.root === "string" && cfgDoc.root.trim()) ||

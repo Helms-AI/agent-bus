@@ -276,6 +276,7 @@ func LoadConfig(opts LoadOptions) (*Config, error) {
 		if err != nil {
 			return nil, err
 		}
+		delete(userObj, "env")
 		resolveTrustedPaths(userObj, userDir)
 		raw = canonical.DeepMerge(raw, userObj).(map[string]any)
 		markProvenance(userObj, "", userPath, prov)
@@ -320,6 +321,9 @@ func LoadConfig(opts LoadOptions) (*Config, error) {
 		if err != nil {
 			return nil, err
 		}
+		// ApplyProfileEnvironment reads this block. It can hold credentials, so
+		// keep it out of the effective configuration that commands print.
+		delete(profObj, "env")
 		resolveTrustedPaths(profObj, filepath.Dir(profPath))
 		// Only a trusted profile may opt out of inheriting user credentials,
 		// extensions and registry entries when connecting to another broker.

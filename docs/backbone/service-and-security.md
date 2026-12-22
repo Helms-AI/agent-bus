@@ -73,6 +73,35 @@ Project `.agent-bus.json` files are treated as untrusted repository input. **Onl
 
 Project files can **never** configure `routes`, `adapters`, `extensions`, `mailbox`, `protocol`, `registry`, `enroll`, `wire_codec`, `operator`, `root`, or `update`.
 
+### Give a session its own bus and identity
+
+Use a session profile to connect one harness session or project to a different bus.
+
+1. Create `<configDir>/profiles/reviewer.json` with mode `0600`. The path in `AGENT_BUS_CONFIG` is relative to the `profiles` folder.
+
+   ```json
+   {
+     "env": {
+       "AGENT_BUS_CONFIG": "team-bus.json",
+       "AGENT_BUS_AGENT": "reviewer",
+       "AGENT_BUS_HOST": "claude",
+       "AGENT_BUS_SESSION_ID": "reviewer",
+       "AGENT_BUS_ACTOR_KIND": "agent"
+     }
+   }
+   ```
+
+2. Start the harness with `AGENT_BUS_PROFILE=reviewer`. For one Claude Code project, set it under `env` in `.claude/settings.local.json` instead. Restart a session that is already running.
+3. Run `agent-bus --profile reviewer identity ensure` to see the address. Invite that address to the room.
+
+Give each session its own `AGENT_BUS_SESSION_ID`. A fixed value keeps the address when the session restarts. Two sessions with the same value share one mailbox.
+
+Explicit flags win over the profile. The profile wins over inherited variables, so a session started inside another session’s terminal does not take its identity. Set a name to `null` to remove an inherited variable.
+
+The block can hold a token. `config explain` never prints it. A profile cannot set `PATH`, `HOME`, `SHELL`, `NODE_OPTIONS` or loader variables. A project file cannot set an `env` block or select a profile.
+
+`init`, `setup`, `invite` and `service install` work on the profile file itself, so they do not apply the block.
+
 ### Cross-Profile CA & Auth Isolation (`v2.2.5+`)
 
 When switching a profile between an embedded local NATS service and an external NATS broker:

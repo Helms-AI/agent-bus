@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"strconv"
 	"strings"
@@ -54,6 +55,16 @@ type ParsedFlags struct {
 
 func (f ParsedFlags) Has(name string) bool {
 	return f.Explicit[name]
+}
+
+// without returns a copy that no longer carries the named value options.
+func (f ParsedFlags) without(names ...string) ParsedFlags {
+	out := ParsedFlags{Values: maps.Clone(f.Values), Bools: f.Bools, Explicit: maps.Clone(f.Explicit)}
+	for _, name := range names {
+		delete(out.Values, name)
+		delete(out.Explicit, name)
+	}
+	return out
 }
 
 func (f ParsedFlags) Str(name string) string {
