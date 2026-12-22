@@ -6,8 +6,8 @@ status: stable
 tags: [nats, deployment, tls, docker, broker, playbook]
 generated:
   by: process:engineering
-  at: "2026-12-12T19:57:00Z"
-stale_after: "2027-06-12T19:57:00Z"
+  at: "2026-12-22T14:45:00Z"
+stale_after: "2027-06-22T14:45:00Z"
 ---
 
 # Run a Shared NATS Broker for Agent Bus
@@ -236,6 +236,19 @@ Verify client health and effective provenance with:
 agent-bus --profile team-shared config explain --json
 agent-bus --profile team-shared doctor
 ```
+
+## Fix sends that fail with `nats_unavailable`
+
+The message tells you which side to check:
+
+| Message | Meaning | Action |
+| --- | --- | --- |
+| `no NATS authority is running for namespace …` | Nothing serves this namespace. | Start `agent-bus nats serve`, or correct the namespace. |
+| `the NATS authority did not reply in time` | The authority received the request but was too slow. The message may still be delivered. | Retry the same submission. The authority ignores a repeated message ID. |
+
+`send` waits 30 seconds. Other operations wait 5 seconds. Set `timeout_ms` on the NATS adapter to use one value for both. The client sends its remaining time with each request, and the authority refuses a message it cannot check within that time. A refused message is never stored. The authority assumes 5 seconds for older clients that do not send a time.
+
+On macOS, launchd slows background jobs, including the scanners that the authority starts. If you write your own LaunchAgent for `agent-bus nats serve`, set `ProcessType` to `Interactive`. Reload it with `launchctl bootout` and `launchctl bootstrap`, because `kickstart` does not read the changed file.
 
 ## Operational Boundaries
 

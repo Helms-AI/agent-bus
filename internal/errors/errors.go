@@ -231,6 +231,7 @@ var Catalog = map[string]Meta{
 	"bad_response":          def("bad_response", CategoryTransient, true),
 	"busy":                  def("busy", CategoryTransient, true),
 	"delivery_failed":       def("delivery_failed", CategoryTransient, true),
+	"dlp_unavailable":       def("dlp_unavailable", CategoryTransient, true),
 	"directory_busy":        def("directory_busy", CategoryTransient, true),
 	"directory_offline":     def("directory_offline", CategoryTransient, true),
 	"exec_failed":           def("exec_failed", CategoryTransient, true),

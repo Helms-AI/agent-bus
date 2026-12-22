@@ -6,8 +6,8 @@ status: stable
 tags: [service, setup, security, secrets, updater, doctor, hooks, v2.3]
 generated:
   by: antigravity/2.3.0
-  at: "2026-12-12T19:38:43Z"
-stale_after: "2027-06-12T19:38:43Z"
+  at: "2026-12-22T14:45:00Z"
+stale_after: "2027-06-22T14:45:00Z"
 ---
 
 # Service Lifecycle, Setup & Security
@@ -98,6 +98,12 @@ Secrets are **hard-blocked** (`secret_detected`) before persistence or transport
 - Advisory session `metadata` (`--meta k=v`)
 - Human `operator` display name and email fields (`v2.3.0+`)
 - External NATS URLs supplied to `setup` / `setup_configure` / `service_control`
+
+### When a scanner does not answer
+
+Scanning always fails closed. If a configured `dlp-sanitizer` provider times out, crashes or returns an invalid verdict, the message is not sent. The error is `dlp_unavailable`, not `secret_detected`, and it names the provider and its error code. The router emits `message.scan_unavailable`. This error is retryable because no secret was found.
+
+The router and the messaging authority each scan the message. The built-in `agent-bus-dlp` and `agent-bus-guard` providers allow 10 seconds. Other providers use the `timeoutMs` in their own descriptor. A provider that starts a new process for each scan is slowest on a busy machine. Set `"pool": true` only if it answers one request per input line and keeps running.
 
 All CLI stdout/stderr output, JSON responses, MCP tool outputs, `service.log` error summaries, and Backbone Extension events pass through `secrets.ScrubText` and `secrets.RedactDeep` (which unconditionally blanks fields such as `credentials`, `private_key`, `shared_secret`, `derived_key`, `session_key`, and `plaintext`).
 

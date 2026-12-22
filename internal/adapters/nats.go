@@ -8,12 +8,14 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
+	stderrors "errors"
 	"fmt"
 	"math"
 	"net/url"
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -71,6 +73,7 @@ type NatsAdapter struct {
 	env            map[string]string
 	maxSize        int
 	timeout        time.Duration
+	sendTimeout    time.Duration
 	pollDur        time.Duration
 	pool           *natsutil.ConnectionPool
 	enrollCredsDir string
@@ -121,9 +124,10 @@ func NewNatsAdapter(opts NatsOptions) (*NatsAdapter, error) {
 	if maxSz <= 0 {
 		maxSz = NatsDefaultMaxSize
 	}
-	to := 5 * time.Second
+	to, sendTo := 5*time.Second, natsDefaultSendTimeout
 	if opts.Config.TimeoutMS > 0 {
 		to = time.Duration(opts.Config.TimeoutMS) * time.Millisecond
+		sendTo = to
 	}
 	poll := 1500 * time.Millisecond
 	if opts.PollMS > 0 {
@@ -145,6 +149,7 @@ func NewNatsAdapter(opts NatsOptions) (*NatsAdapter, error) {
 		env:            opts.Env,
 		maxSize:        maxSz,
 		timeout:        to,
+		sendTimeout:    sendTo,
 		pollDur:        poll,
 		pool:           opts.Pool,
 		enrollCredsDir: opts.EnrollmentCredentialsDir,
@@ -361,6 +366,36 @@ func (n *NatsAdapter) resolveCodec(ctx context.Context) (codec string, allowFall
 	return wireCodecProtobufV2, true
 }
 
+// natsDefaultSendTimeout covers the authority's secret scan, which starts
+// external providers and is slow on a busy machine.
+const natsDefaultSendTimeout = 30 * time.Second
+
+func (n *NatsAdapter) rpcTimeout(op string) time.Duration {
+	if op == "send" {
+		return n.sendTimeout
+	}
+	return n.timeout
+}
+
+// setRPCDeadline tells the authority how long this client will still wait.
+func setRPCDeadline(ctx context.Context, header nats.Header) {
+	if deadline, ok := ctx.Deadline(); ok {
+		header.Set(natsutil.HeaderRPCTimeoutMS, strconv.FormatInt(max(1, time.Until(deadline).Milliseconds()), 10))
+	}
+}
+
+// noReplyError separates an authority that is not running from one that is slow.
+func (n *NatsAdapter) noReplyError(op string, err error) error {
+	if stderrors.Is(err, nats.ErrNoResponders) {
+		return errors.New("nats_unavailable", "no NATS authority is running for namespace "+n.paths.Namespace)
+	}
+	msg := "the NATS authority did not reply in time"
+	if op == "send" {
+		msg += ". The message may still be delivered. Retry the same submission to avoid a duplicate"
+	}
+	return errors.New("nats_unavailable", msg)
+}
+
 // RPC invokes a NATS authority operation cleanly using nc.RTT() liveness probe,
 // dual-codec wire negotiation (protobuf-v2 / json-v1), and optional Curve sealing.
 func (n *NatsAdapter) RPC(ctx context.Context, op string, input any) (json.RawMessage, error) {
@@ -373,7 +408,7 @@ func (n *NatsAdapter) RPC(ctx context.Context, op string, input any) (json.RawMe
 	}
 	nc := client.Conn
 
-	rpcCtx, cancel := context.WithTimeout(ctx, n.timeout)
+	rpcCtx, cancel := context.WithTimeout(ctx, n.rpcTimeout(op))
 	defer cancel()
 
 	// Core NATS liveness check prior to mutating/request RPC.
@@ -513,6 +548,7 @@ func (n *NatsAdapter) rpcProtobufV2(ctx context.Context, nc *nats.Conn, op strin
 			wireHeaderAccept:      []string{wireContentTypeProto2},
 		},
 	}
+	setRPCDeadline(ctx, reqMsg.Header)
 	if err := nc.PublishMsg(reqMsg); err != nil {
 		return nil, false, errors.Wrap("nats_unavailable", "publish NATS RPC", err)
 	}
@@ -520,7 +556,7 @@ func (n *NatsAdapter) rpcProtobufV2(ctx context.Context, nc *nats.Conn, op strin
 
 	msg, err := sub.NextMsgWithContext(ctx)
 	if err != nil {
-		return nil, false, errors.New("nats_unavailable", "NATS authority did not answer this agent")
+		return nil, false, n.noReplyError(op, err)
 	}
 	if len(msg.Data) == 0 {
 		return nil, false, errors.New("nats_unavailable", "NATS authority returned empty reply")
@@ -637,6 +673,7 @@ func (n *NatsAdapter) rpcJSONv1(ctx context.Context, nc *nats.Conn, op string, i
 			wireHeaderAccept:      []string{wireContentTypeJSONV1},
 		},
 	}
+	setRPCDeadline(ctx, reqMsg.Header)
 	if err := nc.PublishMsg(reqMsg); err != nil {
 		return nil, errors.Wrap("nats_unavailable", "publish NATS RPC", err)
 	}
@@ -644,7 +681,7 @@ func (n *NatsAdapter) rpcJSONv1(ctx context.Context, nc *nats.Conn, op string, i
 
 	msg, err := sub.NextMsgWithContext(ctx)
 	if err != nil {
-		return nil, errors.New("nats_unavailable", "NATS authority did not answer this agent")
+		return nil, n.noReplyError(op, err)
 	}
 	if len(msg.Data) == 0 {
 		return nil, errors.New("nats_unavailable", "NATS authority returned empty reply")

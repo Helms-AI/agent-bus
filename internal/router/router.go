@@ -380,9 +380,19 @@ func (r *Router) buildOutboundPipeline() *interceptors.Pipeline {
 		"core_secret_scan": func(ctx context.Context, st map[string]any, next interceptors.Next) (map[string]any, error) {
 			env := st["envelope"].(*envelope.Envelope)
 			dlpConsumer := spi.NewPolicyGuardConsumer(spi.NewContainer(spi.ContainerOptions{Env: r.Env, Caller: "agent-bus/router"}))
-			if rule := dlpConsumer.MatchMessage(ctx, spi.MessageFields{Subject: env.Subject, Body: env.Body, Refs: env.Refs}); rule != "" {
-				r.emit("message.secret_blocked", "router", map[string]any{"rule": rule, "id": env.ID})
-				return nil, errors.New("secret_detected", "message blocked: secret pattern "+rule)
+			if err := dlpConsumer.AdmitMessage(ctx, spi.MessageFields{Subject: env.Subject, Body: env.Body, Refs: env.Refs}); err != nil {
+				event := "message.secret_blocked"
+				if errors.HasCode(err, "dlp_unavailable") {
+					event = "message.scan_unavailable"
+				}
+				rule := ""
+				if be, ok := errors.AsBusError(err); ok {
+					if detail, ok := be.Details.(spi.AdmissionFailure); ok {
+						rule = detail.Rule
+					}
+				}
+				r.emit(event, "router", map[string]any{"rule": rule, "id": env.ID})
+				return nil, err
 			}
 			req, _ := st["req"].(SendRequest)
 			if plainenglish.ShouldEnforce(env.Marker, req.System, req.Enroll, r.isOperatorSender()) {

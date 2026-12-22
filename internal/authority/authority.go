@@ -483,6 +483,7 @@ func (a *Authority) handleRPCMsg(ctx context.Context, msg *nats.Msg) {
 	if msg.Reply == "" {
 		return
 	}
+	ctx = withAdmissionDeadline(ctx, time.Now().Add(admissionBudget(msg.Header)))
 	reqCodec := wire.Detect(msg.Header.Get(wire.HeaderContentType), msg.Data)
 	respCodec := wire.Negotiate(msg.Header.Get(wire.HeaderAccept), reqCodec.Name())
 
@@ -1345,6 +1346,8 @@ func (a *Authority) opHistory(actor string, input map[string]any) (any, error) {
 }
 
 func (a *Authority) execSend(ctx context.Context, actor string, env envelope.Envelope, recipients []string, hasRecipients, system bool) (adapters.SendReceipt, uint64, string, error) {
+	admitCtx, cancelAdmission := admissionContext(ctx)
+	defer cancelAdmission()
 	if env.Refs == nil {
 		env.Refs = []string{}
 	}
@@ -1362,7 +1365,7 @@ func (a *Authority) execSend(ctx context.Context, actor string, env envelope.Env
 		if system {
 			return adapters.SendReceipt{}, 0, "", errors.New("not_allowed", "system posts cannot request personal attention")
 		}
-		if !identity.VerifyDirectoryEnvelope(ctx, a.dir, &env) {
+		if !identity.VerifyDirectoryEnvelope(admitCtx, a.dir, &env) {
 			return adapters.SendReceipt{}, 0, "", errors.New("bad_signature", "invalid room mention signature")
 		}
 		for _, address := range attention.Mentions {
@@ -1375,22 +1378,22 @@ func (a *Authority) execSend(ctx context.Context, actor string, env envelope.Env
 		return adapters.SendReceipt{}, 0, "", errors.New("identity", fmt.Sprintf("connection is bound to %s, not %s", actor, env.From))
 	}
 	dlpConsumer := spi.NewPolicyGuardConsumer(spi.NewContainer(spi.ContainerOptions{Env: a.opts.Env, Caller: "agent-bus/authority"}))
-	if rule := dlpConsumer.MatchMessage(ctx, spi.MessageFields{Subject: env.Subject, Body: env.Body, Refs: env.Refs}); rule != "" {
-		return adapters.SendReceipt{}, 0, "", errors.New("secret_detected", "message blocked: secret pattern "+rule)
+	if err := dlpConsumer.AdmitMessage(admitCtx, spi.MessageFields{Subject: env.Subject, Body: env.Body, Refs: env.Refs}); err != nil {
+		return adapters.SendReceipt{}, 0, "", err
 	}
 	if a.plainLang.Mode == plainenglish.ModeEnforce {
 		isOperator := false
 		if a.dir != nil && env.SessionAuth != nil && env.SessionAuth.ID != "" {
-			isOperator = identity.IsOperatorSession(ctx, a.dir, env.SessionAuth.ID)
+			isOperator = identity.IsOperatorSession(admitCtx, a.dir, env.SessionAuth.ID)
 		}
 		if plainenglish.ShouldEnforce(env.Marker, system, markers.IsEnroll(env.Marker), isOperator) {
-			if plRes := plainenglish.CheckWithSPI(ctx, a.opts.Env, env.Subject, env.Body, a.plainLang); !plRes.OK {
+			if plRes := plainenglish.CheckWithSPI(admitCtx, a.opts.Env, env.Subject, env.Body, a.plainLang); !plRes.OK {
 				return adapters.SendReceipt{}, 0, "", errors.New("plain_language_violation", plRes.FormatError())
 			}
 		}
 	}
 	if a.protoRT != nil {
-		if _, err := a.protoRT.Admit(ctx, &env); err != nil {
+		if _, err := a.protoRT.Admit(admitCtx, &env); err != nil {
 			return adapters.SendReceipt{}, 0, "", err
 		}
 	}
@@ -1439,6 +1442,9 @@ func (a *Authority) execSend(ctx context.Context, actor string, env envelope.Env
 	var seq uint64
 	var cursor string
 	if !duplicate {
+		if err := admissionExpired(admitCtx); err != nil {
+			return adapters.SendReceipt{}, 0, "", err
+		}
 		if !slices.Contains(env.Via, "nats") {
 			env.Via = append(env.Via, "nats")
 		}

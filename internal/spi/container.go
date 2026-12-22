@@ -994,6 +994,8 @@ func (d *ExecTransportDriver) Invoke(ctx context.Context, in TransportInvokeInpu
 	cmd := exec.CommandContext(callCtx, command, cfg.Args...)
 	cmd.Env = envSlice
 	cmd.Stdin = bytes.NewReader(append(reqBytes, '\n'))
+	// A grandchild may keep the pipes open after the provider is killed.
+	cmd.WaitDelay = 500 * time.Millisecond
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
