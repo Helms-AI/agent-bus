@@ -135,3 +135,53 @@ func TestProfileEnvironmentRejectsProcessControlNames(t *testing.T) {
 		t.Fatalf("missing profile: exit %d %s", code, errOut)
 	}
 }
+
+// A terminal multiplexer can hand every session the same AGENT_BUS_AGENT.
+func TestProfileAgentWinsOverAnInheritedAgent(t *testing.T) {
+	f := newLaunchFixture(t)
+	dir := filepath.Join(f.home, ".config", "agent-bus", "profiles")
+	for name, body := range map[string]string{
+		"plain":   `{"agent":"plain-agent","routes":["local"]}`,
+		"mixed":   `{"agent":"plain-agent","routes":["local"],"env":{"TEAM_ROOM":"one"}}`,
+		"unnamed": `{"routes":["local"]}`,
+	} {
+		if err := os.WriteFile(filepath.Join(dir, name+".json"), []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for name, tc := range map[string]struct {
+		args  []string
+		agent string
+		warns bool
+	}{
+		"agent field":                {args: []string{"--profile", "plain"}, agent: "plain-agent"},
+		"agent field with env block": {args: []string{"--profile", "mixed"}, agent: "plain-agent"},
+		"env block":                  {args: []string{"--profile", "reviewer"}, agent: "reviewer"},
+		"flag":                       {args: []string{"--profile", "plain", "--agent", "chosen"}, agent: "chosen"},
+		"profile without an agent":   {args: []string{"--profile", "unnamed"}, agent: "inherited-pane", warns: true},
+		"flag without a named agent": {args: []string{"--profile", "unnamed", "--agent", "chosen"}, agent: "chosen"},
+		"no profile":                 {agent: "inherited-pane"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, out, errOut := f.run(t, nil, append([]string{"doctor", "--offline", "--json"}, tc.args...)...)
+			var report struct {
+				Checks []struct{ Level, ID, Text string } `json:"checks"`
+			}
+			if err := json.Unmarshal([]byte(out), &report); err != nil {
+				t.Fatalf("doctor output: %v %s %s", err, out, errOut)
+			}
+			agent, warned := "", false
+			for _, check := range report.Checks {
+				switch check.ID {
+				case "identity.agent":
+					agent = check.Text
+				case "identity.inherited_agent":
+					warned = check.Level == "warn"
+				}
+			}
+			if agent != "agent="+tc.agent || warned != tc.warns {
+				t.Fatalf("agent=%q warned=%v, want %q %v", agent, warned, tc.agent, tc.warns)
+			}
+		})
+	}
+}

@@ -25,6 +25,9 @@ type DoctorOptions struct {
 	Agent   string
 	Offline bool
 	Read    bool
+	// InheritedAgent is an agent name from the shell that the selected profile
+	// does not replace.
+	InheritedAgent string
 }
 
 // DoctorCheck represents a single diagnostic line in DoctorReport.
@@ -101,6 +104,11 @@ func RunDoctor(ctx context.Context, opts DoctorOptions) *DoctorReport {
 		add("warn", "identity.agent", "no default agent id configured", "run `agent-bus init` or set AGENT_BUS_AGENT")
 	} else {
 		add("ok", "identity.agent", "agent="+agent, "")
+	}
+	if opts.InheritedAgent != "" && opts.Agent == "" {
+		add("warn", "identity.inherited_agent",
+			fmt.Sprintf("the selected profile names no agent, so this session uses %s from its shell", opts.InheritedAgent),
+			"set AGENT_BUS_AGENT in the profile's env block, or unset it in the shell")
 	}
 
 	// Verify state directory existence/permissions

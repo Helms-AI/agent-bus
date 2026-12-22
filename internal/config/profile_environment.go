@@ -25,6 +25,9 @@ type ProfileEnvironment struct {
 	// Relocated means the profile chose another configuration file. The profile
 	// is then fully applied, and its name must not be resolved again.
 	Relocated bool
+	// InheritedAgent is the AGENT_BUS_AGENT that stays in force because the
+	// selected profile names no agent. Empty when there is nothing to report.
+	InheritedAgent string
 }
 
 // ApplyProfileEnvironment applies the env block of the profile selected by name
@@ -50,8 +53,16 @@ func ApplyProfileEnvironment(env map[string]string, home, profile string) (Profi
 	if err != nil {
 		return result, err
 	}
+	// Naming an agent is a choice, whether in the agent field or the env block.
+	// Drop an inherited name so that LoadConfig reads the profile's own.
+	if agent, _ := obj["agent"].(string); strings.TrimSpace(agent) != "" && env["AGENT_BUS_AGENT"] != "" {
+		env = maps.Clone(env)
+		delete(env, "AGENT_BUS_AGENT")
+		result.Env = env
+	}
 	rawBlock, present := obj["env"]
 	if !present || rawBlock == nil {
+		result.InheritedAgent = env["AGENT_BUS_AGENT"]
 		return result, nil
 	}
 	invalid := func(reason string) error {
@@ -93,6 +104,9 @@ func ApplyProfileEnvironment(env map[string]string, home, profile string) (Profi
 		}
 	} else if setsProfile && nested != profile {
 		return result, invalid("AGENT_BUS_PROFILE needs AGENT_BUS_CONFIG in the same block")
+	}
+	if _, named := block["AGENT_BUS_AGENT"]; !named {
+		result.InheritedAgent = next["AGENT_BUS_AGENT"]
 	}
 	result.Env = next
 	return result, nil

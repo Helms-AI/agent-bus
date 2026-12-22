@@ -234,6 +234,7 @@ func (rt *Runtime) applyProfileEnvironment(cmd string, rest []string, flags *Par
 		return err
 	}
 	rt.Env = applied.Env
+	rt.inheritedAgent = applied.InheritedAgent
 	if applied.Relocated {
 		*flags = flags.without("profile", "config")
 	}
@@ -358,6 +359,8 @@ func cmdDoctor(ctx context.Context, rt *Runtime, flags ParsedFlags) (int, error)
 		Agent:   flags.Str("agent"),
 		Offline: flags.Bool("offline"),
 		Read:    flags.Bool("read"),
+
+		InheritedAgent: rt.inheritedAgent,
 	})
 	rt.print(flags, rep, bus.FormatReport(rep))
 	return rep.Exit, nil
