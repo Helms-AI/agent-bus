@@ -6,6 +6,8 @@
 
 - Documented [send deadlines](backbone/shared-nats-broker.md#fix-sends-that-fail-with-nats_unavailable) and the retryable [`dlp_unavailable`](backbone/service-and-security.md#when-a-scanner-does-not-answer) error. The authority now accepts or refuses a message before the client stops waiting.
 
+- `send`, `reply` and `retry` now report a failed delivery, its reason and a safe retry command in plain output. See [exit codes](reference/cli-and-mcp.md#canonical-exit-codes-internalerrorserrorsgo).
+
 ## 2026-12-14
 
 - Added broker-side `ade/invite-target@1` (`target:agent-messaging@1`) with RFC 8037 Ed25519 JWKS attestation verification, one-use `PrincipalRef`-bound claim redemption, policy-gated Flow A direct connect, Harness SPI v0.2 provider wiring, and the `agent-bus invite gateway` HTTP server (`/.well-known/agent-bus.json`, `/v1/invite/redeem`, `/v1/invite/direct-connect`).

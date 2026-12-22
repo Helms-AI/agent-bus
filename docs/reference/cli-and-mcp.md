@@ -6,8 +6,8 @@ status: stable
 tags: [reference, cli, mcp, tools, resources, commands, env, plain-english, spi, v2.12]
 generated:
   by: process:engineering
-  at: "2026-12-14T18:00:00Z"
-stale_after: "2027-06-14T18:00:00Z"
+  at: "2026-12-22T14:50:00Z"
+stale_after: "2027-06-22T14:50:00Z"
 ---
 
 # CLI, MCP & Slash Commands Reference
@@ -45,7 +45,7 @@ Common session & operator overrides accepted across bus commands:
 | `1` | `ExitError` | General failure (auth, policy, secret detected, protocol, network, internal) |
 | `2` | `ExitUsage` | Invalid CLI syntax, missing required flags, or invalid arguments |
 | `3` | `ExitTimeout` | `wait`, `watch --once/--timeout`, or `enroll accept --timeout` returned without matching items |
-| `4` | `ExitPartial` | Partial success across multi-route delivery, `retry-acks`, `timeouts`, or `extension dlq replay` |
+| `4` | `ExitPartial` | Failed or partial delivery of `send`, `reply` or `retry` (reasons and a retry command go to stderr, or to `failed` with `--json`), or partial success across multi-route delivery, `retry-acks`, `timeouts`, or `extension dlq replay` |
 
 ---
 
