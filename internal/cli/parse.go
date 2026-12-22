@@ -44,6 +44,7 @@ type Runtime struct {
 	MCPServiceLogsFn    mcp.MCPToolFunc
 	MCPUpdateCheckFn    mcp.MCPToolFunc
 	MCPUpdateApplyFn    mcp.MCPToolFunc
+	inheritedAgent      string // set by applyProfileEnvironment, reported by doctor
 }
 
 // ParsedFlags holds normalized GNU-style long options parsed from CLI arguments.

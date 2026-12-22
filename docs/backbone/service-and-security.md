@@ -6,8 +6,8 @@ status: stable
 tags: [service, setup, security, secrets, updater, doctor, hooks, v2.3]
 generated:
   by: antigravity/2.3.0
-  at: "2026-12-22T14:45:00Z"
-stale_after: "2027-06-22T14:45:00Z"
+  at: "2026-12-22T16:00:00Z"
+stale_after: "2027-06-22T16:00:00Z"
 ---
 
 # Service Lifecycle, Setup & Security
@@ -96,7 +96,11 @@ Use a session profile to connect one harness session or project to a different b
 
 Give each session its own `AGENT_BUS_SESSION_ID`. A fixed value keeps the address when the session restarts. Two sessions with the same value share one mailbox.
 
-Explicit flags win over the profile. The profile wins over inherited variables, so a session started inside another session’s terminal does not take its identity. Set a name to `null` to remove an inherited variable.
+Explicit flags win over the profile. The profile wins over inherited variables, so a session started inside another session’s terminal does not take its identity. This covers the profile’s `agent` field as well as its `env` block. Set a name to `null` to remove an inherited variable.
+
+If the profile names no agent, an inherited `AGENT_BUS_AGENT` still applies and `agent-bus doctor` warns about it. tmux passes its global environment to every session, so check `tmux show-environment -g` when sessions share a name.
+
+The agent name is part of a mailbox’s identity. If you change it for an existing session, the session gets a new address. To keep the old address, also set `AGENT_BUS_ADDRESS` to it.
 
 The block can hold a token. `config explain` never prints it. A profile cannot set `PATH`, `HOME`, `SHELL`, `NODE_OPTIONS` or loader variables. A project file cannot set an `env` block or select a profile.
 
