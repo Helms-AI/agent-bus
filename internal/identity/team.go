@@ -21,8 +21,17 @@ type TeamMember struct {
 
 // Team is one verified directory snapshot projected by mailbox address.
 type Team struct {
-	members map[string]TeamMember
-	aliases map[string]string // session address -> mailbox address
+	members   map[string]TeamMember
+	aliases   map[string]string        // session address -> mailbox address
+	claims    map[string]operatorClaim // mailbox address -> signed operator
+	operators map[string][]string      // handle -> verified operator mailboxes
+}
+
+// operatorClaim is the operator that every session on a mailbox names in its
+// signed row. name is empty when the sessions agree on the handle only.
+type operatorClaim struct {
+	handle string
+	name   string
 }
 
 type teamCandidate struct {
@@ -54,7 +63,10 @@ func handleOf(row *DirRow) string {
 
 // LoadTeam builds a Team from the verified rows and signed activity records in dir.
 func LoadTeam(ctx context.Context, dir Directory, nowMS int64) (Team, error) {
-	team := Team{members: map[string]TeamMember{}, aliases: map[string]string{}}
+	team := Team{
+		members: map[string]TeamMember{}, aliases: map[string]string{},
+		claims: map[string]operatorClaim{}, operators: map[string][]string{},
+	}
 	if dir == nil {
 		return team, nil
 	}
@@ -87,20 +99,20 @@ func LoadTeam(ctx context.Context, dir Directory, nowMS int64) (Team, error) {
 		}
 	}
 
-	operatorsByHandle := map[string][]string{}
 	for mailbox, candidates := range byMailbox {
 		for _, c := range candidates {
-			if !c.mixed && actorKindOf(c.row) == ActorKindOperator && handleOf(c.row) != "" &&
-				!slices.Contains(operatorsByHandle[handleOf(c.row)], mailbox) {
-				operatorsByHandle[handleOf(c.row)] = append(operatorsByHandle[handleOf(c.row)], mailbox)
+			handle := handleOf(c.row)
+			if !c.mixed && actorKindOf(c.row) == ActorKindOperator && handle != "" &&
+				!slices.Contains(team.operators[handle], mailbox) {
+				team.operators[handle] = append(team.operators[handle], mailbox)
 			}
 		}
+		if claim, ok := claimOf(candidates); ok {
+			team.claims[mailbox] = claim
+		}
+		team.members[mailbox] = projectMember(mailbox, candidates, nowMS)
 	}
-
-	for mailbox, candidates := range byMailbox {
-		team.members[mailbox] = projectMember(mailbox, candidates, operatorsByHandle, nowMS)
-	}
-	return team, nil
+	return team.InRoom(nil), nil
 }
 
 // pickRepresentative prefers a leased session, then the most recent report.
@@ -126,7 +138,7 @@ func pickRepresentative(candidates []teamCandidate, nowMS int64) teamCandidate {
 	return candidates[0]
 }
 
-func projectMember(mailbox string, candidates []teamCandidate, operatorsByHandle map[string][]string, nowMS int64) TeamMember {
+func projectMember(mailbox string, candidates []teamCandidate, nowMS int64) TeamMember {
 	rep := pickRepresentative(candidates, nowMS)
 	member := TeamMember{
 		Address:  mailbox,
@@ -146,30 +158,65 @@ func projectMember(mailbox string, candidates []teamCandidate, operatorsByHandle
 	if member.Name == "" {
 		member.Name = mailbox
 	}
-	if member.Kind == ActorKindAgent {
-		member.Owner = ownerOf(candidates, operatorsByHandle)
-	}
 	return member
 }
 
-// ownerOf returns the owning operator mailbox only when every session on this
-// mailbox is a verified agent naming the same handle, and exactly one verified
-// operator mailbox holds that handle. Anything else is unknown.
-func ownerOf(candidates []teamCandidate, operatorsByHandle map[string][]string) *string {
-	handle := ""
-	for _, c := range candidates {
-		h := handleOf(c.row)
-		if c.mixed || actorKindOf(c.row) != ActorKindAgent || h == "" || (handle != "" && h != handle) {
-			return nil
+// claimOf returns the operator a mailbox names. It reports false unless every
+// session on the mailbox is verified, has the same kind and names one handle.
+func claimOf(candidates []teamCandidate) (operatorClaim, bool) {
+	var claim operatorClaim
+	for i, c := range candidates {
+		handle := handleOf(c.row)
+		if c.mixed || handle == "" || actorKindOf(c.row) != actorKindOf(candidates[0].row) {
+			return operatorClaim{}, false
 		}
-		handle = h
+		if i == 0 {
+			claim = operatorClaim{handle: handle, name: c.row.Data.Operator.Name}
+			continue
+		}
+		if handle != claim.handle {
+			return operatorClaim{}, false
+		}
+		if c.row.Data.Operator.Name != claim.name {
+			claim.name = ""
+		}
 	}
-	matches := operatorsByHandle[handle]
+	return claim, claim.handle != ""
+}
+
+// ownerOf returns the operator mailbox that owns an agent mailbox, or nil when
+// the signed rows do not settle it. When several verified operator mailboxes
+// hold the agent's handle, it keeps those in the room, then the one whose
+// signed operator name matches the agent's. It never guesses between equals.
+func (t Team) ownerOf(agent string, inRoom map[string]bool) *string {
+	claim, ok := t.claims[agent]
+	if !ok {
+		return nil
+	}
+	matches := t.operators[claim.handle]
+	if len(matches) > 1 {
+		if joined := filterMailboxes(matches, func(m string) bool { return inRoom[m] }); len(joined) > 0 {
+			matches = joined
+		}
+	}
+	if len(matches) > 1 && claim.name != "" {
+		matches = filterMailboxes(matches, func(m string) bool { return t.claims[m].name == claim.name })
+	}
 	if len(matches) != 1 {
 		return nil
 	}
 	owner := matches[0]
 	return &owner
+}
+
+func filterMailboxes(mailboxes []string, keep func(string) bool) []string {
+	var out []string
+	for _, m := range mailboxes {
+		if keep(m) {
+			out = append(out, m)
+		}
+	}
+	return out
 }
 
 // Member returns the projection for a mailbox or session address.
@@ -226,4 +273,25 @@ func (s *Session) Team(ctx context.Context) (Team, error) {
 		return Team{members: map[string]TeamMember{}, aliases: map[string]string{}}, nil
 	}
 	return LoadTeam(ctx, s.dir, s.now())
+}
+
+// InRoom returns the team as one room sees it. Where several operator
+// mailboxes share a handle, those in joined take precedence as owners.
+// joined holds the addresses of the room's members, not its invitees.
+func (t Team) InRoom(joined []string) Team {
+	inRoom := map[string]bool{}
+	for _, address := range joined {
+		if m, ok := t.Member(address); ok {
+			inRoom[m.Address] = true
+		}
+	}
+	out := t
+	out.members = make(map[string]TeamMember, len(t.members))
+	for mailbox, m := range t.members {
+		if m.Kind == ActorKindAgent {
+			m.Owner = t.ownerOf(mailbox, inRoom)
+		}
+		out.members[mailbox] = m
+	}
+	return out
 }
