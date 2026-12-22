@@ -113,6 +113,43 @@ func parseTypedFieldValue(raw string) any {
 	return raw
 }
 
+// deliveryFailureText explains the failed routes of a formatted send result.
+// It is empty when every route accepted the message.
+func deliveryFailureText(res map[string]any) string {
+	failed, _ := res["failed"].([]router.RouteFailure)
+	if len(failed) == 0 {
+		return ""
+	}
+	state := "not delivered"
+	if delivered, _ := res["delivered"].([]map[string]any); len(delivered) > 0 {
+		state = "partly delivered"
+	}
+	var id, to string
+	if env, _ := res["envelope"].(*envelope.Envelope); env != nil {
+		id, to = env.ID, env.To
+	}
+	var b strings.Builder
+	fmt.Fprintf(&b, "%s: %s -> %s", state, id, to)
+	for _, f := range failed {
+		fmt.Fprintf(&b, "\n  %s: %s (%s)", f.Adapter, f.Error, f.Code)
+	}
+	key, _ := res["submission_id"].(string)
+	if key == "" {
+		key = id
+	}
+	fmt.Fprintf(&b, "\nRetry without sending a duplicate: agent-bus retry %s", key)
+	return b.String()
+}
+
+// printDelivery never reports success in plain output for a failed route.
+func (rt *Runtime) printDelivery(flags ParsedFlags, res map[string]any, success string) {
+	if failure := deliveryFailureText(res); failure != "" && !flags.Bool("json") {
+		rt.errOut(failure)
+		return
+	}
+	rt.print(flags, res, success)
+}
+
 func cmdSend(ctx context.Context, rt *Runtime, rest []string, flags ParsedFlags) (int, error) {
 	to := flags.Str("to")
 	marker := flags.Str("marker")
@@ -210,7 +247,7 @@ func cmdSend(ctx context.Context, rt *Runtime, rest []string, flags ParsedFlags)
 	if envObj != nil {
 		idStr = envObj.ID
 	}
-	rt.print(flags, res, fmt.Sprintf("sent %s -> %s (%s)", idStr, to, strings.ToUpper(marker)))
+	rt.printDelivery(flags, res, fmt.Sprintf("sent %s -> %s (%s)", idStr, to, strings.ToUpper(marker)))
 	return code, nil
 }
 
@@ -236,7 +273,7 @@ func cmdRetry(ctx context.Context, rt *Runtime, rest []string, flags ParsedFlags
 	if len(res.Failed) > 0 {
 		code = ExitPartial
 	}
-	rt.print(flags, out, fmt.Sprintf("retried %s (%d route(s))", subID, len(res.Receipts)))
+	rt.printDelivery(flags, out, fmt.Sprintf("retried %s (%d route(s))", subID, len(res.Receipts)))
 	return code, nil
 }
 
@@ -295,7 +332,7 @@ func cmdReply(ctx context.Context, rt *Runtime, rest []string, flags ParsedFlags
 	if len(failed) > 0 || len(ackFailed) > 0 {
 		code = ExitPartial
 	}
-	rt.print(flags, res, fmt.Sprintf("replied to %s", id))
+	rt.printDelivery(flags, res, fmt.Sprintf("replied to %s", id))
 	return code, nil
 }
 
