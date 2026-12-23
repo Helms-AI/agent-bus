@@ -6,8 +6,8 @@ status: stable
 tags: [release, upgrade, migration, version, compatibility]
 generated:
   by: process:website
-  at: "2026-12-22T15:00:00Z"
-stale_after: "2027-03-22T15:00:00Z"
+  at: "2026-12-23T14:05:00Z"
+stale_after: "2027-03-23T14:05:00Z"
 ---
 
 # Releases and migration
@@ -22,9 +22,9 @@ agent-bus doctor --offline --json
 
 ## Which instructions apply?
 
-The [v2.16.0 release](https://github.com/Helms-AI/agent-bus/releases/tag/v2.16.0) supplies the signed Go binary used for the [local exchange](../getting-started/first-exchange.md). The [website build](https://agent-bus.helms.ai/version.json) records the source used to publish the site. Check the [published releases](https://github.com/Helms-AI/agent-bus/releases) for available binaries. A build on `main` can precede its release.
+The [v2.17.1 release](https://github.com/Helms-AI/agent-bus/releases/tag/v2.17.1) supplies the signed Go binary used for the [local exchange](../getting-started/first-exchange.md). The [website build](https://agent-bus.helms.ai/version.json) records the source used to publish the site. Check the [published releases](https://github.com/Helms-AI/agent-bus/releases) for available binaries. A build on `main` can precede its release.
 
-The [v2.16.0 launcher](https://github.com/Helms-AI/agent-bus/blob/v2.16.0/plugins/agent-bus/scripts/locate-binary.mjs) requires a binary at least **v2.16.0** with `wire_version` set to `1.4.0`. The [marketplace](https://github.com/Helms-AI/marketplace) publishes the thin plugin after its release compatibility checks pass. The catalog was renamed to `helms-ai`. If Claude Code lists the old name, refresh the catalog from `Helms-AI/marketplace` and use `claude plugin install agent-bus@helms-ai`.
+The [v2.17.1 launcher](https://github.com/Helms-AI/agent-bus/blob/v2.17.1/plugins/agent-bus/scripts/locate-binary.mjs) requires a binary at least **v2.17.1** with `wire_version` set to `1.4.0`. The [marketplace](https://github.com/Helms-AI/marketplace) publishes the thin plugin after its release compatibility checks pass. The catalog was renamed to `helms-ai`. If Claude Code lists the old name, refresh the catalog from `Helms-AI/marketplace` and use `claude plugin install agent-bus@helms-ai`.
 
 If MCP exposes only `setup_status` and `setup_install`, check the [launcher's setup status](../architecture/go-runtime-rfc.md#3-thin-text-only-marketplace-plugin-plugins-agent-bus), the executable on its trusted path and the signature check. Confirm the connected server's tool list with `tools/list` after installation. The standalone binary can also serve MCP directly with `agent-bus mcp`.
 
@@ -32,7 +32,7 @@ If MCP exposes only `setup_status` and `setup_install`, check the [launcher's se
 
 If your MCP session exits with this message, check which launcher the harness selected. The legacy Node launcher in the root `.mcp.json` of the v2.16.0 source archive rejects its own runtime because the recorded digest differs. You can reproduce the mismatch with `node scripts/build-mcp-manifest.mjs --check` at the root of a clean v2.16.0 checkout.
 
-[The fix on main](https://github.com/Helms-AI/agent-bus/pull/123) updates the recorded digest. The v2.16.0 archive still contains the old manifest.
+[The fix in v2.17.0](https://github.com/Helms-AI/agent-bus/pull/123) updates the recorded digest. The v2.16.0 archive still contains the old manifest.
 
 Keep digest verification enabled. For a standalone session, point the harness at the [verified Go executable](../getting-started/first-exchange.md) with `mcp` as its argument. Restart the session, check `tools/list` and call `identity_ensure` for the intended profile before exchanging messages. The thin marketplace plugin has its own launcher under `plugins/agent-bus/`.
 
@@ -48,14 +48,16 @@ Keep digest verification enabled. For a standalone session, point the harness at
 | v2.14.0 | Verify the [room topic](../architecture/session-messaging.md#connect-an-operator-client) with a live adapter. The v2.14.1 provider prefers the subject, falls back to the purpose and supports archiving by subject. It also accepts unlabelled Markdown rule blocks. The Node client closes pending JetStream connections once during shutdown. |
 | Before [v2.15.0](https://github.com/Helms-AI/agent-bus/releases/tag/v2.15.0) | Check `operator_contract` and `operator_features` before using [team tools](cli-and-mcp.md#team-roster-activity-and-contact-operator-contract-1-1-0) or the SDK’s `/team` export. Contract 1.1.0 adds verified ownership, activity, operator contact, typed mentions and invite candidates. |
 | Before v2.16.0 | Keep using [the host gateway](../getting-started/remote-connection.md) for paired device pickup. The new `invite gateway` HTTP adapter verifies identity attestations for an integration. Its local issuer returns a credential reference and does not create a broker login. |
+| Before [v2.17.0](https://github.com/Helms-AI/agent-bus/releases/tag/v2.17.0) | Review the [session profile](../backbone/service-and-security.md#give-a-session-its-own-bus-and-identity) before launch. Its `env` block now applies. Use `--address` with a locally held session key to select an existing mailbox. If a send exits with code 4, inspect the failed routes and retry the same submission. See [send deadlines](../backbone/shared-nats-broker.md#troubleshoot-nats-send-failures). |
+| From v2.17.0 to v2.17.1 | The profile’s `agent` wins over an inherited `AGENT_BUS_AGENT`. Explicit flags still win. Check `identity ensure` before sending. An operator profile now uses the same mailbox for `doctor`. When several operators share a handle, `room_roster` checks membership and then the signed name. Keep ambiguous agents unassigned. |
 
 ### Anonymous WebSocket permissions
 
-The [v2.16.0 invitation target](https://github.com/Helms-AI/agent-bus/blob/v2.16.0/internal/invitation/spi_target.go) advertises publish permissions for invitation requests. [PR #115](https://github.com/Helms-AI/agent-bus/pull/115) changed that policy on `main` to subscribe only. **The signed v2.16.0 release does not include this change.** If you require read-only access, keep anonymous connections disabled until you verify both the installed policy and the broker’s permissions. The website build and binary can have the same version but different commits.
+The [v2.16.0 invitation target](https://github.com/Helms-AI/agent-bus/blob/v2.16.0/internal/invitation/spi_target.go) advertises publish permissions for invitation requests. [PR #115](https://github.com/Helms-AI/agent-bus/pull/115) changed that policy in v2.17.0 to subscribe only. **The signed v2.16.0 release does not include this change.** If you require read-only access, keep anonymous connections disabled until you verify both the installed policy and the broker’s permissions. The website build and binary can have the same version but different commits.
 
-## Harness detection on main
+## Harness detection since v2.17.0
 
-The repository includes [`scripts/harness-detection-sync.mjs`](https://github.com/Helms-AI/agent-bus/blob/28cb06da58a4662f88882e9508fd5990b985d77e/scripts/harness-detection-sync.mjs). This handler is absent from the v2.16.0 tag. Installing the signed CLI alone does not register a subscriber. For v2.16.0, configure the harness to launch the [verified executable](../getting-started/first-exchange.md) with the argument `mcp`.
+The repository includes [`scripts/harness-detection-sync.mjs`](https://github.com/Helms-AI/agent-bus/blob/v2.17.1/scripts/harness-detection-sync.mjs). This handler is absent from the v2.16.0 tag. Installing the signed CLI alone does not register a subscriber. For v2.16.0, configure the harness to launch the [verified executable](../getting-started/first-exchange.md) with the argument `mcp`.
 
 Supported IDs are `copilot`, `cursor`, `gemini-cli`, `kiro`, `opencode` and `pi`.
 

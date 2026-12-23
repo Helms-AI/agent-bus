@@ -26,14 +26,14 @@ describe('published distribution', () => {
   });
 });
 
-it('distinguishes repository harness sync from the signed v2.16.0 install', () => {
+it('distinguishes harness sync in the v2.17.0 sources from a CLI install', () => {
   const script = 'scripts/harness-detection-sync.mjs';
   // Read the public target registry without running sync or touching a harness.
   const targets = execFileSync(process.execPath, ['--input-type=module', '-e', `
     import { defaultTargets } from '../${script}';
     console.log(Object.keys(defaultTargets('agent-bus', 'fixture')).sort().join(' '));
   `], { encoding: 'utf8' }).trim().split(' ');
-  const section = migration.split('## Harness detection on main')[1]?.split('\n## ')[0] ?? '';
+  const section = migration.split('## Harness detection since v2.17.0')[1]?.split('\n## ')[0] ?? '';
   expect(section).toContain(script);
   expect(section).toContain('absent from the v2.16.0 tag');
   const supported = section.split('\n').find((line) => line.startsWith('Supported IDs')) ?? '';
@@ -42,11 +42,18 @@ it('distinguishes repository harness sync from the signed v2.16.0 install', () =
   expect(site.capabilities.find(({ kind }) => kind === 'mcp')?.summary).toContain('Harness detection');
 });
 
-it('separates send deadlines and scanner failures on main from v2.16.0', () => {
+it('separates send deadlines and scanner failures since v2.17.0 from v2.16.0', () => {
   const broker = readFileSync('../docs/backbone/shared-nats-broker.md', 'utf8');
   const security = readFileSync('../docs/backbone/service-and-security.md', 'utf8');
   expect(broker.split('## Troubleshoot NATS send failures')[1]?.split('\n## ')[0])
-    .toMatch(/main.*v2\.16\.0[\s\S]*may still be delivered/);
+    .toMatch(/v2\.17\.0.*v2\.16\.0[\s\S]*may still be delivered/);
   expect(security.split('### When a scanner does not answer')[1]?.split('\n##')[0])
-    .toMatch(/main.*v2\.16\.0[\s\S]*dlp_unavailable/);
+    .toMatch(/v2\.17\.0.*v2\.16\.0[\s\S]*dlp_unavailable/);
+});
+
+it('covers mailbox selection and profile precedence in the upgrade guide', () => {
+  const changes = migration.split('## Changes to check when upgrading')[1]?.split('\n### ')[0];
+  for (const item of ['v2.17.0', '--address', 'v2.17.1', 'AGENT_BUS_AGENT', 'doctor', 'room_roster']) {
+    expect(changes).toContain(item);
+  }
 });

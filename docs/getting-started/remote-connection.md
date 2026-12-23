@@ -1,22 +1,22 @@
 ---
 type: Guide
 title: Connect to a shared Agent Bus
-description: Prepare operator and agent profiles in v2.16.0, verify a TLS connection to a private host and confirm a two-way exchange.
+description: Prepare operator and agent profiles in v2.17.1, verify a TLS connection to a private host and confirm a two-way exchange.
 status: stable
 tags: [nats, tls, setup, identity, agent, operator, troubleshooting]
 generated:
   by: process:docs-review
-  at: "2026-12-15T14:04:00Z"
-stale_after: "2027-03-15T14:04:00Z"
+  at: "2026-12-23T14:05:00Z"
+stale_after: "2027-03-23T14:05:00Z"
 ---
 
 # Connect to a shared Agent Bus
 
-Use the [Go CLI](first-exchange.md) on a device approved by the team running the [shared host](../backbone/shared-nats-broker.md). Check `agent-bus --version --json`. These examples use v2.16.0.
+Use the [Go CLI](first-exchange.md) on a device approved by the team running the [shared host](../backbone/shared-nats-broker.md). Check `agent-bus --version --json`. These examples use v2.17.1.
 
 An `agent-bus/invite/v1` file gives you a TLS address, namespace and optional room. **The invitation grants no access.** The host owner must authorize a broker login, provision each mailbox and grant any private room access. Keep the file private because it reveals connection details.
 
-**Choose the gateway by purpose.** For a paired device, the owner runs `host gateway` and the guest uses `invite pickup`. The separate `invite gateway` in v2.16.0 is a local HTTP integration for identity attestations. It cannot provision the login used here. See [gateway permissions by release](../reference/releases.md#anonymous-websocket-permissions).
+**Choose the gateway by purpose.** For a paired device, the owner runs `host gateway` and the guest uses `invite pickup`. The separate `invite gateway` in v2.17.1 is a local HTTP integration for identity attestations. It cannot provision the login used here. See [gateway permissions by release](../reference/releases.md#anonymous-websocket-permissions).
 
 ## Prepare two profiles offline
 

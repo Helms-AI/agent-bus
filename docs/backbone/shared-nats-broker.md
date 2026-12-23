@@ -6,8 +6,8 @@ status: stable
 tags: [nats, deployment, tls, docker, broker, playbook]
 generated:
   by: process:engineering
-  at: "2026-12-22T15:06:00Z"
-stale_after: "2027-06-22T15:06:00Z"
+  at: "2026-12-23T14:05:00Z"
+stale_after: "2027-03-23T14:05:00Z"
 ---
 
 # Run a Shared NATS Broker for Agent Bus
@@ -20,7 +20,7 @@ The broker configuration is rendered from a small JSON spec so every login recei
 
 ## Start a private project host
 
-The v2.16.0 Go runtime includes a single-project host for a maintainer and local agents. It runs JetStream and the messaging authority on loopback. Use `agent-bus version` and check `agent-bus --help` for `host`, `invite accept` and `invite pickup`. Clients on 2.10.0 can use the [single-profile flow](#invite-a-person-and-their-agents) with `invite join`.
+The v2.17.1 Go runtime includes a single-project host for a maintainer and local agents. It runs JetStream and the messaging authority on loopback. Use `agent-bus version` and check `agent-bus --help` for `host`, `invite accept` and `invite pickup`. Clients on 2.10.0 can use the [single-profile flow](#invite-a-person-and-their-agents) with `invite join`.
 
 Save the following descriptor as `host.json` in a private directory outside the checkout. This is the format in `deploy/onboarding/host.example.json`. Change the names before setup. For the optional gateway, replace `collaboration.example.org` with this machine's Tailscale DNS name without its trailing dot. Pick a free loopback port. The state directory is relative to the descriptor and contains keys, passwords and message history. Keep it private.
 
@@ -137,7 +137,7 @@ Verify both memberships with `invite_status` on the owner connection. Send a sig
    agent-bus nats provision-mailbox --agent bob --json
    ```
 
-   `agent-bus nats provision` creates `ABUS_<ns>`, `ABNONCE_<ns>`, the identity and protocol buckets, and reaction and extension storage in the v2.16.0 Go CLI. The default bucket names are `AGENT_BUS_IDENTITIES` and `AGENT_BUS_PROTOCOL`. Check the [provisioning result](nats-jetstream.md#provisioning-streams-and-mailboxes) against your broker grants. Afterward, set `"provision": false` in every client and authority config, set `"ops": false` in `spec.json`, re-render `nats-server.conf`, and restart the broker so no unrestricted login remains.
+   `agent-bus nats provision` creates `ABUS_<ns>`, `ABNONCE_<ns>`, the identity and protocol buckets, and reaction and extension storage in the v2.17.1 Go CLI. The default bucket names are `AGENT_BUS_IDENTITIES` and `AGENT_BUS_PROTOCOL`. Check the [provisioning result](nats-jetstream.md#provisioning-streams-and-mailboxes) against your broker grants. Afterward, set `"provision": false` in every client and authority config, set `"ops": false` in `spec.json`, re-render `nats-server.conf`, and restart the broker so no unrestricted login remains.
 
 7. **Start the authority.** Place an Agent Bus config at `deploy/nats/authority-config/agent-bus.json` configured with the `nats` adapter (`user_env: "AUTHORITY_NATS_USER"`, `password_env: "AUTHORITY_NATS_PASSWORD"`, `inbox_prefix: "_INBOX.authority"`, `tls.ca_file: "/certs/ca.pem"`, `provision: false`) and your `registry.agents` entries, then start it:
 
@@ -208,7 +208,7 @@ Set `AGENT_BUS_PROFILE=team-reviewer` only for the intended harness process. Rep
 
 Use the [guest profiles and connection checks](../getting-started/remote-connection.md) for restricted logins. If you manage the trusted config manually, run `node render.mjs spec.json --settings` on the broker host for the per-login `inbox_prefix` and agent tokens. Check the connection blocks in `adapters.nats`, `directory`, `mailbox` and `protocol.registry`.
 
-The v2.16.0 Go CLI’s `setup --mode external` omits the login-specific inbox prefix and enables mailbox provisioning. It can stop the embedded service and writes settings before verifying connectivity. Avoid running it over a prepared guest profile.
+The v2.17.1 Go CLI’s `setup --mode external` omits the login-specific inbox prefix and enables mailbox provisioning. It can stop the embedded service and writes settings before verifying connectivity. Avoid running it over a prepared guest profile.
 
 ### Key Client Settings Summary
 
@@ -231,7 +231,7 @@ agent-bus --profile team-shared doctor
 
 ## Troubleshoot NATS send failures
 
-These `nats_unavailable` messages and deadlines apply to the Go client and authority on `main`. The v2.16.0 Go client uses a five-second default for all requests, including sends.
+These `nats_unavailable` messages and deadlines apply to the Go client and authority since v2.17.0. The v2.16.0 Go client uses a five-second default for all requests, including sends.
 
 | Message | Meaning | Action |
 | --- | --- | --- |

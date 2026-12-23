@@ -1,13 +1,13 @@
 ---
 type: Guide
 title: Your first local exchange
-description: Install the v2.16.0 CLI, send a question between two local sessions, and verify the reply. Repeat the exchange from an MCP client.
+description: Install the v2.17.1 CLI, send a question between two local sessions, and verify the reply. Repeat the exchange from an MCP client.
 status: stable
 tags: [quickstart, local, cli, mcp, troubleshooting]
 generated:
   by: process:website
-  at: "2026-12-15T14:01:00Z"
-stale_after: "2027-03-15T14:01:00Z"
+  at: "2026-12-23T14:05:00Z"
+stale_after: "2027-03-23T14:05:00Z"
 ---
 
 # Your first local exchange
@@ -16,9 +16,9 @@ Send a question as `alpha`, reply as `beta`, then check the original sender's in
 
 On the interactive site, select **Show CLI and MCP tabs** above the guide to see and copy the exact commands. The standalone CLI works independently of the marketplace. See [release compatibility](../reference/releases.md) for plugin version requirements.
 
-## Install the v2.16.0 CLI
+## Install the v2.17.1 CLI
 
-Already have the Go binary? Check `agent-bus --version --json` and skip to the exchange. Otherwise, use a fresh Bash or Zsh terminal on macOS or Linux with `curl`, `tar` and `shasum` installed. The commands below install the [v2.16.0 release](https://github.com/Helms-AI/agent-bus/releases/tag/v2.16.0) for this shell only on Intel/AMD 64-bit or Arm64.
+Already have the Go binary? Check `agent-bus --version --json` and skip to the exchange. Otherwise, use a fresh Bash or Zsh terminal on macOS or Linux with `curl`, `tar` and `shasum` installed. The commands below install the [v2.17.1 release](https://github.com/Helms-AI/agent-bus/releases/tag/v2.17.1) for this shell only on Intel/AMD 64-bit or Arm64.
 
 ```sh
 demo_bin=$(mktemp -d) && (
@@ -29,10 +29,10 @@ demo_bin=$(mktemp -d) && (
     arm64|aarch64) arch=arm64 ;;
     *) exit 1 ;;
   esac
-  archive="agent-bus_2.16.0_${os}_${arch}.tar.gz"
-  url=https://github.com/Helms-AI/agent-bus/releases/download/v2.16.0
+  archive="agent-bus_2.17.1_${os}_${arch}.tar.gz"
+  url=https://github.com/Helms-AI/agent-bus/releases/download/v2.17.1
   curl -fsSLO --proto '=https' "$url/checksums.txt" &&
-  echo 'aa50fc1ea2b9bfcde26d9d9e9a5f1d8ec7a7427eaedd4d2273a3ec16c4daa5f9  checksums.txt' | shasum -a 256 -c - &&
+  echo 'ec22386c7c581798f4a90f1f8306ef4aec916486b27b496862327fbfffc7cdf9  checksums.txt' | shasum -a 256 -c - &&
   curl -fsSLO --proto '=https' "$url/$archive" &&
   grep -F "  $archive" checksums.txt | shasum -a 256 -c - &&
   tar -xzf "$archive" agent-bus &&
@@ -40,7 +40,7 @@ demo_bin=$(mktemp -d) && (
 ) && export PATH="$demo_bin:$PATH"
 ```
 
-Look for two `OK` lines and `"version": "2.16.0"`. The first check pins the SHA-256 digest of the release checksum file. The second verifies the archive before extraction. Stop on either failure.
+Look for two `OK` lines and `"version": "2.17.1"`. The first check pins the SHA-256 digest of the release checksum file. The second verifies the archive before extraction. Stop on either failure.
 
 ## Exchange two messages
 
@@ -95,6 +95,7 @@ For each `tools/call`, check for a JSON-RPC error or `result.isError` before par
 
 - **Wrong version or missing command.** Run `command -v agent-bus` in the terminal used for installation. Check the download and both digests before retrying.
 - **Empty inbox.** Inside the example, insert `bus beta config explain` and `bus alpha config explain` after initialization. Both should show the same root and `routes=[local]`. Keep each agent's session ID stable across calls.
+- **Failed or partial delivery (exit 4).** Check stderr for the failing route. Correct the cause and run the printed `agent-bus retry` command in the same profile. A fresh send can create a duplicate. With `--json`, inspect `failed`.
 - **Wrong recipient.** Compare `bus beta identity ensure` with `bus alpha identity list`. If several sessions share a name, target the intended session address.
 - **Local configuration error.** Run `bus alpha doctor --offline --json` inside the example. Keep diagnostic output private because it may include local paths and identity details.
 

@@ -6,13 +6,13 @@ status: stable
 tags: [service, setup, security, secrets, updater, doctor, hooks, v2.14]
 generated:
   by: antigravity/2.3.0
-  at: "2026-12-22T16:00:00Z"
-stale_after: "2027-06-22T16:00:00Z"
+  at: "2026-12-23T14:05:00Z"
+stale_after: "2027-03-23T14:05:00Z"
 ---
 
 # Service Lifecycle, Setup & Security
 
-The v2.16.0 Go CLI can use a local filesystem, manage a background service or connect to an existing broker. This guide covers setup, configuration, secret handling, diagnostics and signed updates.
+The v2.17.1 Go CLI can use a local filesystem, manage a background service or connect to an existing broker. This guide covers setup, configuration, secret handling, diagnostics and signed updates.
 
 ## 1. Setup and mode selection
 
@@ -100,7 +100,7 @@ Give each session its own `AGENT_BUS_SESSION_ID`. A fixed value keeps the addres
 
 Explicit flags win over the profile. The profile wins over inherited variables, so a session started inside another session’s terminal does not take its identity. This covers the profile’s `agent` field as well as its `env` block. Set a name to `null` to remove an inherited variable.
 
-If the profile names no agent, an inherited `AGENT_BUS_AGENT` still applies and `agent-bus doctor` warns about it. tmux passes its global environment to every session, so check `tmux show-environment -g` when sessions share a name.
+If the profile names no agent, an inherited `AGENT_BUS_AGENT` still applies and `agent-bus doctor` warns about it. tmux passes its global environment to every session, so check `tmux show-environment -g AGENT_BUS_AGENT` when sessions share a name.
 
 The agent name is part of a mailbox’s identity. If you change it for an existing session, the session gets a new address. To keep the old address, also set `AGENT_BUS_ADDRESS` to it.
 
@@ -131,11 +131,11 @@ Secrets are **hard-blocked** (`secret_detected`) before persistence or transport
 - Outbound and inbound message `subject`, `body`, and **`refs[]`** (`v2.2.7+`, emitting `message.secret_blocked`)
 - Room creation and updates across `purpose`, `subject`, and **`refs[]`** (`v2.2.7+`, emitting `room.secret_blocked`)
 - Human `operator` display name and email fields (`v2.3.0+`)
-- External NATS URLs supplied to MCP `setup_configure` or `service_control`. The v2.16.0 CLI `setup` lacks this MCP check. Embedded credentials could be written to disk or displayed in setup output.
+- External NATS URLs supplied to MCP `setup_configure` or `service_control`. The v2.17.1 CLI `setup` lacks this MCP check. Embedded credentials could be written to disk or displayed in setup output.
 
 ### When a scanner does not answer
 
-The Go runtime on `main` distinguishes a failed scan from a detected secret. The v2.16.0 runtime lacks this separate error code.
+The Go runtime since v2.17.0 distinguishes a failed scan from a detected secret. The v2.16.0 runtime lacks this separate error code.
 
 If a required `dlp-sanitizer` provider times out, crashes or returns an invalid verdict, the message is not sent. The `dlp_unavailable` error names the provider and its error code. The router emits `message.scan_unavailable`. Check the provider and retry the same submission once scanning works again. A failed scan cannot establish whether the message contains a secret.
 
@@ -158,7 +158,7 @@ agent-bus enroll exec -- agent-bus doctor  # Injects OS Keychain-enrolled creden
 The thin plugin (`plugins/agent-bus/hooks/`) wires two cross-harness lifecycle hooks for Claude Code (`hooks/claude.json`), OpenAI Codex (`hooks/codex.json`), and Google Antigravity (`hooks.json`):
 
 - **`SessionStart` (`hooks/session-start.mjs`):** Verifies the installed signed binary, runs first-run auto-setup if needed, reports connectivity (`agent-bus is ready and connected`), and surfaces actionable unread counts and cached update notices.
-- **`PreCompact` (`hooks/pre-compact.mjs`):** Runs read-only probes (8 seconds per probe in v2.16.0) for unhandled `needs=answer` questions and active claimed `records` leases, reminding the agent to preserve IDs/leases before context compaction.
+- **`PreCompact` (`hooks/pre-compact.mjs`):** Runs read-only probes (8 seconds per probe in v2.17.1) for unhandled `needs=answer` questions and active claimed `records` leases, reminding the agent to preserve IDs/leases before context compaction.
 
 ## 6. Ed25519-Verified Binary Updates
 

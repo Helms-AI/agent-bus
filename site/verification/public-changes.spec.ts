@@ -78,6 +78,10 @@ describe('public interface parity', () => {
     if (process.env.DOCS_RELEASE_CHECKSUM) {
       expect(guide).toContain(process.env.DOCS_RELEASE_CHECKSUM + '  checksums.txt');
     }
+    for (const page of ['reference/cli-and-mcp', 'getting-started/remote-connection', 'architecture/developer-integrations', 'architecture/web-ui']) {
+      const introduction = readFileSync(`../docs/${page}.md`, 'utf8').split('\n## ')[0];
+      expect(introduction, page).toContain(published);
+    }
     expect(guide).toContain(`${site.repository}/releases/download/${published}`);
     expect(guide).toContain(`archive="agent-bus_${published.slice(1)}_`);
     expect(releases).toContain(`${site.repository}/releases/tag/${published}`);

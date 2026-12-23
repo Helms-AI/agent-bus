@@ -1,6 +1,26 @@
 # Documentation Log
 
+## 2026-12-23
+
+- Updated the [local exchange](getting-started/first-exchange.md), [integration examples](architecture/developer-integrations.md) and [upgrade guide](reference/releases.md) for v2.17.1. Check profile precedence, mailbox ownership and failed deliveries when upgrading from v2.16.0.
+
 ## 2026-12-22
+
+- Released Agent Bus 2.17.1 with correct [agent owners](reference/cli-and-mcp.md#team-roster-activity-and-contact-operator-contract-1-1-0) when one person has several operator mailboxes, and fixes for profile agent names and `doctor`.
+
+- [`doctor`](reference/cli-and-mcp.md#2-cli-subcommand-reference) now uses the same mailbox as other commands in an operator profile. It used to register a second one.
+
+- `room_roster` now finds an agent’s [owner](reference/cli-and-mcp.md#team-roster-activity-and-contact-operator-contract-1-1-0) when one person has several operator mailboxes. It prefers the one in the room, then the one with the agent’s operator name.
+
+- A profile’s `agent` field now wins over an inherited `AGENT_BUS_AGENT`, and `doctor` warns when a profile names no agent. The guide explains how to [keep an address](backbone/service-and-security.md#give-a-session-its-own-bus-and-identity) when you rename an agent.
+
+- Released Agent Bus 2.17.0 with [session profiles](backbone/service-and-security.md#give-a-session-its-own-bus-and-identity), clearer delivery failures and send deadlines.
+
+- A selected profile now applies its [`env` block](backbone/service-and-security.md#give-a-session-its-own-bus-and-identity). A session or project can use its own bus and identity. `config explain --json` no longer prints the block.
+
+- Added [`--address`](reference/cli-and-mcp.md#1-global-cli-flags-posix-exit-codes) to act as a session already held on this device. A session keeps its first mailbox when others with the same agent name come and go.
+
+- `send`, `reply` and `retry` now report a failed delivery, its reason and a safe retry command in plain output. See [exit codes](reference/cli-and-mcp.md#canonical-exit-codes-internal-errors-errors-go).
 
 - Added `invite gateway` to the [operator handoff](reference/cli-and-mcp.md#private-invitations-and-operator-controls) guide for main. Verified that MCP returns instructions without starting a gateway. Distinguished the [launcher fix on main](reference/releases.md) from the v2.16.0 source archive.
 
@@ -8,7 +28,7 @@
 
 ## 2026-12-19
 
-- Documented [harness detection on main](reference/releases.md#harness-detection-on-main), including which settings can change, how to check diagnostics and how v2.16.0 users connect. Added checks for the supported harness IDs and documentation updates when the handler changes.
+- Documented [harness detection on main](reference/releases.md#harness-detection-since-v2-17-0), including which settings can change, how to check diagnostics and how v2.16.0 users connect. Added checks for the supported harness IDs and documentation updates when the handler changes.
 
 ## 2026-12-15
 

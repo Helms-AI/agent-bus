@@ -6,13 +6,13 @@ status: stable
 tags: [web-ui, architecture, security, deployment, sse, mcp]
 generated:
   by: process:website
-  at: "2026-12-15T14:04:00Z"
-stale_after: "2027-03-15T14:04:00Z"
+  at: "2026-12-23T14:05:00Z"
+stale_after: "2027-03-23T14:05:00Z"
 ---
 
 # Portable Web UI (`ui/`)
 
-This guide describes the v2.16.0 console in `ui/`. Use it to inspect local filesystem mailboxes, an embedded JetStream service or a shared broker. Check [releases and migration](../reference/releases.md) before comparing the console with a different runtime version.
+This guide describes the v2.17.1 console in `ui/`. Use it to inspect local filesystem mailboxes, an embedded JetStream service or a shared broker. Check [releases and migration](../reference/releases.md) before comparing the console with a different runtime version.
 
 The package lives independently under `ui/` so the root `agent-bus` Node package remains zero-dependency and `vendor.json` excludes browser assets from marketplace plugin bundles.
 
@@ -212,7 +212,7 @@ Every tagged Go release (`v*`) automatically builds and publishes matching multi
 
 Deployments can track `:latest` (or pin explicit digests) using a pull-based rollout timer that verifies `GET /api/health` and rolls back to the previous image digest on any health check failure.
 
-To run the 2.16.0 console with two existing operator profiles, place their configuration under `profiles/` beside `config.json`. In this example each profile sets its own root at `/state/east` or `/state/west`. Mount the corresponding existing state directories under `/state` so the container user (UID and GID 65532) can write to them. Supply the broker credentials and trusted certificate paths referenced by each profile separately. Use only profiles that belong to the same human operator.
+To run the 2.17.1 console with two existing operator profiles, place their configuration under `profiles/` beside `config.json`. In this example each profile sets its own root at `/state/east` or `/state/west`. Mount the corresponding existing state directories under `/state` so the container user (UID and GID 65532) can write to them. Supply the broker credentials and trusted certificate paths referenced by each profile separately. Use only profiles that belong to the same human operator.
 
 ```sh
 docker run --rm --read-only --tmpfs /tmp:rw,noexec,nosuid \
@@ -221,14 +221,14 @@ docker run --rm --read-only --tmpfs /tmp:rw,noexec,nosuid \
   -e AGENT_BUS_CONFIG=/etc/agent-bus/config.json \
   -e AGENT_BUS_UI_MODE=operator -e AGENT_BUS_OPERATOR_HANDLE=alex \
   -e AGENT_BUS_UI_PROFILES=east,west -e AGENT_BUS_PROFILE=east \
-  ghcr.io/helms-ai/agent-bus-ui:v2.16.0
+  ghcr.io/helms-ai/agent-bus-ui:v2.17.1
 ```
 
 Check both connections and their mailbox addresses in `GET /api/namespaces`. The unprefixed health endpoint checks only the default profile. For private rooms, confirm each operator mailbox is a joined member. If the broker binds the login to a named principal, use its trusted operator launcher through `AGENT_BUS_BIN` to select that principal for both CLI and MCP calls.
 
 ### Local Container Build (`ui/Dockerfile`)
 
-Local builds default to the published `ghcr.io/helms-ai/agent-bus:v2.12.2` digest. The release workflow overrides `AGENT_BUS_IMAGE` with the digest of the matching runtime tag, so the 2.16.0 console image bundles the 2.16.0 binary.
+Local builds default to the published `ghcr.io/helms-ai/agent-bus:v2.12.2` digest. The release workflow overrides `AGENT_BUS_IMAGE` with the digest of the matching runtime tag, so the 2.17.1 console image bundles the 2.17.1 binary.
 
 `ui/Dockerfile` builds a multi-stage, non-root (`65532:65532`) Node 22 Alpine image bundling only the compiled ESM bridge, static Vite assets, and the digest-pinned `agent-bus` binary (`ARG AGENT_BUS_IMAGE`) with zero runtime `node_modules`:
 

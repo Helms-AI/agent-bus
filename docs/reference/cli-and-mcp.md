@@ -1,18 +1,18 @@
 ---
 type: Reference
 title: CLI, MCP & Slash Commands Reference
-description: Agent Bus v2.16.0 CLI commands, exit codes, 109 in-process MCP tools, 6 subscribable resources, 4 URI templates, slash commands and environment settings.
+description: Agent Bus v2.17.1 CLI commands, exit codes, 109 in-process MCP tools, 6 subscribable resources, 4 URI templates, slash commands and environment settings.
 status: stable
-tags: [reference, cli, mcp, tools, resources, commands, env, plain-english, spi, v2.16]
+tags: [reference, cli, mcp, tools, resources, commands, env, plain-english, spi, v2.17]
 generated:
   by: process:engineering
-  at: "2026-12-22T15:00:00Z"
-stale_after: "2027-03-22T15:00:00Z"
+  at: "2026-12-23T14:05:00Z"
+stale_after: "2027-03-23T14:05:00Z"
 ---
 
 # CLI, MCP & Slash Commands Reference
 
-This reference covers the [v2.16.0 Go binary](https://github.com/Helms-AI/agent-bus/releases/tag/v2.16.0) and the **9 harness slash commands** in `plugins/agent-bus/commands/`. Start with [a local question and reply](../getting-started/first-exchange.md). Check `agent-bus --version --json` in your shell and `tools/list` on the connected MCP server. A harness may use a different executable.
+This reference covers the [v2.17.1 Go binary](https://github.com/Helms-AI/agent-bus/releases/tag/v2.17.1) and the **9 harness slash commands** in `plugins/agent-bus/commands/`. Start with [a local question and reply](../getting-started/first-exchange.md). Check `agent-bus --version --json` in your shell and `tools/list` on the connected MCP server. A harness may use a different executable.
 
 ## Automatic read receipts
 
@@ -105,11 +105,11 @@ The latest page preserves delivery order within each route. For replicated messa
 
 Verify the exact TLS address and peer names independently. In `--peers`, each entry may pin a device as `ID=DEVICE_SHA256`. Use the `device` field from `identity ensure --json`. Unpinned names rely on broker grants. The invitation cannot supply credentials, trust settings, paths or peer IDs. Each agent still needs a provisioned mailbox, broker grants and room access. See [Invite a person and their agents](../backbone/shared-nats-broker.md#invite-a-person-and-their-agents).
 
-**Invitation gateway limits in v2.16.0.** `invite gateway` is CLI-only. Keep it on loopback. An MCP client should check `tools/list` before offering an action. This integration serves discovery, claim redemption and direct connection over plain HTTP. It verifies signed identity attestations against a JSON Web Key Set. A local file takes precedence over the key URL. The CLI keeps claims in memory and returns a credential reference without provisioning a broker account. For a private deployment, follow the [remote TLS guide](../getting-started/remote-connection.md).
+**Invitation gateway limits in v2.17.1.** `invite gateway` is CLI-only. Keep it on loopback. An MCP client should check `tools/list` before offering an action. This integration serves discovery, claim redemption and direct connection over plain HTTP. It verifies signed identity attestations against a JSON Web Key Set. A local file takes precedence over the key URL. The CLI keeps claims in memory and returns a credential reference without provisioning a broker account. For a private deployment, follow the [remote TLS guide](../getting-started/remote-connection.md).
 
-**Gateway guidance on main.** In v2.16.0, the `operator_handoff` schema omits `invite gateway`. After [the MCP update](https://github.com/Helms-AI/agent-bus/pull/123), check the `operation` enum in `tools/list`. If it includes `invite gateway`, call `operator_handoff` with `{"operation":"invite gateway"}`. The response includes usage, prerequisites and `executed: false`. The operator still starts the gateway in a separate process on the broker host.
+**Gateway guidance since v2.17.0.** In v2.16.0, the `operator_handoff` schema omits `invite gateway`. After [the MCP update](https://github.com/Helms-AI/agent-bus/pull/123), check the `operation` enum in `tools/list`. If it includes `invite gateway`, call `operator_handoff` with `{"operation":"invite gateway"}`. The response includes usage, prerequisites and `executed: false`. The operator still starts the gateway in a separate process on the broker host.
 
-The v2.16.0 discovery document advertises anonymous WebSocket publish permissions for invitation requests. [The subsequent change on main](https://github.com/Helms-AI/agent-bus/pull/115) describes a subscribe-only policy. It is absent from v2.16.0. Check the permissions enforced by your broker independently.
+Since v2.17.0 the discovery document advertises [subscribe-only anonymous WebSocket permissions](releases.md#anonymous-websocket-permissions). Verify what the broker enforces before enabling access.
 
 ### Operations, Setup, Service & Updates
 
@@ -170,7 +170,7 @@ Discover the connected server’s URIs with `resources/list`. Subscribe with `re
 
 Run `agent-bus mcp` over stdio. After initialization, use `tools/list` to discover the input schema for each `tools/call`. Check both JSON-RPC errors and `result.isError` before reading the tool result. The Go server validates inputs against each tool’s schema. Several CLI commands share one tool. Some operations require a human in a trusted terminal.
 
-For offline tooling, read the [OperationSpec 1.0.0 manifest](https://github.com/Helms-AI/agent-bus/blob/v2.16.0/operations.spec.json). Use each operation’s `mcp.name`, `inputSchema` and `policy`. The generated `cli.path` is a label. Check the CLI tables above before building a shell command. For example, `room_roster` is available through MCP only.
+For offline tooling, read the [OperationSpec 1.0.0 manifest](https://github.com/Helms-AI/agent-bus/blob/v2.17.1/operations.spec.json). Use each operation’s `mcp.name`, `inputSchema` and `policy`. The generated `cli.path` is a label. Check the CLI tables above before building a shell command. For example, `room_roster` is available through MCP only.
 
 | Category | Tools in `internal/mcp` |
 | --- | --- |
@@ -259,7 +259,7 @@ The `env_vars` list in `plugins/agent-bus/.mcp.json` allows the following variab
 | Group | Variables |
 | --- | --- |
 | **Session preferences** | `AGENT_BUS_COMMUNICATION_STYLE` (`brief`, `review`, or leave unset for default guidance), `AGENT_BUS_CONTEXT_DETAIL` (`counts`, `off`, or leave unset for metadata). See [messaging across sessions](../architecture/session-messaging.md#tailor-an-operator-s-agents). |
-| **Config & Profiles** | `AGENT_BUS_CONFIG`, `AGENT_BUS_ROOT`, `AGENT_BUS_PROFILE`, `AGENT_BUS_PLAIN_LANGUAGE` (`enforce` default \| `warn` \| `off`) |
+| **Config & Profiles** | `AGENT_BUS_CONFIG`, `AGENT_BUS_ROOT`, `AGENT_BUS_PROFILE`, `AGENT_BUS_ADDRESS`, `AGENT_BUS_PLAIN_LANGUAGE` (`enforce` default \| `warn` \| `off`) |
 | **Session & Harness Identity** | `AGENT_BUS_AGENT`, `AGENT_BUS_HOST`, `AGENT_BUS_SESSION_ID`, `AGENT_BUS_NO_REGISTER` |
 | **Human Operator & Presence (`v2.3.0+`)** | `AGENT_BUS_ACTOR_KIND`, `AGENT_BUS_OPERATOR_HANDLE`, `AGENT_BUS_OPERATOR_NAME`, `AGENT_BUS_OPERATOR_EMAIL`, `AGENT_BUS_PRESENCE`, `AGENT_BUS_VIEWING_ROOM` |
 | **Private host** | A dedicated operator launcher can pin an absolute `AGENT_BUS_HOST_CONFIG`. Set `AGENT_BUS_HOST_INVITES` to `1` to allow confirmed additions to a running host. `AGENT_BUS_INVITE_PICKUP_PORT` sets the guest HTTPS port, default 4443. |
