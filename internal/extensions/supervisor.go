@@ -1422,6 +1422,18 @@ func (s *ExtensionSupervisor) handleControlMessage(msg *nats.Msg) {
 		return
 	}
 	if !exists && op != "dlq_purge" {
+		// Another node may still run the extension, so stay silent unless the registry says that it is gone.
+		// Without this answer, the caller would wait for the whole RPC timeout.
+		if op != "restart" && op != "unquarantine" {
+			return
+		}
+		recCtx, recCancel := context.WithTimeout(s.lifeContext(context.Background()), 5*time.Second)
+		defer recCancel()
+		if latest, err := s.pkgStore.GetRecord(recCtx, name); err != nil || latest != nil {
+			return
+		}
+		raw, _ := json.Marshal(map[string]any{"ok": false, "action": op, "code": "not_found", "error": "extension " + name + " is not installed"})
+		_ = msg.Respond(raw)
 		return
 	}
 

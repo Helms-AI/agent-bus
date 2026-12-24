@@ -592,6 +592,15 @@ func TestExtensionSupervisorRestartUsesLongLivedContextAndNotFoundOnUninstalled(
 			t.Fatalf("expected ok=false code=not_found for %s on uninstalled extension, got %+v", op, res)
 		}
 	}
+	// A worker that the background reconcile removed first must get the same answer, not silence until the timeout.
+	for _, op := range []string{"restart", "unquarantine"} {
+		askCtx, askCancel := context.WithTimeout(ctx, 3*time.Second)
+		res, err := ControlExtension(askCtx, js, "suptest", "gone-ext", op, nil)
+		askCancel()
+		if err != nil || res["ok"] != false || res["code"] != "not_found" {
+			t.Fatalf("%s on an extension without a worker or a record: res=%+v err=%v", op, res, err)
+		}
+	}
 }
 
 func TestExtensionSupervisorBlueGreenRollbackFidelityAndProbeHealth(t *testing.T) {

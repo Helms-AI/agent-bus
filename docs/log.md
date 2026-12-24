@@ -4,6 +4,8 @@
 
 - Added [room archives](backbone/room-archive.md). The authority can save closed rooms in a folder or an S3 bucket and then remove their messages from the live log. `agent-bus nats archived-room` reads a saved room.
 
+- Restarting or releasing an extension that is no longer installed now answers `not_found` at once. Before, the caller could wait 15 seconds for a timeout.
+
 ## 2026-12-22
 
 - Released Agent Bus 2.17.1 with correct [agent owners](reference/cli-and-mcp.md#team-roster-activity-and-contact-operator-contract-110) when one person has several operator mailboxes, and fixes for profile agent names and `doctor`.
