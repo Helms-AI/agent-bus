@@ -12,6 +12,7 @@ import (
 	"github.com/Helms-AI/agent-bus/internal/errors"
 	"github.com/Helms-AI/agent-bus/internal/roomarchive"
 	"github.com/Helms-AI/agent-bus/internal/secrets"
+	"github.com/Helms-AI/agent-bus/internal/storage"
 )
 
 const (
@@ -77,13 +78,14 @@ func (a *Authority) CleanRooms(ctx context.Context, now time.Time) error {
 	if len(due) == 0 {
 		return nil
 	}
-	if err := a.logAllowsRemoval(ctx); err != nil {
+	log, err := a.logAllowsRemoval(ctx)
+	if err != nil {
 		return err
 	}
 	slices.Sort(due)
 	var failed []string
 	for _, name := range due {
-		n, err := a.cleanRoom(ctx, name)
+		n, err := a.cleanRoom(ctx, name, log)
 		if err != nil {
 			failed = append(failed, name+": "+err.Error())
 		} else if n > 0 {
@@ -96,30 +98,32 @@ func (a *Authority) CleanRooms(ctx context.Context, now time.Time) error {
 	return nil
 }
 
-func (a *Authority) logAllowsRemoval(ctx context.Context) error {
+// logAllowsRemoval returns the identity of the event log when messages can leave it.
+func (a *Authority) logAllowsRemoval(ctx context.Context) (string, error) {
 	var info struct {
-		Config *struct {
+		Created time.Time `json:"created"`
+		Config  *struct {
 			DenyDelete bool `json:"deny_delete"`
 		} `json:"config"`
 	}
 	if err := a.askLog(ctx, "INFO", nil, &info); err != nil {
-		return err
+		return "", err
 	}
-	if info.Config == nil {
-		return errors.New("bad_response", "the event log did not report its settings")
+	if info.Config == nil || info.Created.IsZero() {
+		return "", errors.New("bad_response", "the event log did not report its settings")
 	}
 	if info.Config.DenyDelete {
-		return errors.New("log_permanent", "the event log "+a.paths.Stream+" never allows removal. Use a new namespace with removable_log: true")
+		return "", errors.New("log_permanent", "the event log "+a.paths.Stream+" never allows removal. Use a new namespace with removable_log: true")
 	}
-	return nil
+	return storage.LogID(a.paths.Stream, info.Created), nil
 }
 
-func (a *Authority) cleanRoom(ctx context.Context, name string) (int, error) {
+func (a *Authority) cleanRoom(ctx context.Context, name, log string) (int, error) {
 	_, store, ok := a.opts.RoomArchive.For(name)
 	if !ok {
 		return 0, nil
 	}
-	rec := roomarchive.Record{Namespace: a.paths.Namespace}
+	rec := roomarchive.Record{Namespace: a.paths.Namespace, Log: log}
 	a.mu.RLock()
 	ent := a.rooms[name]
 	rec.Room = ent.room

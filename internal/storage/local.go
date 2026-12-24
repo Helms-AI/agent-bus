@@ -1,45 +1,49 @@
-package roomarchive
+package storage
 
 import (
-	"bytes"
 	"context"
 	stderrors "errors"
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
+	"strings"
 
 	"github.com/Helms-AI/agent-bus/internal/errors"
 )
 
-// folder keeps archives as files that only the authority's own user can read.
-type folder struct{ root string }
+// unfinished marks a file that is still being written.
+const unfinished = ".saving-"
 
-func newFolder(settings map[string]any, _ map[string]string) (Store, error) {
+// local keeps files in a folder that only its own user can read.
+type local struct{ root string }
+
+func newLocal(settings map[string]any, _ map[string]string) (Store, error) {
 	root, _ := settings["path"].(string)
 	if !filepath.IsAbs(root) {
 		return nil, errors.New("bad_config", "path must be an absolute folder")
 	}
-	return folder{root: filepath.Clean(root)}, nil
+	return local{root: filepath.Clean(root)}, nil
 }
 
-func (f folder) Read(_ context.Context, key string) ([]byte, error) {
+func (f local) Read(_ context.Context, key string) ([]byte, error) {
 	data, err := os.ReadFile(filepath.Join(f.root, filepath.FromSlash(key)))
 	if stderrors.Is(err, fs.ErrNotExist) {
 		return nil, ErrNotFound
 	}
 	if err != nil {
-		return nil, errors.Wrap("archive_unavailable", "read the archive folder", err)
+		return nil, errors.Wrap("storage_unavailable", "read the storage folder", err)
 	}
 	return data, nil
 }
 
-func (f folder) Save(ctx context.Context, key string, data []byte) error {
-	fail := func(err error) error { return errors.Wrap("archive_unavailable", "write the archive folder", err) }
+func (f local) Save(ctx context.Context, key string, data []byte) error {
+	fail := func(err error) error { return errors.Wrap("storage_unavailable", "write the storage folder", err) }
 	file := filepath.Join(f.root, filepath.FromSlash(key))
 	if err := os.MkdirAll(filepath.Dir(file), 0o700); err != nil {
 		return fail(err)
 	}
-	tmp, err := os.CreateTemp(filepath.Dir(file), ".saving-*")
+	tmp, err := os.CreateTemp(filepath.Dir(file), unfinished+"*")
 	if err != nil {
 		return fail(err)
 	}
@@ -74,13 +78,22 @@ func syncDir(dir string) error {
 	return nil
 }
 
-func sameOrConflict(ctx context.Context, s Store, key string, data []byte) error {
-	held, err := s.Read(ctx, key)
-	if err != nil {
+func (f local) List(ctx context.Context, folder string) ([]string, error) {
+	var keys []string
+	err := filepath.WalkDir(filepath.Join(f.root, filepath.FromSlash(folder)), func(file string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if d.IsDir() || strings.HasPrefix(d.Name(), unfinished) {
+			return ctx.Err()
+		}
+		key, err := filepath.Rel(f.root, file)
+		keys = append(keys, filepath.ToSlash(key))
 		return err
+	})
+	if err != nil && !stderrors.Is(err, fs.ErrNotExist) {
+		return nil, errors.Wrap("storage_unavailable", "list the storage folder", err)
 	}
-	if !bytes.Equal(held, data) {
-		return errors.New("archive_conflict", "another archive already has this key")
-	}
-	return nil
+	slices.Sort(keys)
+	return keys, nil
 }

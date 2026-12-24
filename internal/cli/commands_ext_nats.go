@@ -539,15 +539,18 @@ func resolveNatsConfigFromContext(ctx context.Context, rt *Runtime, flags Parsed
 
 func cmdNats(ctx context.Context, rt *Runtime, rest []string, flags ParsedFlags) error {
 	if len(rest) == 0 {
-		return buserr.New("usage", "usage: agent-bus nats <serve|provision|provision-mailbox|grants|archived-room> ...")
+		return buserr.New("usage", "usage: agent-bus nats <serve|provision|provision-mailbox|grants|archived-room|backup|backups|backup-key|restore> ...")
 	}
 	sub := rest[0]
 	args := rest[1:]
 
 	switch sub {
+	case "backup", "backups", "backup-key", "restore":
+		return cmdBackup(ctx, rt, sub, args, flags)
+
 	case "archived-room":
 		if len(args) != 1 {
-			return buserr.New("usage", "usage: agent-bus nats archived-room <room>")
+			return buserr.New("usage", "usage: agent-bus nats archived-room <room> [--log LOG]")
 		}
 		cc, bc, err := resolveNatsConfigFromContext(ctx, rt, flags)
 		if err != nil {
@@ -568,7 +571,7 @@ func cmdNats(ctx context.Context, rt *Runtime, rest []string, flags ParsedFlags)
 		if !ok {
 			return buserr.New("bad_config", "no rooms.archive rule matches "+args[0])
 		}
-		rec, err := roomarchive.Load(ctx, store, cc.Namespace, args[0])
+		rec, err := roomarchive.Load(ctx, store, cc.Namespace, args[0], flags.Str("log"))
 		if err != nil {
 			return err
 		}
