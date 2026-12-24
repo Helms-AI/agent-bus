@@ -103,9 +103,29 @@ var operatorGuides = map[string]handoffGuide{
 		MCP:          "Use identity_ensure to share only the public device fingerprint.",
 	},
 	"nats archived-room": {
-		Usage:        "agent-bus nats archived-room ROOM [--json]",
+		Usage:        "agent-bus nats archived-room ROOM [--log LOG] [--json]",
 		Prerequisite: "Run on the authority host, where the archive keys are. The output holds the whole conversation, so share it only with people who may read the room.",
 		MCP:          "Use room_show to confirm that the room is closed.",
+	},
+	"nats backup": {
+		Usage:        "agent-bus nats backup [--json]",
+		Prerequisite: "Run on the computer that runs Agent Bus. Set storage and backup in its configuration first. Schedule the command, and make sure that somebody hears about a failure.",
+		MCP:          "Use service_status to confirm that the bus runs.",
+	},
+	"nats backup-key": {
+		Usage:        "agent-bus nats backup-key FILE",
+		Prerequisite: "Run on the computer where the private key will stay, not on the one that runs Agent Bus. Nobody can open a backup without this key. Never share it in a chat.",
+		MCP:          "Only the public key belongs in the configuration.",
+	},
+	"nats backups": {
+		Usage:        "agent-bus nats backups [--namespace NS] [--json]",
+		Prerequisite: "Run where the storage keys are.",
+		MCP:          "Use service_status to see which namespace the bus serves.",
+	},
+	"nats restore": {
+		Usage:        "agent-bus nats restore --key FILE --into FOLDER [--snapshot NAME] [--namespace NS] [--json]",
+		Prerequisite: "Choose a new folder. The command never changes a running bus. The restored folder holds private keys and conversations.",
+		MCP:          "Use service_status after the restored bus starts.",
 	},
 	"nats serve": {
 		Usage:        "agent-bus nats serve <adapter>",

@@ -14,21 +14,23 @@ import (
 	agentbusv2 "github.com/Helms-AI/agent-bus/internal/gen/agentbus/v2"
 	"github.com/Helms-AI/agent-bus/internal/natsutil"
 	"github.com/Helms-AI/agent-bus/internal/roomarchive"
+	"github.com/Helms-AI/agent-bus/internal/storage"
 	"github.com/Helms-AI/agent-bus/internal/wire"
 )
 
 type brokenStore struct{}
 
 func (brokenStore) Save(context.Context, string, []byte) error {
-	return buserr.New("archive_unavailable", "store is down")
+	return buserr.New("storage_unavailable", "store is down")
 }
-func (brokenStore) Read(context.Context, string) ([]byte, error) { return nil, roomarchive.ErrNotFound }
+func (brokenStore) List(context.Context, string) ([]string, error) { return nil, nil }
+func (brokenStore) Read(context.Context, string) ([]byte, error)   { return nil, storage.ErrNotFound }
 
 type cleanupFixture struct {
 	t     *testing.T
 	js    *natsutil.JSClient
 	opts  Options
-	store roomarchive.Store
+	store storage.Store
 	a     *Authority
 }
 
@@ -42,7 +44,7 @@ func newCleanupFixture(t *testing.T, removable bool) *cleanupFixture {
 		t.Fatal(err)
 	}
 	t.Cleanup(js.Close)
-	store, err := roomarchive.Providers["folder"](map[string]any{"path": t.TempDir()}, nil)
+	store, err := storage.Providers["local"](map[string]any{"path": t.TempDir()}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -52,8 +54,8 @@ func newCleanupFixture(t *testing.T, removable bool) *cleanupFixture {
 	return f
 }
 
-func (f *cleanupFixture) use(s roomarchive.Store) {
-	policy := &roomarchive.Policy{Stores: map[string]roomarchive.Store{"main": s},
+func (f *cleanupFixture) use(s storage.Store) {
+	policy := &roomarchive.Policy{Stores: map[string]storage.Store{"main": s},
 		Rules: []roomarchive.Rule{{Rooms: "ticket-*", Store: "main", Keep: 24 * time.Hour}}}
 	f.opts.RoomArchive = policy
 	if f.a != nil {
@@ -164,7 +166,7 @@ func TestCleanRoomsArchivesThenRemovesOnlyClosedRoomsThatAreDue(t *testing.T) {
 			t.Errorf("message %d in the log = %v, want %v", seq, got, want)
 		}
 	}
-	rec, err := roomarchive.Load(t.Context(), f.store, "cleanup", "ticket-1")
+	rec, err := roomarchive.Load(t.Context(), f.store, "cleanup", "ticket-1", "")
 	if err != nil || len(rec.Messages) != 2 || rec.Messages[0].Envelope.Body != "Start with the card" || len(rec.Members) != 2 {
 		t.Fatalf("archive = %+v, %v", rec, err)
 	}
@@ -209,7 +211,11 @@ func TestCleanRoomsContinuesAfterAnInterruption(t *testing.T) {
 	f.post("lead", "ticket-1", "builder", "ticket-1", "One")
 	_, second := f.post("lead", "ticket-1", "builder", "ticket-1", "Two")
 	f.close("ticket-1")
-	rec := roomarchive.Record{Namespace: "cleanup", Room: *f.a.execLookup("lead", "ticket-1")}
+	log, err := f.a.logAllowsRemoval(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	rec := roomarchive.Record{Namespace: "cleanup", Log: log, Room: *f.a.execLookup("lead", "ticket-1")}
 	for _, r := range f.a.outboxes["lead"] {
 		rec.Messages = append(rec.Messages, roomarchive.Message{Seq: r.seq, Envelope: r.envelope})
 	}
@@ -226,7 +232,7 @@ func TestCleanRoomsContinuesAfterAnInterruption(t *testing.T) {
 	if err := f.a.CleanRooms(t.Context(), time.Now().Add(48*time.Hour)); err != nil || f.inLog(second) {
 		t.Fatalf("the rest stayed: %v", err)
 	}
-	if got, err := roomarchive.Load(t.Context(), f.store, "cleanup", "ticket-1"); err != nil || len(got.Messages) != 2 {
+	if got, err := roomarchive.Load(t.Context(), f.store, "cleanup", "ticket-1", ""); err != nil || len(got.Messages) != 2 {
 		t.Fatalf("the archive lost a message: %+v, %v", got, err)
 	}
 }
@@ -239,7 +245,7 @@ func TestCleanRoomsReportsAPermanentLog(t *testing.T) {
 	if err := f.a.CleanRooms(t.Context(), time.Now().Add(48*time.Hour)); !buserr.HasCode(err, "log_permanent") || !f.inLog(seq) {
 		t.Fatalf("error = %v", err)
 	}
-	if _, err := roomarchive.Load(t.Context(), f.store, "cleanup", "ticket-1"); !buserr.HasCode(err, "archive_not_found") {
+	if _, err := roomarchive.Load(t.Context(), f.store, "cleanup", "ticket-1", ""); !buserr.HasCode(err, "archive_not_found") {
 		t.Fatalf("a permanent log must not start an archive: %v", err)
 	}
 }

@@ -12,6 +12,7 @@ import (
 	"github.com/Helms-AI/agent-bus/internal/adapters"
 	"github.com/Helms-AI/agent-bus/internal/envelope"
 	"github.com/Helms-AI/agent-bus/internal/roomarchive"
+	"github.com/Helms-AI/agent-bus/internal/storage"
 )
 
 func TestArchivedRoomCommandReadsTheConfiguredStore(t *testing.T) {
@@ -19,9 +20,9 @@ func TestArchivedRoomCommandReadsTheConfiguredStore(t *testing.T) {
 	config, err := json.Marshal(map[string]any{
 		"agent":    "lead",
 		"adapters": map[string]any{"nats": map[string]any{"type": "nats", "servers": []string{"nats://127.0.0.1:1"}, "namespace": "city"}},
+		"storage":  map[string]any{"main": map[string]any{"provider": "local", "path": kept}},
 		"rooms": map[string]any{"archive": map[string]any{
-			"stores": map[string]any{"main": map[string]any{"provider": "folder", "path": kept}},
-			"rules":  []any{map[string]any{"rooms": "ticket-*", "store": "main", "keep_days": 7}},
+			"rules": []any{map[string]any{"rooms": "ticket-*", "store": "main", "keep_days": 7}},
 		}},
 	})
 	if err != nil {
@@ -30,7 +31,7 @@ func TestArchivedRoomCommandReadsTheConfiguredStore(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(root, "config.json"), config, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	store, err := roomarchive.Providers["folder"](map[string]any{"path": kept}, nil)
+	store, err := storage.Providers["local"](map[string]any{"path": kept}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -39,7 +40,7 @@ func TestArchivedRoomCommandReadsTheConfiguredStore(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := roomarchive.Keep(t.Context(), store, roomarchive.Record{Namespace: "city", Room: adapters.Room{Name: room},
+	if err := roomarchive.Keep(t.Context(), store, roomarchive.Record{Namespace: "city", Log: "log-1", Room: adapters.Room{Name: room},
 		Messages: []roomarchive.Message{{Seq: 9, Envelope: message}}}); err != nil {
 		t.Fatal(err)
 	}
