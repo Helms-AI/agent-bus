@@ -45,6 +45,29 @@ var operatorGuides = map[string]handoffGuide{
 		Prerequisite: "Run on the broker host in a separate supervised process. Keep the listener on loopback or behind TLS. Review each allowed principal before starting it.",
 		MCP:          "Use invite_status to check a guest after they join.",
 	},
+	"live serve": {
+		Usage:        "agent-bus live serve [--listen HOST:PORT] [--tls-cert PEM --tls-key PEM | --behind-proxy] [--allow-origin HOST]",
+		Prerequisite: "Run on the bus host in a separate supervised process. Keep the listener on loopback or behind TLS. Create one pass for each agent first.",
+		MCP:          "Use room_members to check which connected agents joined a room.",
+	},
+	"live allow": {
+		Usage:        "agent-bus live allow --agent ID --room ROOM[,ROOM] [--direct] [--ttl 24h]",
+		Prerequisite: "Choose the fewest rooms the agent needs. The pass is shown once. Give it to the agent through a private channel, never in a chat.",
+		MCP:          "Use room_invite to admit the agent to a private room after its first connection.",
+	},
+	"live list": {
+		Usage:        "agent-bus live list [--json]",
+		Prerequisite: "Run on the bus host. The list shows pass IDs, rooms and expiry times, never the passes.",
+	},
+	"live renew": {
+		Usage:        "agent-bus live renew PASS_ID [--ttl 24h]",
+		Prerequisite: "Confirm that the agent still needs its rooms. The old pass stops working and the new one is shown once.",
+	},
+	"live revoke": {
+		Usage:        "agent-bus live revoke PASS_ID",
+		Prerequisite: "Confirm the pass ID with live list. The agent is disconnected within seconds.",
+		MCP:          "Use identity_lookup to check the intended agent.",
+	},
 	"enroll approve": {
 		Usage:        "agent-bus enroll approve <fingerprint words> [--in <request file>] [--out <grant file>]",
 		Prerequisite: "A configured approver must verify the requester and fingerprint independently, then type the words in a trusted terminal. Keep grant files private.",

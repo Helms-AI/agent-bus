@@ -71,6 +71,7 @@ func TestCLIParity(t *testing.T) {
 	groups := map[string]dispatch{
 		"config":        {"../cli/commands_core.go", "cmdConfig", "rest[0]"},
 		"invite":        {"../cli/commands_invite.go", "cmdInvite", "args[0]"},
+		"live":          {"../cli/commands_live.go", "cmdLive", "verb"},
 		"identity":      {"../cli/commands_identity.go", "cmdIdentity", "sub"},
 		"room":          {"../cli/commands_room_records.go", "cmdRoom", "sub"},
 		"records":       {"../cli/commands_room_records.go", "cmdRecords", "sub"},
@@ -125,7 +126,7 @@ func TestCLIParity(t *testing.T) {
 				t.Error("empty tools/list")
 			}
 		case "host", "mcp", "identity export-binding", "enroll approve", "enroll revoke", "enroll auto-release",
-			"enroll exec", "invite gateway", "nats serve", "service run", "spi exec", "spi serve", "spi watch-events":
+			"enroll exec", "invite gateway", "live serve", "live allow", "live list", "live renew", "live revoke", "nats serve", "service run", "spi exec", "spi serve", "spi watch-events":
 			verify(command, "operator_handoff", "operation", command)
 		case "service install", "service start", "service stop", "service restart", "service uninstall":
 			verify(command, "service_control", "action", strings.TrimPrefix(command, "service "))

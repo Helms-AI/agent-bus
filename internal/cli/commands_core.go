@@ -59,6 +59,11 @@ Protocol, Enrollment & Backbone:
     Supply --peers with trusted IDs or ID=DEVICE_SHA256 pairs.
     Broker grants and room membership require separate approval.
 
+Live connections for agents:
+  live allow --agent ID --room ROOM[,ROOM] [--direct] [--ttl 24h]
+  live serve [--listen HOST:PORT] [--tls-cert PEM --tls-key PEM | --behind-proxy] [--allow-origin HOST]
+  live list | live renew PASS_ID [--ttl 24h] | live revoke PASS_ID
+
 Operations & Runtime:
   mcp | setup | init | doctor | config explain | status | pause | resume | compact | spi <exec|serve|watch-events|register|unregister|status>
   service <install|start|stop|restart|status|logs|uninstall|run>
@@ -102,7 +107,7 @@ func Run(ctx context.Context, argv []string, rt Runtime) int {
 		return rt.fail(flags, err)
 	}
 
-	listening := cmd == "host" || cmd == "wait" || cmd == "watch" || (cmd == "spi" && len(rest) > 0 && rest[0] == "watch-events")
+	listening := cmd == "host" || cmd == "wait" || cmd == "watch" || (cmd == "live" && len(rest) > 0 && rest[0] == "serve") || (cmd == "spi" && len(rest) > 0 && rest[0] == "watch-events")
 	if listening {
 		var stop context.CancelFunc
 		ctx, stop = signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
@@ -128,6 +133,8 @@ func Run(ctx context.Context, argv []string, rt Runtime) int {
 		err = cmdInit(&rt, flags)
 	case "invite":
 		err = cmdInvite(ctx, &rt, rest, flags)
+	case "live":
+		err = cmdLive(ctx, &rt, rest, flags)
 	case "doctor":
 		code, err = cmdDoctor(ctx, &rt, flags)
 	case "config":

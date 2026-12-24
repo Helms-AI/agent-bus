@@ -194,6 +194,8 @@ var boolFlagSet = map[string]bool{
 	"transport-only":    true,
 	"bridge":            true,
 	"write":             true,
+	"direct":            true,
+	"behind-proxy":      true,
 }
 
 // parseCLIArgs splits argv into positional args and parsed GNU flags, supporting `--` stop sentinel.
