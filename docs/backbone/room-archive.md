@@ -5,7 +5,7 @@ description: Save closed rooms in a folder or an S3 bucket such as Cloudflare R2
 status: draft
 tags: [nats, jetstream, rooms, archive, retention, r2, s3]
 generated:
-  by: claude-code
+  by: process:engineering
   at: "2026-12-24T07:45:00Z"
 stale_after: "2027-06-24T07:45:00Z"
 ---
