@@ -4843,6 +4843,7 @@
               "identity export-binding",
               "invite gateway",
               "mcp",
+              "nats archived-room",
               "nats serve",
               "service run",
               "spi exec",

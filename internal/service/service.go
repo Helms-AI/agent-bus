@@ -39,6 +39,7 @@ import (
 	"github.com/Helms-AI/agent-bus/internal/identity"
 	"github.com/Helms-AI/agent-bus/internal/natsutil"
 	"github.com/Helms-AI/agent-bus/internal/protocol"
+	"github.com/Helms-AI/agent-bus/internal/roomarchive"
 	"github.com/Helms-AI/agent-bus/internal/secrets"
 	"github.com/Helms-AI/agent-bus/internal/spi"
 	"github.com/Helms-AI/agent-bus/internal/tlsutil"
@@ -988,6 +989,10 @@ func Run(ctx context.Context, opts Options, logOut io.Writer) error {
 			}
 		}
 	}
+	archive, archiveErr := roomarchive.PolicyFromConfig(svcCfg.Raw, opts.Env)
+	if archiveErr != nil {
+		logLine("WARNING: closed rooms are not archived: %s", secrets.ScrubText(archiveErr.Error()))
+	}
 	plPol := svcCfg.PlainLanguagePolicy()
 	auth, err := authority.New(js, authority.Options{
 		Client:          cc,
@@ -999,6 +1004,8 @@ func Run(ctx context.Context, opts Options, logOut io.Writer) error {
 		ProtocolRuntime: protoRT,
 		WireCodec:       svcCfg.WireCodec(),
 		PlainLanguage:   &plPol,
+		RoomArchive:     archive,
+		Logf:            logLine,
 		OnReady: func() {
 			readyOnce.Do(func() {
 				desc.UpdatedAt = time.Now().UTC().Format(time.RFC3339Nano)

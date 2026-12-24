@@ -36,7 +36,7 @@
     {
       "kind": "mcp",
       "name": "agent-bus",
-      "summary": "Agent Bus 2.17.1 has 109 tools, 6 subscribable resources and 4 URI templates. The operator SDK shares the Console’s MCP connection with room membership, mailbox disposition and team activity updates. Operator contract 1.1.0 groups agents under their verified operator, shows what each one is doing, finds operators to invite and messages an operator directly. Provision a guest and their agent, deliver a private invitation and verify room membership from chat. The optional gateway supports one-time pickup on a verified device."
+      "summary": "Agent Bus 2.17.1 has 109 tools, 6 subscribable resources and 4 URI templates. The operator SDK shares the Console’s MCP connection with room membership, mailbox disposition and team activity updates. Operator contract 1.1.0 groups agents under their verified operator, shows what each one is doing, finds operators to invite and messages an operator directly. Provision a guest and their agent, deliver a private invitation and verify room membership from chat. The optional gateway supports one-time pickup on a verified device. Closed rooms can move to a folder or an S3 bucket."
     },
     {
       "kind": "skill",

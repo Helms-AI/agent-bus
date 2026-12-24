@@ -29,6 +29,7 @@ import (
 	"github.com/Helms-AI/agent-bus/internal/natsutil"
 	"github.com/Helms-AI/agent-bus/internal/plainenglish"
 	"github.com/Helms-AI/agent-bus/internal/protocol"
+	"github.com/Helms-AI/agent-bus/internal/roomarchive"
 	"github.com/Helms-AI/agent-bus/internal/secrets"
 	"github.com/Helms-AI/agent-bus/internal/spi"
 	"github.com/Helms-AI/agent-bus/internal/wire"
@@ -49,6 +50,9 @@ type Options struct {
 	MaxPayloadBytes int
 	PlainLanguage   *plainenglish.Policy
 	OnReady         func()
+	// RoomArchive moves closed rooms out of the live log. Nil keeps every room.
+	RoomArchive *roomarchive.Policy
+	Logf        func(format string, args ...any)
 }
 
 type storedRow struct {
@@ -82,6 +86,7 @@ type Authority struct {
 	inboxes     map[string][]storedRow
 	outboxes    map[string][]storedRow
 	seenIDs     map[string]struct{}
+	repeats     map[string][]uint64 // log positions of repeated posts, by message ID
 	rooms       map[string]*roomEntry
 	bindings    map[string]string
 	lastProtoID string
@@ -132,6 +137,7 @@ func New(js *natsutil.JSClient, opts Options) (*Authority, error) {
 		inboxes:   make(map[string][]storedRow),
 		outboxes:  make(map[string][]storedRow),
 		seenIDs:   make(map[string]struct{}),
+		repeats:   make(map[string][]uint64),
 		rooms:     make(map[string]*roomEntry),
 		bindings:  make(map[string]string),
 	}, nil
@@ -396,6 +402,7 @@ func (a *Authority) applyTypedEventLocked(seq uint64, ev *agentbusv2.BackboneEve
 			env.Via = []string{}
 		}
 		if _, dup := a.seenIDs[env.ID]; dup {
+			a.repeats[env.ID] = append(a.repeats[env.ID], seq)
 			return
 		}
 		a.seenIDs[env.ID] = struct{}{}
@@ -458,8 +465,17 @@ func (a *Authority) Serve(ctx context.Context) error {
 		a.opts.OnReady()
 	}
 
+	cleaned := make(chan struct{})
+	go func() {
+		defer close(cleaned)
+		if a.opts.RoomArchive != nil {
+			a.cleanRoomsLoop(ctx)
+		}
+	}()
+
 	<-ctx.Done()
 	_ = sub.Unsubscribe()
+	<-cleaned
 	return a.Drain(5 * time.Second)
 }
 

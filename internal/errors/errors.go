@@ -111,6 +111,10 @@ var Catalog = map[string]Meta{
 
 	// config / setup
 	"ambiguous_rule":        def("ambiguous_rule", CategoryConfig, false),
+	"archive_conflict":      def("archive_conflict", CategoryConfig, false),
+	"archive_incomplete":    def("archive_incomplete", CategoryConfig, false),
+	"archive_invalid":       def("archive_invalid", CategoryConfig, false),
+	"log_permanent":         def("log_permanent", CategoryConfig, false),
 	"archive_unsupported":   def("archive_unsupported", CategoryConfig, false),
 	"auto_disabled":         def("auto_disabled", CategoryConfig, false),
 	"bad_adapter":           def("bad_adapter", CategoryConfig, false),
@@ -193,6 +197,7 @@ var Catalog = map[string]Meta{
 
 	// not_found
 	"no_pending_request": def("no_pending_request", CategoryNotFound, false),
+	"archive_not_found":  def("archive_not_found", CategoryNotFound, false),
 	"no_room":            def("no_room", CategoryNotFound, false),
 	"no_such_request":    def("no_such_request", CategoryNotFound, false),
 	"not_claimed":        def("not_claimed", CategoryNotFound, false),
@@ -239,6 +244,8 @@ var Catalog = map[string]Meta{
 	"incomplete_history":    def("incomplete_history", CategoryTransient, true),
 	"kv_list":               def("kv_list", CategoryTransient, true),
 	"mailbox_list":          def("mailbox_list", CategoryTransient, true),
+	"archive_failed":        def("archive_failed", CategoryTransient, true),
+	"archive_unavailable":   def("archive_unavailable", CategoryTransient, true),
 	"nats_unavailable":      def("nats_unavailable", CategoryTransient, true),
 	"network":               def("network", CategoryTransient, true),
 	"pagination_stalled":    def("pagination_stalled", CategoryTransient, true),
