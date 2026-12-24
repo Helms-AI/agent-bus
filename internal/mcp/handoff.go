@@ -102,6 +102,11 @@ var operatorGuides = map[string]handoffGuide{
 		Prerequisite: "The export includes private signing keys. Choose a private location outside the repository. Never share a binding in a chat or invitation.",
 		MCP:          "Use identity_ensure to share only the public device fingerprint.",
 	},
+	"nats archived-room": {
+		Usage:        "agent-bus nats archived-room ROOM [--json]",
+		Prerequisite: "Run on the authority host, where the archive keys are. The output holds the whole conversation, so share it only with people who may read the room.",
+		MCP:          "Use room_show to confirm that the room is closed.",
+	},
 	"nats serve": {
 		Usage:        "agent-bus nats serve <adapter>",
 		Prerequisite: "Configure the authority login and provision the broker first. Run the authority in a separate supervised process.",

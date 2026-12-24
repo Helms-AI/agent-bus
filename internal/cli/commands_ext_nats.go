@@ -17,6 +17,7 @@ import (
 	buserr "github.com/Helms-AI/agent-bus/internal/errors"
 	"github.com/Helms-AI/agent-bus/internal/extensions"
 	"github.com/Helms-AI/agent-bus/internal/natsutil"
+	"github.com/Helms-AI/agent-bus/internal/roomarchive"
 	"github.com/Helms-AI/agent-bus/internal/secrets"
 )
 
@@ -538,12 +539,50 @@ func resolveNatsConfigFromContext(ctx context.Context, rt *Runtime, flags Parsed
 
 func cmdNats(ctx context.Context, rt *Runtime, rest []string, flags ParsedFlags) error {
 	if len(rest) == 0 {
-		return buserr.New("usage", "usage: agent-bus nats <serve|provision|provision-mailbox|grants> ...")
+		return buserr.New("usage", "usage: agent-bus nats <serve|provision|provision-mailbox|grants|archived-room> ...")
 	}
 	sub := rest[0]
 	args := rest[1:]
 
 	switch sub {
+	case "archived-room":
+		if len(args) != 1 {
+			return buserr.New("usage", "usage: agent-bus nats archived-room <room>")
+		}
+		cc, bc, err := resolveNatsConfigFromContext(ctx, rt, flags)
+		if err != nil {
+			return err
+		}
+		defer func() { _ = bc.Close() }()
+		if flags.Has("namespace") {
+			cc.Namespace = flags.Str("namespace")
+		}
+		if cc.Namespace == "" {
+			cc.Namespace = natsutil.DefaultNamespace
+		}
+		policy, err := roomarchive.PolicyFromConfig(bc.Config.Raw, bc.Env)
+		if err != nil {
+			return err
+		}
+		_, store, ok := policy.For(args[0])
+		if !ok {
+			return buserr.New("bad_config", "no rooms.archive rule matches "+args[0])
+		}
+		rec, err := roomarchive.Load(ctx, store, cc.Namespace, args[0])
+		if err != nil {
+			return err
+		}
+		var human strings.Builder
+		fmt.Fprintf(&human, "%s: %d messages", rec.Room.Name, len(rec.Messages))
+		for _, m := range rec.Messages {
+			fmt.Fprintf(&human, "\n%s %s %s: %s", m.Envelope.TS, m.Envelope.From, m.Envelope.Marker, m.Envelope.Subject)
+			if m.Envelope.Body != "" {
+				fmt.Fprintf(&human, "\n  %s", strings.ReplaceAll(m.Envelope.Body, "\n", "\n  "))
+			}
+		}
+		rt.print(flags, rec, human.String())
+		return nil
+
 	case "provision":
 		cc, bc, err := resolveNatsConfigFromContext(ctx, rt, flags)
 		if err != nil {
@@ -744,6 +783,14 @@ func cmdNats(ctx context.Context, rt *Runtime, rest []string, flags ParsedFlags)
 				}
 			}
 		}
+		archive, err := roomarchive.PolicyFromConfig(bc.Config.Raw, bc.Env)
+		if err != nil {
+			return err
+		}
+		logOut := rt.Stderr
+		if logOut == nil {
+			logOut = os.Stderr
+		}
 		plPol := bc.Config.PlainLanguagePolicy()
 		auth, err := authority.New(js, authority.Options{
 			Client:          cc,
@@ -754,6 +801,10 @@ func cmdNats(ctx context.Context, rt *Runtime, rest []string, flags ParsedFlags)
 			Registry:        regMap,
 			ProtocolRuntime: bc.Protocol,
 			PlainLanguage:   &plPol,
+			RoomArchive:     archive,
+			Logf: func(format string, args ...any) {
+				_, _ = fmt.Fprintf(logOut, "[nats serve] "+format+"\n", args...)
+			},
 		})
 		if err != nil {
 			return err

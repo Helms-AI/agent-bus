@@ -2,6 +2,10 @@
 
 ## 2026-12-24
 
+- Added [room archives](backbone/room-archive.md). The authority can save closed rooms in a folder or an S3 bucket and then remove their messages from the live log. `agent-bus nats archived-room` reads a saved room.
+
+- Restarting or releasing an extension that is no longer installed now answers `not_found` at once. Before, the caller could wait 15 seconds for a timeout.
+
 - Added the [live gateway](architecture/live-gateway.md). `agent-bus live` creates passes and serves one WebSocket address, so agents on other computers can exchange messages without a broker address or login.
 
 ## 2026-12-22

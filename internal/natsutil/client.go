@@ -45,6 +45,10 @@ type ClientConfig struct {
 	CredsFile   string           `json:"creds_file,omitempty"`
 	InboxPrefix string           `json:"inbox_prefix,omitempty"`
 	TimeoutMS   int              `json:"timeout_ms,omitempty"`
+
+	// RemovableLog lets the authority remove archived rooms from a new event log.
+	// NATS refuses this change for a log that exists already.
+	RemovableLog bool `json:"removable_log,omitempty"`
 }
 
 // ClientConfigFromMap decodes an untyped config block (adapters.nats / mailbox / protocol.registry) into ClientConfig.
@@ -64,6 +68,9 @@ func ClientConfigFromMap(m map[string]any) ClientConfig {
 	}
 	if p, ok := m["provision"].(bool); ok {
 		cfg.Provision = p
+	}
+	if r, ok := m["removable_log"].(bool); ok {
+		cfg.RemovableLog = r
 	}
 	if u, ok := m["user"].(string); ok {
 		cfg.User = u
@@ -256,6 +263,9 @@ type JSClient struct {
 	Conn    *nats.Conn
 	JS      nats.JetStreamContext
 	Timeout time.Duration
+
+	// RemovableLog is ClientConfig.RemovableLog.
+	RemovableLog bool
 }
 
 // OpenJetStream connects to NATS and opens a JetStream context.
@@ -277,6 +287,8 @@ func OpenJetStream(ctx context.Context, cfg ClientConfig, env map[string]string)
 		Conn:    nc,
 		JS:      js,
 		Timeout: timeout,
+
+		RemovableLog: cfg.RemovableLog,
 	}, nil
 }
 
@@ -337,6 +349,9 @@ func (c *JSClient) ProvisionNamespaceStreams(ctx context.Context, namespace stri
 	evSpec, err := EventStreamConfig(namespace)
 	if err != nil {
 		return "", "", err
+	}
+	if c.RemovableLog {
+		evSpec["deny_delete"] = false
 	}
 	nonSpec, err := NonceStreamConfig(namespace)
 	if err != nil {

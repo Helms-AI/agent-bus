@@ -4848,6 +4848,7 @@
               "live revoke",
               "live serve",
               "mcp",
+              "nats archived-room",
               "nats serve",
               "service run",
               "spi exec",
