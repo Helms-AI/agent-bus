@@ -2,6 +2,8 @@
 
 ## 2026-12-24
 
+- Released Agent Bus 2.18.0 with the [live gateway](architecture/live-gateway.md), [room archives](backbone/room-archive.md), and [storage and backups](backbone/backup.md).
+
 - Added [storage and backups](backbone/backup.md). `agent-bus nats backup` copies a running bus to a local folder, Cloudflare R2 or another S3 service, and `nats restore` rebuilds it in a new folder. Many buses can share one place, because every address and every log has its own folder.
 
 - Added [room archives](backbone/room-archive.md). The authority can save closed rooms in the same storage and then remove their messages from the live log. `agent-bus nats archived-room` reads a saved room.
