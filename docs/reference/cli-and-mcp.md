@@ -108,6 +108,7 @@ Verify the exact TLS address and peer names independently. In `--peers`, each en
 
 | Command | Subcommands & Key Flags |
 | --- | --- |
+| `live` | `allow --agent ID --room ROOM[,ROOM] [--direct] [--ttl 24h]`, `serve [--listen HOST:PORT] [--tls-cert PEM --tls-key PEM \| --behind-proxy] [--allow-origin HOST]`, `list`, `renew PASS_ID [--ttl 24h]`, `revoke PASS_ID`. See [Connect agents over one WebSocket](../architecture/live-gateway.md). |
 | `mcp` | Run in-process JSON-RPC 2.0 MCP server on stdio (`[--profile NAME] [--config PATH] [--agent ID] [--as-operator] [--host HOST] [--session ID]`). For a linked operator, the trusted launcher selects `--as-operator --agent ID`. A request cannot switch a bound host to another actor. |
 | `setup` | `[--mode auto\|service\|local\|external] [--external-nats URL] [--host H] [--port P] [--namespace NS] [--ca-file PATH] [--token-env VAR \| --user-env VAR --password-env VAR \| --creds-file PATH] [--wire-codec auto\|protobuf-v2\|json-v1] [--no-tls] [--operator-from-git] [--operator-name N] [--operator-handle H] [--operator-email E] [--share-email] [--non-interactive]` |
 | `init` | Initialize local configuration (`[--agent ID] [--root DIR] [--force]`). With `--profile team`, write `profiles/team.json` and use `profiles/team` under the default state root unless `--root` or `AGENT_BUS_ROOT` overrides it. Keep existing files unless `--force` is set. Linked profile destinations are rejected. |
