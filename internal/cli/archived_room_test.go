@@ -45,7 +45,7 @@ func TestArchivedRoomCommandReadsTheConfiguredStore(t *testing.T) {
 	}
 	run := func(args ...string) (int, string) {
 		var out bytes.Buffer
-		env := map[string]string{"HOME": root, "AGENT_BUS_ROOT": root, "AGENT_BUS_AGENT": "lead"}
+		env := map[string]string{"HOME": root, "AGENT_BUS_ROOT": root, "AGENT_BUS_CONFIG": filepath.Join(root, "config.json"), "AGENT_BUS_AGENT": "lead"}
 		code := Run(context.Background(), append([]string{"nats", "archived-room"}, args...), Runtime{CWD: root, Env: env, Stdout: &out, Stderr: &out})
 		return code, out.String()
 	}

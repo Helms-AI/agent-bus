@@ -140,6 +140,18 @@ type Provider func(settings map[string]any, env map[string]string) (Store, error
 // Providers lists the stores that an operator can name in rooms.archive.stores.
 var Providers = map[string]Provider{"folder": newFolder, "s3": newS3}
 
+// number reads a setting from either JSON decoder: the bus configuration keeps numbers as json.Number.
+func number(v any) (float64, bool) {
+	switch n := v.(type) {
+	case float64:
+		return n, true
+	case json.Number:
+		f, err := n.Float64()
+		return f, err == nil
+	}
+	return 0, false
+}
+
 // PolicyFromConfig reads rooms.archive. It returns nil when nothing is configured.
 func PolicyFromConfig(raw map[string]any, env map[string]string) (*Policy, error) {
 	rooms, _ := raw["rooms"].(map[string]any)
@@ -175,7 +187,7 @@ func PolicyFromConfig(raw map[string]any, env map[string]string) (*Policy, error
 		r := Rule{}
 		r.Rooms, _ = m["rooms"].(string)
 		r.Store, _ = m["store"].(string)
-		days, isNum := m["keep_days"].(float64)
+		days, isNum := number(m["keep_days"])
 		if _, err := path.Match(r.Rooms, ""); err != nil || r.Rooms == "" {
 			return bad("rule %d needs a valid rooms pattern", i+1)
 		}

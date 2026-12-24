@@ -2,6 +2,7 @@ package roomarchive
 
 import (
 	"context"
+	"encoding/json"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -172,7 +173,7 @@ func TestPolicyFromConfig(t *testing.T) {
 	build := func(store map[string]any, rules ...any) (*Policy, error) {
 		return PolicyFromConfig(map[string]any{"rooms": map[string]any{"archive": map[string]any{"stores": map[string]any{"main": store}, "rules": rules}}}, nil)
 	}
-	p, err := build(good, rule("viking--*", "main", 7.0), rule("meeting-*", "main", 1.0))
+	p, err := build(good, rule("viking--*", "main", 7.0), rule("meeting-*", "main", json.Number("1")))
 	if err != nil {
 		t.Fatal(err)
 	}
