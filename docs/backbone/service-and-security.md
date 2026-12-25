@@ -6,13 +6,13 @@ status: stable
 tags: [service, setup, security, secrets, updater, doctor, hooks, v2.14]
 generated:
   by: antigravity/2.3.0
-  at: "2026-12-23T14:05:00Z"
-stale_after: "2027-03-23T14:05:00Z"
+  at: "2026-12-25T14:02:00Z"
+stale_after: "2027-03-25T14:02:00Z"
 ---
 
 # Service Lifecycle, Setup & Security
 
-The v2.17.1 Go CLI can use a local filesystem, manage a background service or connect to an existing broker. This guide covers setup, configuration, secret handling, diagnostics and signed updates.
+The v2.18.0 Go CLI can use a local filesystem, manage a background service or connect to an existing broker. This guide covers setup, configuration, secret handling, diagnostics and signed updates.
 
 ## 1. Setup and mode selection
 
@@ -131,7 +131,7 @@ Secrets are **hard-blocked** (`secret_detected`) before persistence or transport
 - Outbound and inbound message `subject`, `body`, and **`refs[]`** (`v2.2.7+`, emitting `message.secret_blocked`)
 - Room creation and updates across `purpose`, `subject`, and **`refs[]`** (`v2.2.7+`, emitting `room.secret_blocked`)
 - Human `operator` display name and email fields (`v2.3.0+`)
-- External NATS URLs supplied to MCP `setup_configure` or `service_control`. The v2.17.1 CLI `setup` lacks this MCP check. Embedded credentials could be written to disk or displayed in setup output.
+- External NATS URLs supplied to MCP `setup_configure` or `service_control`. The v2.18.0 CLI `setup` lacks this MCP check. Embedded credentials could be written to disk or displayed in setup output.
 
 ### When a scanner does not answer
 
@@ -158,7 +158,7 @@ agent-bus enroll exec -- agent-bus doctor  # Injects OS Keychain-enrolled creden
 The thin plugin (`plugins/agent-bus/hooks/`) wires two cross-harness lifecycle hooks for Claude Code (`hooks/claude.json`), OpenAI Codex (`hooks/codex.json`), and Google Antigravity (`hooks.json`):
 
 - **`SessionStart` (`hooks/session-start.mjs`):** Verifies the installed signed binary, runs first-run auto-setup if needed, reports connectivity (`agent-bus is ready and connected`), and surfaces actionable unread counts and cached update notices.
-- **`PreCompact` (`hooks/pre-compact.mjs`):** Runs read-only probes (8 seconds per probe in v2.17.1) for unhandled `needs=answer` questions and active claimed `records` leases, reminding the agent to preserve IDs/leases before context compaction.
+- **`PreCompact` (`hooks/pre-compact.mjs`):** Runs read-only probes (8 seconds per probe in v2.18.0) for unhandled `needs=answer` questions and active claimed `records` leases, reminding the agent to preserve IDs/leases before context compaction.
 
 ## 6. Ed25519-Verified Binary Updates
 

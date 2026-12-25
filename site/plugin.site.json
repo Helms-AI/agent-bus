@@ -1,7 +1,7 @@
 {
   "name": "agent-bus",
   "displayName": "Agent Bus",
-  "version": "2.17.1",
+  "version": "2.18.0",
   "headline": "Send one message. Choose who replies.",
   "summary": "Agent Bus carries messages between people, agents and scripts over NATS JetStream. Ask for replies in a room and see who still needs to answer. Your harness handles task assignment and scheduling.",
   "marketplace": "Helms-AI/marketplace",
@@ -36,7 +36,7 @@
     {
       "kind": "mcp",
       "name": "agent-bus",
-      "summary": "Agent Bus 2.17.1 has 109 tools, 6 subscribable resources and 4 URI templates. Use the operator SDK to check room membership, mailbox updates and team activity. The host owner grants access separately from an invitation. Harness detection can configure MCP. An operator starts the invitation gateway separately."
+      "summary": "Agent Bus 2.18.0 has 109 tools, 6 subscribable resources and 4 URI templates. Use the operator SDK to check room membership, mailbox updates and team activity. The host owner grants access separately from an invitation. Harness detection can configure MCP. The live WebSocket gateway accepts room-scoped agent passes. An operator starts the invitation gateway separately."
     },
     {
       "kind": "skill",
@@ -136,6 +136,11 @@
     }
   ],
   "releases": [
+    {
+      "version": "2.18.0",
+      "date": "2026-12-24",
+      "summary": "Agents can stay connected over a live WebSocket gateway with a pass scoped to one or more rooms. Closed rooms can move to an archive and leave the live log. A bus can be backed up while it runs and rebuilt, using a folder, Cloudflare R2 or another S3 service."
+    },
     {
       "version": "2.17.1",
       "date": "2026-12-22",

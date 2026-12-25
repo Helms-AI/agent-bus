@@ -134,7 +134,16 @@ type operationCatalog struct {
 }
 
 type catalogOperation struct {
-	MCP catalogTool `json:"mcp"`
+	MCP         catalogTool  `json:"mcp"`
+	InputSchema catalogInput `json:"inputSchema"`
+}
+
+type catalogInput struct {
+	Properties map[string]catalogProperty `json:"properties"`
+}
+
+type catalogProperty struct {
+	Enum []string `json:"enum"`
 }
 
 type catalogTool struct {
@@ -151,11 +160,28 @@ func checkOperationSpec(t *testing.T, doc string, tools []string) {
 	if err := json.Unmarshal(data, &spec); err != nil {
 		t.Fatal(err)
 	}
-	var names []string
+	var names, handoffs []string
 	for _, op := range spec.Operations {
+		if op.MCP.Name == "operator_handoff" {
+			for _, name := range op.InputSchema.Properties["operation"].Enum {
+				if strings.HasPrefix(name, "live ") || strings.HasPrefix(name, "nats ") {
+					handoffs = append(handoffs, name)
+				}
+			}
+		}
 		names = append(names, op.MCP.Name)
 	}
 	checkCatalog(t, "OperationSpec tool", tools, names)
+	// These commands return operator instructions through one MCP tool.
+	// Some NATS subcommands are absent from top-level CLI help.
+	var documented []string
+	for _, row := range referenceTables(doc)["Operator operation"] {
+		documented = append(documented, strings.Trim(row.label, "`"))
+	}
+	if len(handoffs) == 0 {
+		t.Fatal("missing live and NATS operator_handoff schema")
+	}
+	checkCatalog(t, "operator handoff", documented, handoffs)
 	tag := regexp.MustCompile(`/releases/tag/(v[0-9]+\.[0-9]+\.[0-9]+)\)`).FindStringSubmatch(doc)
 	if len(tag) != 2 || !strings.Contains(doc, "/blob/"+tag[1]+"/operations.spec.json)") ||
 		!strings.Contains(doc, "OperationSpec "+spec.SpecVersion) {

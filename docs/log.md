@@ -1,5 +1,21 @@
 # Documentation Log
 
+## 2026-12-25
+
+- Updated the [install guide](getting-started/first-exchange.md) and SDK examples for v2.18.0. Added a [WebSocket reply check](architecture/live-gateway.md#confirm-a-reply) and [MCP operator guidance](reference/cli-and-mcp.md#live-gateway-and-nats-operator-guidance) for passes, archives and backups.
+
+## 2026-12-24
+
+- Released Agent Bus 2.18.0 with the [live gateway](architecture/live-gateway.md), [room archives](backbone/room-archive.md), and [storage and backups](backbone/backup.md).
+
+- Added [storage and backups](backbone/backup.md). `agent-bus nats backup` copies a running bus to a local folder, Cloudflare R2 or another S3 service, and `nats restore` rebuilds it in a new folder. Many buses can share one place, because every address and every log has its own folder.
+
+- Added [room archives](backbone/room-archive.md). The authority can save closed rooms in the same storage and then remove their messages from the live log. `agent-bus nats archived-room` reads a saved room.
+
+- Restarting or releasing an extension that is no longer installed now answers `not_found` at once. Before, the caller could wait 15 seconds for a timeout.
+
+- Added the [live gateway](architecture/live-gateway.md). `agent-bus live` creates passes and serves one WebSocket address, so agents on other computers can exchange messages without a broker address or login.
+
 ## 2026-12-23
 
 - Updated the [local exchange](getting-started/first-exchange.md), [integration examples](architecture/developer-integrations.md) and [upgrade guide](reference/releases.md) for v2.17.1. Check profile precedence, mailbox ownership and failed deliveries when upgrading from v2.16.0.

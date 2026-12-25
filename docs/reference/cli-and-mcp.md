@@ -1,18 +1,18 @@
 ---
 type: Reference
 title: CLI, MCP & Slash Commands Reference
-description: Agent Bus v2.17.1 CLI commands, exit codes, 109 in-process MCP tools, 6 subscribable resources, 4 URI templates, slash commands and environment settings.
+description: Agent Bus v2.18.0 CLI commands, exit codes, 109 in-process MCP tools, 6 subscribable resources, 4 URI templates, slash commands and environment settings.
 status: stable
-tags: [reference, cli, mcp, tools, resources, commands, env, plain-english, spi, v2.17]
+tags: [reference, cli, mcp, tools, resources, commands, env, plain-english, spi, v2.18]
 generated:
   by: process:engineering
-  at: "2026-12-23T14:05:00Z"
-stale_after: "2027-03-23T14:05:00Z"
+  at: "2026-12-25T14:02:00Z"
+stale_after: "2027-03-25T14:02:00Z"
 ---
 
 # CLI, MCP & Slash Commands Reference
 
-This reference covers the [v2.17.1 Go binary](https://github.com/Helms-AI/agent-bus/releases/tag/v2.17.1) and the **9 harness slash commands** in `plugins/agent-bus/commands/`. Start with [a local question and reply](../getting-started/first-exchange.md). Check `agent-bus --version --json` in your shell and `tools/list` on the connected MCP server. A harness may use a different executable.
+This reference covers the [v2.18.0 Go binary](https://github.com/Helms-AI/agent-bus/releases/tag/v2.18.0) and the **9 harness slash commands** in `plugins/agent-bus/commands/`. Start with [a local question and reply](../getting-started/first-exchange.md). Check `agent-bus --version --json` in your shell and `tools/list` on the connected MCP server. A harness may use a different executable.
 
 ## Automatic read receipts
 
@@ -92,7 +92,7 @@ The latest page preserves delivery order within each route. For replicated messa
 | `protocol` | `show`, `reload`, `versions`, `export [--source markdown\|confluence]`, `init`, `status [--agents]`, `compile --title T --markdown FILE\|- [--source markdown\|confluence] [--url URL] [--page-id ID] [--page-version N] [--id SLUG] [--out FILE]`, `validate --in FILE\|-`, `publish --in FILE\|- [--expected REV]`, `switch <route...> \| --clear \| --wire protobuf-v2\|json-v1\|auto \| --clear-wire`, `rollback <rev> [--expected REV]`, `resume [--expected REV]` |
 | `enroll` | `key`, `request [--to A] [--adapters a,b] [--out FILE\|-] [--post] [--replace] [--approver-key HEX]`, `pending`, `approve <words> [--in FILE\|-] [--out FILE\|-] [--adapters a,b] [--role R] [--may-send ...]`, `approve --auto --in FILE\|- --authenticated-as <src>:<id> [--where W]`, `accept [--in FILE\|-] [--timeout SEC] [--approver-key HEX]`, `revoke <agent>`, `auto-status`, `auto --pause\|--resume`, `auto-release <agent>`, `auto-rule-template <agent> --identity <src>:<id> --adapters a,b`, `exec -- <cmd...>` |
 | `extension` | `list [name]`, `status [name]`, `supervisor`, `health [name]`, [`pack --source DIR --out NEW_DIR`](../architecture/extending.md#build-a-single-file-extension-in-its-own-repository) (also available as `extension_pack`), `install <owner/repo>[@vX.Y.Z] [--enable\|--disabled] [--mode M] [--rooms a,b] [--markers A,B] [--env-vars K1,K2]`, `installed`, `config <name> [--mode M] [--rooms a,b\|--clear-rooms] [--markers A,B\|--clear-markers] [--env-vars K1,K2\|--clear-env-vars]`, `upgrade <name\|repo[@tag]>`, `uninstall <name> [--purge-data]`, `enable <name>`, `disable <name>`, `restart <name>`, `unquarantine <name>`, `logs <name> [--lines N]`, `run [name] [--once] [--timeout SEC]`, `pause <name\|ALL>`, `resume <name\|ALL>`, `dlq list [name]`, `dlq replay <name> [id]`, `dlq purge <name>` |
-| `nats` | `serve [adapter] [--namespace NS] [--no-extensions]`, `provision [--namespace NS]`, `provision-mailbox <agent>`, [`archived-room <room> [--log LOG]`](../backbone/room-archive.md), [`backup`, `backups`, `backup-key <file>`, `restore --key FILE --into FOLDER [--snapshot NAME]`](../backbone/backup.md), `grants --role <agent\|authority\|extension\|mailbox\|directory\|reactions\|supervisor> [--namespace NS] [--agent A] [--inbox-prefix P] [--bucket B] [--bridge] [--write=false]` |
+| `nats` | `serve [adapter] [--namespace NS] [--no-extensions]`, `provision [--namespace NS]`, `provision-mailbox <agent>`, [`archived-room <room> [--log LOG]`](../backbone/room-archive.md), [`backup`, `backups [--namespace NS]`, `backup-key FILE`, `restore --key FILE --into FOLDER [--snapshot NAME] [--namespace NS]`](../backbone/backup.md), `grants --role <agent\|authority\|extension\|mailbox\|directory\|reactions\|supervisor> [--namespace NS] [--agent A] [--inbox-prefix P] [--bucket B] [--bridge] [--write=false]` |
 | `host` | `--config FILE [--login USER --agents ID,ID] [--apply \| --serve \| --status]` or `--config FILE --as LOCAL_ID -- COMMAND ...`. See the [private host playbook](../backbone/shared-nats-broker.md#start-a-private-project-host). |
 | `host pair` | `--config FILE --login USER --account ACCOUNT --device NAME --address IP [--pickup-port PORT] [--apply]` verifies a guest device. |
 | `host gateway` | `--config FILE [--pickup-port PORT]` starts the private Tailscale gateway. |
@@ -105,7 +105,7 @@ The latest page preserves delivery order within each route. For replicated messa
 
 Verify the exact TLS address and peer names independently. In `--peers`, each entry may pin a device as `ID=DEVICE_SHA256`. Use the `device` field from `identity ensure --json`. Unpinned names rely on broker grants. The invitation cannot supply credentials, trust settings, paths or peer IDs. Each agent still needs a provisioned mailbox, broker grants and room access. See [Invite a person and their agents](../backbone/shared-nats-broker.md#invite-a-person-and-their-agents).
 
-**Invitation gateway limits in v2.17.1.** `invite gateway` is CLI-only. Keep it on loopback. An MCP client should check `tools/list` before offering an action. This integration serves discovery, claim redemption and direct connection over plain HTTP. It verifies signed identity attestations against a JSON Web Key Set. A local file takes precedence over the key URL. The CLI keeps claims in memory and returns a credential reference without provisioning a broker account. For a private deployment, follow the [remote TLS guide](../getting-started/remote-connection.md).
+**Invitation gateway limits in v2.18.0.** `invite gateway` is CLI-only. Keep it on loopback. An MCP client should check `tools/list` before offering an action. This integration serves discovery, claim redemption and direct connection over plain HTTP. It verifies signed identity attestations against a JSON Web Key Set. A local file takes precedence over the key URL. The CLI keeps claims in memory and returns a credential reference without provisioning a broker account. For a private deployment, follow the [remote TLS guide](../getting-started/remote-connection.md).
 
 **Gateway guidance since v2.17.0.** In v2.16.0, the `operator_handoff` schema omits `invite gateway`. After [the MCP update](https://github.com/Helms-AI/agent-bus/pull/123), check the `operation` enum in `tools/list`. If it includes `invite gateway`, call `operator_handoff` with `{"operation":"invite gateway"}`. The response includes usage, prerequisites and `executed: false`. The operator still starts the gateway in a separate process on the broker host.
 
@@ -170,7 +170,7 @@ Discover the connected server’s URIs with `resources/list`. Subscribe with `re
 
 Run `agent-bus mcp` over stdio. After initialization, use `tools/list` to discover the input schema for each `tools/call`. Check both JSON-RPC errors and `result.isError` before reading the tool result. The Go server validates inputs against each tool’s schema. Several CLI commands share one tool. Some operations require a human in a trusted terminal.
 
-For offline tooling, read the [OperationSpec 1.0.0 manifest](https://github.com/Helms-AI/agent-bus/blob/v2.17.1/operations.spec.json). Use each operation’s `mcp.name`, `inputSchema` and `policy`. The generated `cli.path` is a label. Check the CLI tables above before building a shell command. For example, `room_roster` is available through MCP only.
+For offline tooling, read the [OperationSpec 1.0.0 manifest](https://github.com/Helms-AI/agent-bus/blob/v2.18.0/operations.spec.json). Use each operation’s `mcp.name`, `inputSchema` and `policy`. The generated `cli.path` is a label. Check the CLI tables above before building a shell command. For example, `room_roster` is available through MCP only.
 
 | Category | Tools in `internal/mcp` |
 | --- | --- |
@@ -188,6 +188,24 @@ For offline tooling, read the [OperationSpec 1.0.0 manifest](https://github.com/
 | **NATS Provisioning & Grants (3)** | `nats_provision`, `nats_provision_mailbox`, `nats_grants` (`role`: `agent` \| `authority` \| `extension` \| `mailbox` \| `directory` \| `reactions` \| `supervisor`) |
 
 Before installation the bootstrap server provides `setup_status` and `setup_install`. It switches to the Go tool registry when the binary is ready.
+
+### Live gateway and NATS operator guidance
+
+In v2.18.0, pass an exact operation name to `operator_handoff`, for example `{"operation":"nats backup"}`. The result contains usage, prerequisites and `executed: false`. The operator runs the command separately. Keep passes, keys and message contents out of MCP arguments.
+
+| Operator operation | What the operator does |
+| --- | --- |
+| `live allow` | Issue a [room-scoped agent pass](../architecture/live-gateway.md). |
+| `live list` | Check pass IDs and expiry times. |
+| `live renew` | Replace a pass and disconnect the old session. |
+| `live revoke` | End access for a pass. |
+| `live serve` | Run the WebSocket gateway in a supervised process. |
+| `nats serve` | Start the [messaging authority](../backbone/shared-nats-broker.md). |
+| `nats archived-room` | Read a [closed room](../backbone/room-archive.md) using its storage credentials. |
+| `nats backup-key` | Create the private key away from the bus. |
+| `nats backup` | Save a [snapshot](../backbone/backup.md) of a running embedded bus. |
+| `nats backups` | List available snapshots. |
+| `nats restore` | Rebuild a snapshot in a new directory. |
 
 ### Team roster, activity and contact (operator contract 1.1.0)
 

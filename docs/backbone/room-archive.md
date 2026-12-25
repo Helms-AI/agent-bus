@@ -2,17 +2,19 @@
 type: Guide
 title: Archive closed rooms
 description: Save closed rooms in a local folder or a bucket such as Cloudflare R2, then remove their messages from the live NATS log.
-status: draft
+status: stable
 tags: [nats, jetstream, rooms, archive, retention, r2, s3]
 generated:
   by: process:engineering
-  at: "2026-12-24T07:45:00Z"
-stale_after: "2027-06-24T07:45:00Z"
+  at: "2026-12-25T14:02:00Z"
+stale_after: "2027-03-25T14:02:00Z"
 ---
 
 # Archive closed rooms
 
-The authority can save a closed room in storage that you choose and then remove its messages from the live log. It removes nothing until it has read the saved copy back and checked every message.
+The v2.18.0 authority can save a closed room in storage that you choose and then remove its messages from the live log. It removes nothing until it has read the saved copy back and checked every message.
+
+Treat the archived JSON as a private transcript. Limit access to the store before enabling message removal.
 
 ## Turn it on
 
@@ -28,7 +30,7 @@ The authority can save a closed room in storage that you choose and then remove 
   "storage": {
     "main": {
       "provider": "r2",
-      "account_id": "0123456789abcdef0123456789abcdef",
+      "account_id": "<your-account-id>",
       "bucket": "city-files",
       "access_key_id_env": "STORAGE_KEY_ID",
       "access_key_env": "STORAGE_KEY"

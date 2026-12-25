@@ -99,6 +99,9 @@ describe('published machine-readable content', () => {
     for (const [query, key] of [
       ['first local exchange', 'getting-started/first-exchange'],
       ['shared broker', 'getting-started/remote-connection'],
+      ['WebSocket gateway', 'architecture/live-gateway'],
+      ['archive closed rooms', 'backbone/room-archive'],
+      ['restore backup', 'backbone/backup'],
       ['Harness SPI', 'architecture/developer-integrations'],
       ['Install the matching Agent Bus plugin', 'reference/releases'],
     ] as const) {
