@@ -2,17 +2,17 @@
 type: Guide
 title: Store and back up a bus
 description: Choose where Agent Bus keeps files (a local folder, Cloudflare R2 or another S3 service), back up a running bus, and restore it.
-status: draft
+status: stable
 tags: [nats, jetstream, storage, backup, restore, r2, s3]
 generated:
   by: process:engineering
-  at: "2026-12-24T08:40:00Z"
-stale_after: "2027-06-24T08:40:00Z"
+  at: "2026-12-25T14:02:00Z"
+stale_after: "2027-03-25T14:02:00Z"
 ---
 
 # Store and back up a bus
 
-Agent Bus can save a copy of a running bus and rebuild the bus from it. Backups and [room archives](room-archive.md) use the same storage settings, and they can share one place with other buses.
+Agent Bus v2.18.0 can save a copy of a running bus and rebuild the bus from it. Backups and [room archives](room-archive.md) use the same storage settings, and they can share one place with other buses.
 
 ## Choose the storage
 
@@ -24,7 +24,7 @@ Name each place once under `storage`. Other settings refer to that name.
     "disk": { "provider": "local", "path": "/srv/agent-bus-files" },
     "cloud": {
       "provider": "r2",
-      "account_id": "0123456789abcdef0123456789abcdef",
+      "account_id": "<your-account-id>",
       "bucket": "city-files",
       "access_key_id_env": "STORAGE_KEY_ID",
       "access_key_env": "STORAGE_KEY"
@@ -61,6 +61,8 @@ Run it on a schedule, for example with cron or a systemd timer. It exits with an
 A backup doesn't hold the environment variables with your storage keys or the service files of your computer. Agent Bus never deletes backups.
 
 ## Restore
+
+Restrict the destination to the operator. A restored directory contains private keys and conversations. Verify the restored state in isolation before switching clients.
 
 1. Install the same version of Agent Bus, and give it the same `storage` and `backup` settings.
 2. Run `agent-bus nats restore --key FILE --into NEW_FOLDER`. It checks every file first and never touches a running bus.

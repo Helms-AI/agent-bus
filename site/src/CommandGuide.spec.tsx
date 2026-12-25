@@ -3,6 +3,7 @@ import { compileDocsArtifacts } from '@helms-ai/docs/compiler';
 import { afterEach, expect, it } from 'vitest';
 import config from '../plugin.site.json';
 import { CommandGuide } from '@helms-ai/ui';
+import { ExampleDisplay } from './organisms/ExampleDisplay';
 import { lookupExample, siteWithExamples } from './commandExamples';
 import catalog from '../command-examples.json';
 
@@ -54,6 +55,11 @@ it('pairs all installers, quickstarts and published shell examples with specific
       const cell = target.closest('td');
       const header = cell?.closest('table')?.querySelectorAll('thead th')[cell.cellIndex]?.textContent ?? '';
       const value = (target.textContent ?? '').replace(/^#\s*/, '').trim();
+      if (/^MCP tool call$/i.test(header)) {
+        const pair = lookupExample(value);
+        expect(pair?.mcp, value).toBe(value);
+        expect(pair?.command, value).toMatch(/^agent-bus /);
+      }
       const tool = /^(?:MCP Tool|Tool)$/i.test(header) && /^[a-z][a-z0-9]*_[a-z0-9_]+$/.test(value);
       const syntax = /^CLI (?:Command|Equivalent)/i.test(header) && /^[a-z]/i.test(value);
       const command = /^Command$/i.test(header) && /^(?:node |npm |[a-z][a-z-]+ )/.test(value);
@@ -101,4 +107,55 @@ it('enhances lazy documentation once, keeps raw source and restores the original
   expect(screen.getAllByRole('tablist')).toHaveLength(1);
   app.unmount();
   expect(article.querySelector('[hidden], .command-slot')).toBeNull();
+});
+
+it('keeps quoted requests by default and exposes the exact CLI and MCP after navigation', async () => {
+  const item = lookupExample('config_explain');
+  if (!item?.mcp || !item.command) throw new Error('Expected a CLI and MCP pair');
+  const root = document.createElement('main');
+  root.id = 'root';
+  document.body.append(root);
+  root.innerHTML = '<div class="bus-setup"></div>';
+  const app = render(<ExampleDisplay><CommandGuide lookup={lookupExample} /></ExampleDisplay>);
+  expect(screen.getByRole('button', { name: 'Show CLI and MCP tabs' })).toBeInTheDocument();
+  await act(async () => {
+    root.innerHTML = '<article class="hd-article"><header class="hd-article-header"></header>' +
+      '<div class="hd-prose"><div class="hd-code-block"><pre><code>config_explain</code></pre></div></div></article>';
+  });
+  expect(screen.getByText('“' + item.harnessPrompt + '”')).toBeInTheDocument();
+  expect(screen.queryByRole('tablist')).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Show CLI and MCP tabs' }));
+  expect(screen.getByRole('tab', { name: 'Ask your harness' })).toHaveAttribute('aria-selected', 'true');
+  for (const [name, value] of [['CLI', item.command], ['MCP', item.mcp]] as const) {
+    fireEvent.click(screen.getByRole('tab', { name }));
+    expect(screen.getByRole('tabpanel').textContent).toBe(value);
+  }
+  const copy = screen.getByRole('button', { name: /Copy MCP/ });
+  await act(async () => { copy.setAttribute('data-state', 'copied'); });
+  expect(copy).toHaveAccessibleName(/^Copied MCP/);
+  await act(async () => { copy.removeAttribute('data-state'); });
+  expect(copy).toHaveAccessibleName(/^Copy MCP/);
+  fireEvent.click(screen.getByRole('button', { name: 'Show requests only' }));
+  expect(screen.queryByRole('tablist')).toBeNull();
+  expect(screen.getByText('“' + item.harnessPrompt + '”')).toBeInTheDocument();
+  app.unmount();
+  expect(root.querySelector('.example-mode, .command-slot, [hidden]')).toBeNull();
+});
+
+it('renders children alone when there is no site root', () => {
+  render(<ExampleDisplay><p>Standalone example</p></ExampleDisplay>);
+  expect(screen.getByText('Standalone example')).toBeVisible();
+  expect(screen.queryByRole('button')).toBeNull();
+});
+
+it('leaves unrelated buttons alone when their state changes', async () => {
+  const root = document.createElement('main');
+  root.id = 'root';
+  document.body.append(root);
+  const button = document.createElement('button');
+  button.setAttribute('aria-label', 'Copy link');
+  root.append(button);
+  render(<ExampleDisplay><p>Example</p></ExampleDisplay>);
+  await act(async () => { button.dataset.state = 'copied'; });
+  expect(button).toHaveAccessibleName('Copy link');
 });

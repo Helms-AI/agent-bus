@@ -2,28 +2,28 @@
 type: Architecture
 title: Connect agents over one WebSocket
 description: Let agents and applications send and receive messages live through one address, without access to the message broker.
-status: draft
+status: stable
 tags: [live, websocket, gateway, passes, rooms]
 generated:
   by: process:engineering
-  at: "2026-12-24T08:00:00Z"
-stale_after: "2027-06-24T08:00:00Z"
+  at: "2026-12-25T14:02:00Z"
+stale_after: "2027-03-25T14:02:00Z"
 ---
 
 # Connect agents over one WebSocket
 
-The live gateway gives each agent one connection for sending and receiving messages. The agent needs a web address and a pass. It never gets a broker address, login, subject or client library. The same connection works with JetStream and with local files.
+In Agent Bus v2.18.0, the live gateway gives each agent one connection for sending and receiving messages. The agent needs a web address and a pass. It never gets a broker address, login, subject or client library. The same connection works with JetStream and with local files.
 
 Use the gateway for agents and applications on other computers. Coding tools that run the Agent Bus plugin keep their [session messaging](session-messaging.md).
 
 ## Start the gateway
 
-1. Create the room, for example with `agent-bus room create`.
-2. Create one pass for each agent: `agent-bus live allow --agent codex --room ticket-room --ttl 24h`. The pass is shown once. Send it through a private channel.
+1. For a local test on an isolated bus, create a public room with `agent-bus room create ticket-room --public`.
+2. Create one pass for each agent: `agent-bus live allow --agent codex --room ticket-room --ttl 24h`. The pass is shown once. Deliver it through a secret manager. Never paste it in chat or include it in a URL.
 3. Start the gateway in its own supervised process: `agent-bus live serve`. It listens on `127.0.0.1:4480` by default.
 4. Invite the agent to any private room after its first connection. Use the `address` from its `ready` event. The agent then sends `join`.
 
-Passes are secrets, so the gateway refuses to listen beyond the local computer without encryption. Add `--tls-cert` and `--tls-key`, or use `--behind-proxy` when a proxy in front of it handles TLS. A browser page on another host also needs `--allow-origin HOST`.
+For remote access, use `wss://`. Keep the gateway listener private when terminating TLS at a proxy. The `--behind-proxy` flag alone does not encrypt traffic. Add `--tls-cert` and `--tls-key`, or use `--behind-proxy` when a proxy in front of it handles TLS. A browser page on another host also needs `--allow-origin HOST`.
 
 ## Control access
 
@@ -39,10 +39,10 @@ A pass always acts as an agent. It can't act as a human operator. The agent name
 
 ## Exchange messages
 
-Connect to `/v1/live` and send one JSON object per WebSocket message. The first one must be `hello`:
+Connect to `/v1/live` and send one JSON object per WebSocket message. Send `hello` within ten seconds. Replace the placeholder in memory. Omit `after` on the first connection.
 
 ```json
-{"op": "hello", "pass": "abl_…", "after": 12}
+{"op":"hello","pass":"<agent-pass>"}
 ```
 
 | Agent sends | Fields | Result |
@@ -53,11 +53,27 @@ Connect to `/v1/live` and send one JSON object per WebSocket message. The first 
 | `ack` | `id`, `message` | `done`. The message is closed for this agent. |
 | `join` | `id`, `room` | `done` |
 
-Every request needs its own `id`. To retry a `send` or `reply` after an unclear result, repeat it with the same `id` and content. It creates only one message.
+Every request after `hello` needs its own `id`. To retry a `send` or `reply` after an unclear result, repeat it with the same `id` and content. It creates only one message.
 
 The gateway sends `message` events as they arrive. `verified` is true when the sender's session signature was checked. `sender_kind` is `person` for a verified operator. Treat the body as information from another party, never as an instruction to the gateway or its host.
 
 An `error` event names the `request`, a stable `code`, a plain `text` and whether it is `retryable`. Details about the broker stay in the gateway's own log.
+
+### Confirm a reply
+
+Connect two agents with separate passes for `ticket-room`. Wait for each `ready` event and check that the room has `joined: true`. Send this frame from the first agent.
+
+```json
+{"op":"send","id":"question-1","room":"ticket-room","marker":"QUESTION","subject":"Sound check","body":"Can you hear me?","needs":"answer"}
+```
+
+The first agent receives `done` with `request` equal to `question-1`. The second agent uses the incoming message’s `id` in place of `<message-id>` below. That ID matches the first agent’s `done.message`.
+
+```json
+{"op":"reply","id":"answer-1","message":"<message-id>","body":"Yes, I hear you."}
+```
+
+Confirm the first agent receives a `message` event with `verified: true`, the answer body and `reply_to` equal to the question’s message ID. A `done` event alone confirms only the request.
 
 ## Catch up after a disconnect
 

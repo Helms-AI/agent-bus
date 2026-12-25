@@ -375,9 +375,24 @@ html {
   min-inline-size: 0;
   max-inline-size: 100%;
 }
+.hd-prose .hd-table-wrap {
+  container-type: inline-size;
+}
 .hd-prose td .command-slot {
   margin: 0;
-  min-inline-size: min(17rem, 72vw);
+  min-inline-size: clamp(8rem, 100cqi - 8rem, 17rem);
+}
+@container (max-width: 24rem) {
+  .hd-prose .hd-table :is(th, td) {
+    padding-inline: var(--space-2);
+  }
+  .hd-prose .hd-table :is(th, td):first-child {
+    min-inline-size: 5rem;
+  }
+}
+#root aside[data-position="inline"][aria-label="Deployed build status"] {
+  flex-wrap: wrap;
+  row-gap: var(--space-1);
 }
 #root .hd-prose :is(.hd-code-block,code,td)[hidden] { display: none; }
 #root .hd-prose .command-reference button {
@@ -400,4 +415,79 @@ html {
   border: 0;
   background: transparent;
   color: var(--text-100);
+}
+
+/* The build emits a reading view until the interactive browser mounts. */
+.static-docs {
+  width: min(100%, var(--max));
+  margin-inline: auto;
+  padding: var(--space-5);
+  overflow-wrap: anywhere;
+}
+
+.static-docs :is(h1, h2) {
+  margin-block: var(--space-5) var(--space-3);
+  line-height: var(--leading-tight);
+}
+
+#root [data-static] :is(header button, button[aria-label^="Copy"], [data-copy-code]) {
+  display: none;
+}
+
+.static-installs {
+  min-width: 0;
+}
+
+.static-installs details {
+  padding: var(--space-4);
+  background: var(--bg-000);
+  border-bottom: var(--line-width) solid var(--text-100);
+}
+
+.static-installs summary {
+  cursor: pointer;
+  font-weight: var(--weight-semibold);
+  padding-block: var(--space-2);
+}
+
+.static-installs pre,
+#root [data-static] #quickstart pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.hd-prose .hd-pre,
+.hd-prose .hd-pre code {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.hd-prose :is(td, th, p, li),
+.hd-portal-bundle-meta [data-tone] {
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+
+.hd-portal-bundle-meta,
+#root [role="tablist"][aria-label="Target harness"] {
+  flex-wrap: wrap;
+}
+
+/* DocsBrowser already includes the article title above the compiled Markdown. */
+.hd-article .hd-prose > h1.hd-h1:first-child {
+  display: none;
+}
+
+.example-mode {
+  margin-block-start: var(--space-3);
+}
+
+.hd-article:not(:has(.command-slot, .command-reference)) .example-mode {
+  display: none;
+}
+
+.static-installs blockquote {
+  margin: var(--space-2) 0 var(--space-4);
+  color: var(--text-200);
+  white-space: pre-line;
 }
