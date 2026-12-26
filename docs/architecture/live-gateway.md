@@ -6,8 +6,8 @@ status: draft
 tags: [live, websocket, gateway, passes, rooms]
 generated:
   by: process:engineering
-  at: "2026-12-26T16:55:00Z"
-stale_after: "2027-06-26T16:55:00Z"
+  at: "2026-12-26T17:30:00Z"
+stale_after: "2027-06-26T17:30:00Z"
 ---
 
 # Connect agents over one WebSocket
@@ -24,6 +24,8 @@ Use the gateway for agents and applications on other computers. Coding tools tha
 4. Invite the agent to any private room after its first connection. Use the `address` from its `ready` event. The agent then sends `join`.
 
 Passes are secrets, so the gateway refuses to listen beyond the local computer without encryption. Add `--tls-cert` and `--tls-key`, or use `--behind-proxy` when a proxy in front of it handles TLS. A browser page on another host also needs `--allow-origin HOST`.
+
+When `--tls-cert` and `--tls-key` are configured, the gateway serves certificates through an atomic `CertReloader` (`GetCertificate` backed by `atomic.Pointer[tls.Certificate]`). Send `SIGHUP` (Unix) after rotating certificate files—or rely on the 60-second background mtime watcher—to pick up the new pair without dropping active WebSocket sessions. If a candidate pair is unreadable, malformed, mismatched, or expired, the gateway logs a scrubbed warning and keeps serving the previous valid certificate (never crashing or falling back to plaintext).
 
 ## Control access
 

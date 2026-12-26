@@ -3,6 +3,13 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { NamespaceMention, NamespaceSummary } from '../server/namespaces';
 import { isNamespaceDirectory } from '../src/domain/namespaces';
 import { NamespaceSwitcher, type NamespaceSwitcherProps } from '../src/organisms/NamespaceSwitcher';
+import {
+  TAB_PROFILE_KEY,
+  clearPinnedTabProfile,
+  pinTabProfile,
+  readPinnedTabProfile,
+  resolveTabProfile,
+} from '../src/state/namespaceDirectory';
 
 const request: NamespaceMention = {
   id: 'message', room: 'review', from: 'protocol-cli', ts: '2026-12-12T15:10:00Z', requested: true,
@@ -148,4 +155,35 @@ describe('namespace switcher', () => {
       expect(view.getByText(/No unread mentions/)).toBeTruthy();
     },
   );
+
+  it('pins active profile per tab in sessionStorage', () => {
+    window.sessionStorage.clear();
+    const dir = { defaultId: 'north', namespaces: [primary, secondary] };
+
+    // Falls back to server defaultId when sessionStorage has no pinned profile.
+    expect(readPinnedTabProfile()).toBeNull();
+    expect(resolveTabProfile(dir)).toBe('north');
+
+    // Pinning stores under the per-tab sessionStorage key and wins over server defaultId.
+    pinTabProfile('south');
+    expect(window.sessionStorage.getItem(TAB_PROFILE_KEY)).toBe('south');
+    expect(readPinnedTabProfile()).toBe('south');
+    expect(resolveTabProfile(dir)).toBe('south');
+
+    // Explicit route selection wins over sessionStorage pin.
+    expect(resolveTabProfile(dir, 'north')).toBe('north');
+
+    // Falls back to server defaultId if the pinned profile was removed on hot-reload.
+    expect(resolveTabProfile({ defaultId: 'north', namespaces: [primary] })).toBe('north');
+
+    // Invalid profile IDs are never persisted or accepted.
+    pinTabProfile('../escape');
+    expect(window.sessionStorage.getItem(TAB_PROFILE_KEY)).toBe('south');
+    window.sessionStorage.setItem(TAB_PROFILE_KEY, 'Invalid Profile!');
+    expect(readPinnedTabProfile()).toBeNull();
+    expect(resolveTabProfile(dir)).toBe('north');
+
+    clearPinnedTabProfile();
+    expect(window.sessionStorage.getItem(TAB_PROFILE_KEY)).toBeNull();
+  });
 });

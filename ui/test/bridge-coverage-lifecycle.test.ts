@@ -15,6 +15,7 @@ vi.mock('../server/config.js', () => ({
   loadConfig: () => ({ port: 4900, host: 'localhost', mode: 'readonly' }),
 }));
 vi.mock('../server/namespaces.js', () => ({
+  attachProfileReloadSignal: () => () => {},
   NamespaceBridges: class {
     start = bridge.start;
     stop = bridge.stop;
