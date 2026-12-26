@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import { loadConfig } from './config.js';
-import { NamespaceBridges } from './namespaces.js';
+import { attachProfileReloadSignal, NamespaceBridges } from './namespaces.js';
 import { createUiHttpServer } from './http.js';
 
 async function main(): Promise<void> {
@@ -16,7 +16,10 @@ async function main(): Promise<void> {
     });
   });
 
+  const detachReload = attachProfileReloadSignal(bridges, config.profilesFile);
+
   const shutdown = async (): Promise<void> => {
+    detachReload();
     const closed = new Promise<void>(resolve => server.close(() => resolve()));
     await bridges.stop();
     await closed;

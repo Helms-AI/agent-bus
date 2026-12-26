@@ -470,3 +470,126 @@ describe('console namespace HTTP API', () => {
     }
   });
 });
+
+describe('atomic profile hot-reload', () => {
+  it('reloads added/removed profiles atomically without dropping unchanged bridges', async () => {
+    writeProfile('three', '../state/three');
+    const profilesFile = join(dir, 'profiles.json');
+    writeFileSync(profilesFile, JSON.stringify({ profiles: ['one', 'two'], default: 'two' }));
+
+    const env: NodeJS.ProcessEnv = {
+      ...actor,
+      AGENT_BUS_UI_PROFILES_FILE: profilesFile,
+      AGENT_BUS_CONFIG: join(dir, 'config.json'),
+      AGENT_BUS_UI_WIRETAP: join(dir, 'tap-{profile}.jsonl'),
+    };
+    const config = loadConfig(env);
+    expect(config.profilesFile).toBe(profilesFile);
+    expect(config.profile).toBe('two');
+
+    const started: string[] = [];
+    const stopped: string[] = [];
+    const bridges = new NamespaceBridges(config, (connection) => {
+      const source = new CliBusSource(connection);
+      const id = connection.profile ?? 'default';
+      vi.spyOn(source, 'start').mockImplementation(async () => {
+        started.push(id);
+      });
+      vi.spyOn(source, 'stop').mockImplementation(async () => {
+        stopped.push(id);
+      });
+      vi.spyOn(source, 'callTool').mockImplementation(async (name) => {
+        if (name === 'status') return { identity: { mailbox: 'reader' }, backbone: { type: 'local' } };
+        return [];
+      });
+      vi.spyOn(source, 'runCli').mockResolvedValue({});
+      return source;
+    });
+
+    await bridges.start();
+    try {
+      const bridgeTwoBefore = bridges.get('two');
+      expect(bridgeTwoBefore).toBeDefined();
+      expect(bridges.get('one')).toBeDefined();
+      expect(bridges.get('three')).toBeUndefined();
+      expect(started).toEqual(['one', 'two']);
+
+      // Swap: remove "one", keep "two" unchanged, add "three".
+      writeFileSync(profilesFile, JSON.stringify({ profiles: ['two', 'three'], default: 'three' }));
+      const result = await bridges.reloadFromFile(profilesFile);
+      expect(result).toEqual({ ok: true, added: ['three'], removed: ['one'] });
+
+      // Unchanged bridge "two" is the exact same instance and was never stopped or restarted.
+      expect(bridges.get('two')).toBe(bridgeTwoBefore);
+      expect(bridges.get('three')).toBeDefined();
+      expect(bridges.get('one')).toBeUndefined();
+      expect(bridges.get()).toBe(bridges.get('three'));
+      expect(started).toEqual(['one', 'two', 'three']);
+      expect(stopped).toEqual(['one']);
+      expect(bridges.directory(config.configuredOperator).namespaces.map((n) => n.id)).toEqual(['two', 'three']);
+    } finally {
+      await bridges.stop();
+    }
+  });
+
+  it('keeps existing bridges when profiles file is malformed', async () => {
+    const profilesFile = join(dir, 'profiles.json');
+    writeFileSync(profilesFile, JSON.stringify(['one', 'two']));
+
+    const env: NodeJS.ProcessEnv = {
+      ...actor,
+      AGENT_BUS_UI_PROFILES_FILE: profilesFile,
+      AGENT_BUS_CONFIG: join(dir, 'config.json'),
+      AGENT_BUS_UI_WIRETAP: join(dir, 'tap-{profile}.jsonl'),
+    };
+    const config = loadConfig(env);
+    const stopped: string[] = [];
+    const bridges = new NamespaceBridges(config, (connection) => {
+      const source = new CliBusSource(connection);
+      const id = connection.profile ?? 'default';
+      vi.spyOn(source, 'start').mockResolvedValue();
+      vi.spyOn(source, 'stop').mockImplementation(async () => {
+        stopped.push(id);
+      });
+      vi.spyOn(source, 'callTool').mockImplementation(async (name) => {
+        if (name === 'status') return { identity: { mailbox: 'reader' }, backbone: { type: 'local' } };
+        return [];
+      });
+      vi.spyOn(source, 'runCli').mockResolvedValue({});
+      return source;
+    });
+
+    await bridges.start();
+    try {
+      const bridgeOne = bridges.get('one');
+      const bridgeTwo = bridges.get('two');
+
+      // 1. Malformed JSON.
+      writeFileSync(profilesFile, '{not valid json');
+      const badJson = await bridges.reloadFromFile(profilesFile);
+      expect(badJson.ok).toBe(false);
+      expect(badJson.added).toEqual([]);
+      expect(badJson.removed).toEqual([]);
+      expect(badJson.error).toBeTruthy();
+
+      // 2. Profile missing explicit root.
+      writeProfile('broken');
+      writeFileSync(profilesFile, JSON.stringify(['one', 'broken']));
+      const badRoot = await bridges.reloadFromFile(profilesFile);
+      expect(badRoot.ok).toBe(false);
+      expect(badRoot.error).toMatch(/explicit root/);
+
+      // 3. Unreadable / missing file.
+      const missing = await bridges.reloadFromFile(join(dir, 'does-not-exist.json'));
+      expect(missing.ok).toBe(false);
+      expect(missing.error).toBeTruthy();
+
+      // Existing bridges are completely untouched and never stopped.
+      expect(bridges.get('one')).toBe(bridgeOne);
+      expect(bridges.get('two')).toBe(bridgeTwo);
+      expect(stopped).toEqual([]);
+    } finally {
+      await bridges.stop();
+    }
+  });
+});

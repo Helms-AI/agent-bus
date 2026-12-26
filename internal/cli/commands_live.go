@@ -2,6 +2,7 @@ package cli
 
 import (
 	"context"
+	"crypto/tls"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -16,6 +17,7 @@ import (
 	buserr "github.com/Helms-AI/agent-bus/internal/errors"
 	"github.com/Helms-AI/agent-bus/internal/live"
 	"github.com/Helms-AI/agent-bus/internal/natsutil"
+	"github.com/Helms-AI/agent-bus/internal/tlsutil"
 )
 
 const (
@@ -285,6 +287,15 @@ func serveLive(ctx context.Context, rt *Runtime, cfg *config.Config, env map[str
 			return err
 		}
 	}
+	var reloader *tlsutil.CertReloader
+	if cert != "" {
+		reloader, err = tlsutil.NewCertReloader(cert, key, func(reloadErr error) {
+			rt.errOut(fmt.Sprintf("tls cert reload failed (keeping previous certificate): %v", reloadErr))
+		})
+		if err != nil {
+			return buserr.New("network", err.Error())
+		}
+	}
 	listener, err := net.Listen("tcp", listen)
 	if err != nil {
 		return buserr.New("network", err.Error())
@@ -307,6 +318,14 @@ func serveLive(ctx context.Context, rt *Runtime, cfg *config.Config, env map[str
 		// Shutdown doesn't track WebSockets. The shared context closes them.
 		BaseContext: func(net.Listener) context.Context { return ctx },
 	}
+	if reloader != nil {
+		server.TLSConfig = &tls.Config{
+			MinVersion:     tls.VersionTLS12,
+			GetCertificate: reloader.GetCertificate,
+		}
+		reloader.Start(ctx)
+		watchReloadSignal(ctx, func() { _ = reloader.Reload() })
+	}
 	stopped := make(chan struct{})
 	go func() {
 		defer close(stopped)
@@ -316,12 +335,12 @@ func serveLive(ctx context.Context, rt *Runtime, cfg *config.Config, env map[str
 		_ = server.Shutdown(grace)
 	}()
 	scheme := "ws"
-	if cert != "" {
+	if reloader != nil {
 		scheme = "wss"
 	}
 	rt.out(fmt.Sprintf("agent-bus live gateway listening on %s://%s%s", scheme, listener.Addr(), live.Path))
-	if cert != "" {
-		err = server.ServeTLS(listener, cert, key)
+	if reloader != nil {
+		err = server.ServeTLS(listener, "", "")
 	} else {
 		err = server.Serve(listener)
 	}

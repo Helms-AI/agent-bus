@@ -59,6 +59,7 @@ describe('Console data requests', () => {
   let stop: () => void;
 
   beforeEach(() => {
+    window.sessionStorage.clear();
     window.history.replaceState(null, '', '#/inbox');
     vi.stubGlobal('EventSource', class extends EventTarget {
       close(): void {}
@@ -71,6 +72,7 @@ describe('Console data requests', () => {
   afterEach(() => {
     stop();
     snapshotSignal.value = null;
+    window.sessionStorage.clear();
     window.history.replaceState(null, '', '#/inbox');
     vi.restoreAllMocks();
     vi.unstubAllGlobals();

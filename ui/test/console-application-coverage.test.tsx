@@ -22,6 +22,7 @@ const snapshot = operatorSnapshot({
 });
 
 beforeEach(() => {
+  window.sessionStorage.clear();
   window.history.replaceState(null, '', '#/inbox');
   store.routeSignal.value = parseHashRoute('#/inbox');
   store.detailsOpenSignal.value = true;
@@ -45,6 +46,7 @@ afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
+  window.sessionStorage.clear();
   window.history.replaceState(null, '', '#/inbox');
   directorySignal.value = null;
   store.toastsSignal.value = [];
