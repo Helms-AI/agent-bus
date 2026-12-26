@@ -206,7 +206,14 @@ export interface ProtocolVersion {
   readonly state: 'active' | 'superseded';
 }
 
-export type { ProtocolAdoptionRow, ProtocolAdoptionState } from '../../server/types';
+export type {
+  ProtocolAdoptionRow,
+  ProtocolAdoptionState,
+  ReactionSummary,
+  UiDeltaEvent,
+  UiStatusSummary,
+  UiStreamFrame,
+} from '../../server/types';
 
 export interface ExtensionRecord {
   readonly name: string;

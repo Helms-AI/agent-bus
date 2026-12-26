@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { buildHashRoute, parseHashRoute } from '../src/domain/selectors';
 import { busApi } from '../src/api/client';
-import type { UiSnapshot } from '../src/domain/types';
+import type { EnvelopeRecord, UiDeltaEvent, UiSnapshot } from '../src/domain/types';
 import {
   composerNoticesSignal,
   connectionSignal,
@@ -49,6 +49,10 @@ class TestStream extends EventTarget {
 
   send(id: number, overrides: Partial<UiSnapshot> = {}): void {
     this.dispatchEvent(new MessageEvent('snapshot', { lastEventId: String(id), data: JSON.stringify(snapshot(overrides)) }));
+  }
+
+  sendDelta(id: number, delta: UiDeltaEvent): void {
+    this.dispatchEvent(new MessageEvent('delta', { lastEventId: String(id), data: JSON.stringify(delta) }));
   }
 
   heartbeat(seq: number): void {
@@ -254,6 +258,31 @@ describe('live browser connection', () => {
     document.dispatchEvent(new Event('visibilitychange'));
     expect(streams).toHaveLength(2);
     expect(current().url).toBe('./api/events?lastEventId=4');
+  });
+
+  it('applies contiguous typed delta frames and triggers /api/snapshot resync on sequence gap', async () => {
+    const env1: EnvelopeRecord = {
+      id: 'env-1', seq: 1, ts: '2026-12-12T15:01:00Z', from: 'worker', fromAlias: 'worker',
+      actorKind: 'agent', operator: null, signatureState: 'verified',
+      to: 'ops', room: 'ops', thread: null, marker: 'PROGRESS', subject: 'Step 1', body: 'Done',
+      needs: 'none', replyTo: null, refs: [], ttl: null, expiresAt: null,
+      via: [], protocol: null, fields: {}, handled: false, held: false, timedOut: false,
+    };
+    const env2: EnvelopeRecord = { ...env1, id: 'env-2', seq: 2, ts: '2026-12-12T15:02:00Z', body: 'Step 2' };
+    const resynced = snapshot({ envelopes: [env1, env2] });
+    const getSnap = vi.spyOn(busApi, 'getSnapshot').mockResolvedValue(resynced);
+
+    const stream = current();
+    stream.send(10, { envelopes: [] });
+    stream.sendDelta(11, { kind: 'envelope_upsert', envelope: env1 });
+    expect(snapshotSignal.value?.envelopes).toEqual([env1]);
+    expect(getSnap).not.toHaveBeenCalled();
+
+    // Skip seq 12 -> gap at seq 13 triggers /api/snapshot resync
+    stream.sendDelta(13, { kind: 'envelope_upsert', envelope: env2 });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(getSnap).toHaveBeenCalledOnce();
+    expect(snapshotSignal.value?.envelopes).toEqual([env1, env2]);
   });
 });
 

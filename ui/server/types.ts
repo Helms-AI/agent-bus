@@ -328,6 +328,24 @@ export interface StatusSummary {
   readonly identity: string | null;
 }
 
+export type UiStatusSummary = StatusSummary;
+
+export interface ReactionSummary {
+  readonly emoji: string;
+  readonly actors: readonly RoomReader[];
+}
+
+export type UiDeltaEvent =
+  | { readonly kind: 'envelope_upsert'; readonly envelope: EnvelopeRecord }
+  | { readonly kind: 'reaction_set'; readonly envelopeId: string; readonly reactions: readonly ReactionSummary[] }
+  | { readonly kind: 'presence_delta'; readonly identity: IdentityRecord }
+  | { readonly kind: 'room_upsert'; readonly room: RoomRecord }
+  | { readonly kind: 'status_patch'; readonly connected: boolean; readonly status: UiStatusSummary };
+
+export type UiStreamFrame =
+  | { readonly seq: number; readonly event: 'snapshot'; readonly data: UiSnapshot }
+  | { readonly seq: number; readonly event: 'delta'; readonly data: UiDeltaEvent };
+
 export interface UiSnapshot {
   readonly ts: string;
   readonly ready: boolean;

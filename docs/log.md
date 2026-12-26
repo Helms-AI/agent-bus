@@ -2,6 +2,8 @@
 
 ## 2026-12-26
 
+- Upgraded the [Web UI](architecture/web-ui.md) SSE bridge (`SseEventHub`) and client store to stream strictly typed incremental deltas (`envelope_upsert`, `reaction_set`, `presence_delta`, `room_upsert`, `status_patch`) via `event: delta` with a 256-entry `Last-Event-ID` replay ring, 64-delta slow-consumer snapshot folding, per-connection delta projection, `?mode=snapshot` opt-out, and automatic `/api/snapshot` resync on sequence gaps.
+
 - Added [bounded cursor room history and opt-in pre-join replay](protocol/session-and-protocol.md#9-bounded-room-history--opt-in-pre-join-replay) across the NATS authority, local filesystem adapter, [live WebSocket gateway](architecture/live-gateway.md#exchange-messages) (`history` op), CLI (`room history`, `room join --replay-last`), and [in-process MCP server](reference/cli-and-mcp.md#complete-live-mcp-tool-catalog-110-tools) (110 tools: new read-only `room_history` tool + optional `replay_last` on `room_join`). Private rooms default to `replay_on_join: 0` (explicit opt-in only) and public rooms default to `25`, with hard caps of 100 messages and 1 MiB per page. Added additive optional fields to [Protobuf v2 wire schemas](protocol/wire-protocol-v2.md) with full `v1.4.0` JSON compatibility.
 
 ## 2026-12-24

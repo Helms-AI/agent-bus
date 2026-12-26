@@ -2,6 +2,7 @@ import { roomAudience } from '../../server/attention';
 import { batch, computed, signal } from '@preact/signals';
 import type { ComposerDraftValue } from '../organisms/Composer';
 import { busApi, BusApiClient } from '../api/client';
+import { applyUiDelta } from '../domain/delta';
 import { CONNECTION_ID } from '../domain/namespaces';
 import type { NamespaceMention } from '../../server/namespaces';
 import { buildHashRoute, parseHashRoute, scopeKeyOf, sentenceLimitFromConfig, sortRoomsByActivity } from '../domain/selectors';
@@ -19,8 +20,11 @@ import type {
   ThemePreference,
   ToastTone,
   TraceScope,
+  UiDeltaEvent,
   UiSnapshot,
 } from '../domain/types';
+
+export { applyUiDelta };
 
 /**
  * GoF Observer (Signals Store):
@@ -593,6 +597,17 @@ function sendPresence(clear: boolean, keepalive = false): void {
 }
 
 let closeConnection: (() => void) | null = null;
+let lastAppliedSeq = 0;
+
+function applyIncomingDelta(delta: UiDeltaEvent, seq: number): void {
+  const current = snapshotSignal.value;
+  if (!current || (lastAppliedSeq > 0 && seq !== lastAppliedSeq + 1)) {
+    void refreshSnapshot();
+    return;
+  }
+  lastAppliedSeq = seq;
+  snapshotSignal.value = applyUiDelta(current, delta);
+}
 
 function openConnection(): () => void {
   if (routeSignal.value.connectionId !== undefined && !CONNECTION_ID.test(routeSignal.value.connectionId)) {
@@ -612,9 +627,19 @@ function openConnection(): () => void {
   };
 
   const stopStream = client.connectStream({
-    onSnapshot(snap) {
+    onSnapshot(snap, seq) {
       cancelBootstrap();
+      lastAppliedSeq = seq;
       applyIncomingSnapshot(snap);
+    },
+    onDelta(delta, seq) {
+      cancelBootstrap();
+      applyIncomingDelta(delta, seq);
+    },
+    onSequenceGap() {
+      cancelBootstrap();
+      lastAppliedSeq = 0;
+      void refreshSnapshot();
     },
     onStateChange(status, attempt, reason) {
       if (status === 'disconnected') cancelBootstrap();
@@ -636,6 +661,7 @@ function openConnection(): () => void {
 
 function resetConnectionState(): void {
   generation++;
+  lastAppliedSeq = 0;
   snapshotSignal.value = null;
   loadStatusSignal.value = 'loading';
   loadErrorSignal.value = null;

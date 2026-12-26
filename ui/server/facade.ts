@@ -5,7 +5,8 @@ import { readAttention, roomAudience } from './attention.js';
 import type { UiConfig } from './config.js';
 import type { BusSource } from './bus-source.js';
 import { createActionError, resolveAction } from './actions.js';
-import { SseEventHub, type SseSink } from './event-hub.js';
+import { applyServerDelta, diffSnapshots } from './delta.js';
+import { SseEventHub, type SseSink, type StreamMode } from './event-hub.js';
 import { scrubFilePath, scrubLogLine, scrubText, scrubValue, stripEndpointCredentials } from './scrub.js';
 import { supervisorMetrics } from './extension-metrics.js';
 import { WiretapTailer } from './wiretap.js';
@@ -45,6 +46,7 @@ import type {
   ServiceStatus,
   StatusSummary,
   SupervisorNodeRecord,
+  UiDeltaEvent,
   UiSnapshot,
   UpdateStatus,
 } from './types.js';
@@ -119,9 +121,10 @@ function chronological(a: EnvelopeRecord, b: EnvelopeRecord): number {
 export class BusBridgeFacade {
   private readonly config: UiConfig;
   private readonly source: BusSource;
-  private readonly hub = new SseEventHub<UiSnapshot>();
+  private readonly hub = new SseEventHub<UiSnapshot, UiDeltaEvent>();
   private readonly wiretap: WiretapTailer | null;
   private readonly bootedAt = new Date().toISOString();
+  private lastPublished: UiSnapshot | null = null;
 
   private ready = false;
   private lastSyncAt: string | null = null;
@@ -236,6 +239,7 @@ export class BusBridgeFacade {
     this.conversations.cancelPending();
     this.rooms.cancelPending();
     this.details.cancelPending();
+    this.lastPublished = null;
     this.hub.close();
     await this.source.stop();
   }
@@ -251,7 +255,28 @@ export class BusBridgeFacade {
   private publish(force = false): void {
     if (this.publishTimer) clearTimeout(this.publishTimer);
     this.publishTimer = null;
-    if (!this.stopped) this.hub.emitSnapshot(this.getSnapshot(), force ? undefined : sameContent);
+    if (this.stopped) return;
+    const next = this.getSnapshot();
+    if (force || !this.lastPublished) {
+      this.lastPublished = next;
+      this.hub.emitSnapshot(next, force ? undefined : sameContent);
+      return;
+    }
+    const deltas = diffSnapshots(this.lastPublished, next);
+    if (deltas === null) {
+      this.lastPublished = next;
+      this.hub.emitSnapshot(next, sameContent);
+      return;
+    }
+    if (deltas.length === 0) return;
+    let cursor = this.lastPublished;
+    for (let i = 0; i < deltas.length; i += 1) {
+      const delta = deltas[i];
+      if (!delta) continue;
+      cursor = i === deltas.length - 1 ? next : applyServerDelta(cursor, delta);
+      this.hub.emitDelta(delta, cursor);
+    }
+    this.lastPublished = next;
   }
 
   private get needsInbox(): boolean {
@@ -273,13 +298,45 @@ export class BusBridgeFacade {
     sink: SseSink,
     lastEventId: number,
     operator: OperatorAttribution | null = this.config.configuredOperator,
+    mode: StreamMode = 'delta',
   ): () => void {
     // The shared frame belongs to the configured session. Project every other
     // connection on initial load, live delivery and Last-Event-ID resume.
-    const project = this.config.mode === 'operator' && operator !== this.config.configuredOperator
+    const needsProjection = this.config.mode === 'operator' && operator !== this.config.configuredOperator;
+    const projectSnapshot = needsProjection
       ? (snapshot: UiSnapshot): UiSnapshot => this.forOperator(snapshot, operator)
       : undefined;
-    return this.hub.subscribe(sink, lastEventId, () => this.getSnapshot(), project);
+    const projectDelta = needsProjection
+      ? (delta: UiDeltaEvent): UiDeltaEvent | null => this.projectDeltaForOperator(delta, operator)
+      : undefined;
+    return this.hub.subscribe(sink, lastEventId, () => this.getSnapshot(), projectSnapshot, projectDelta, mode);
+  }
+
+  private projectDeltaForOperator(delta: UiDeltaEvent, operator: OperatorAttribution | null): UiDeltaEvent | null {
+    if (this.config.mode === 'operator' && operator && operator.handle === this.config.configuredOperator?.handle) {
+      return delta;
+    }
+    switch (delta.kind) {
+      case 'envelope_upsert': {
+        if (!roomAudience(delta.envelope)) return null;
+        const { awaiting: _waiting, submitted: _sent, ...env } = delta.envelope;
+        return {
+          kind: 'envelope_upsert',
+          envelope: { ...env, handled: false, held: false, mentioned: false },
+        };
+      }
+      case 'reaction_set': {
+        const target = this.envelopesMap.get(delta.envelopeId);
+        if (target && !roomAudience(target)) return null;
+        return delta;
+      }
+      case 'status_patch': {
+        return { ...delta, status: { ...delta.status, identity: null } };
+      }
+      case 'presence_delta':
+      case 'room_upsert':
+        return delta;
+    }
   }
 
   private forOperator(data: UiSnapshot, operator: OperatorAttribution | null): UiSnapshot {
