@@ -32,6 +32,7 @@ func (m *Room) CloneVT() *Room {
 	r.CreatedAt = m.CreatedAt
 	r.CreatedUnixNs = m.CreatedUnixNs
 	r.ArchivedUnixNs = m.ArchivedUnixNs
+	r.ReplayOnJoin = m.ReplayOnJoin
 	if rhs := m.Subject; rhs != nil {
 		tmpVal := *rhs
 		r.Subject = &tmpVal
@@ -94,6 +95,10 @@ func (m *RoomUpdateChanges) CloneVT() *RoomUpdateChanges {
 		tmpContainer := make([]string, len(rhs))
 		copy(tmpContainer, rhs)
 		r.Refs = tmpContainer
+	}
+	if rhs := m.ReplayOnJoin; rhs != nil {
+		tmpVal := *rhs
+		r.ReplayOnJoin = &tmpVal
 	}
 	if len(m.unknownFields) > 0 {
 		r.unknownFields = make([]byte, len(m.unknownFields))
@@ -407,6 +412,11 @@ func (m *Room) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
 		i -= len(m.unknownFields)
 		copy(dAtA[i:], m.unknownFields)
 	}
+	if m.ReplayOnJoin != 0 {
+		i = protohelpers.EncodeVarint(dAtA, i, uint64(m.ReplayOnJoin))
+		i--
+		dAtA[i] = 0x60
+	}
 	if m.ArchivedUnixNs != 0 {
 		i = protohelpers.EncodeVarint(dAtA, i, uint64(m.ArchivedUnixNs))
 		i--
@@ -569,6 +579,11 @@ func (m *RoomUpdateChanges) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
 	if m.unknownFields != nil {
 		i -= len(m.unknownFields)
 		copy(dAtA[i:], m.unknownFields)
+	}
+	if m.ReplayOnJoin != nil {
+		i = protohelpers.EncodeVarint(dAtA, i, uint64(*m.ReplayOnJoin))
+		i--
+		dAtA[i] = 0x30
 	}
 	if len(m.Refs) > 0 {
 		for iNdEx := len(m.Refs) - 1; iNdEx >= 0; iNdEx-- {
@@ -1354,6 +1369,9 @@ func (m *Room) SizeVT() (n int) {
 	if m.ArchivedUnixNs != 0 {
 		n += 1 + protohelpers.SizeOfVarint(uint64(m.ArchivedUnixNs))
 	}
+	if m.ReplayOnJoin != 0 {
+		n += 1 + protohelpers.SizeOfVarint(uint64(m.ReplayOnJoin))
+	}
 	n += len(m.unknownFields)
 	return n
 }
@@ -1405,6 +1423,9 @@ func (m *RoomUpdateChanges) SizeVT() (n int) {
 			l = len(s)
 			n += 1 + l + protohelpers.SizeOfVarint(uint64(l))
 		}
+	}
+	if m.ReplayOnJoin != nil {
+		n += 1 + protohelpers.SizeOfVarint(uint64(*m.ReplayOnJoin))
 	}
 	n += len(m.unknownFields)
 	return n
@@ -2046,6 +2067,25 @@ func (m *Room) UnmarshalVT(dAtA []byte) error {
 					break
 				}
 			}
+		case 12:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field ReplayOnJoin", wireType)
+			}
+			m.ReplayOnJoin = 0
+			for shift := uint(0); ; shift += 7 {
+				if shift >= 64 {
+					return protohelpers.ErrIntOverflow
+				}
+				if iNdEx >= l {
+					return io.ErrUnexpectedEOF
+				}
+				b := dAtA[iNdEx]
+				iNdEx++
+				m.ReplayOnJoin |= uint32(b&0x7F) << shift
+				if b < 0x80 {
+					break
+				}
+			}
 		default:
 			iNdEx = preIndex
 			skippy, err := protohelpers.Skip(dAtA[iNdEx:])
@@ -2382,6 +2422,26 @@ func (m *RoomUpdateChanges) UnmarshalVT(dAtA []byte) error {
 			}
 			m.Refs = append(m.Refs, string(dAtA[iNdEx:postIndex]))
 			iNdEx = postIndex
+		case 6:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field ReplayOnJoin", wireType)
+			}
+			var v uint32
+			for shift := uint(0); ; shift += 7 {
+				if shift >= 64 {
+					return protohelpers.ErrIntOverflow
+				}
+				if iNdEx >= l {
+					return io.ErrUnexpectedEOF
+				}
+				b := dAtA[iNdEx]
+				iNdEx++
+				v |= uint32(b&0x7F) << shift
+				if b < 0x80 {
+					break
+				}
+			}
+			m.ReplayOnJoin = &v
 		default:
 			iNdEx = preIndex
 			skippy, err := protohelpers.Skip(dAtA[iNdEx:])

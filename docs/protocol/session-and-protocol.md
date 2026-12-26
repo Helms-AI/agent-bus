@@ -6,8 +6,8 @@ status: stable
 tags: [protocol, identity, operator, presence, sessions, signing, routes, v2.3]
 generated:
   by: antigravity/2.5.2
-  at: "2026-12-12T21:00:00Z"
-stale_after: "2027-06-12T21:00:00Z"
+  at: "2026-12-26T16:20:00Z"
+stale_after: "2027-06-26T16:20:00Z"
 ---
 
 # Session Names, Human Operators & Shared Protocol
@@ -279,5 +279,15 @@ The default protocol registry lives in the local state directory. For multi-mach
 - **Live delivery:** `SessionStart`, `agent-bus watch`, and subscribed MCP clients (`agent-bus://protocol/active`) receive immediate updates; non-subscribed sessions detect new revisions on their next operation and must reload (`protocol_reload`) when written instructions change (`protocol_context_required`).
 - **Signed receipts:** `protocol status --agents` (and MCP `protocol_status { agents: true }`) reports per-session signed receipts and coverage (`loaded`, `delivered`, `pending`).
 - **Backend & source extensibility:** Go implementations live in `internal/protocol/` (`Store`, `NatsStore`, `Markdown` / `Confluence` compilers); Node SDK parity contracts live in `lib/protocol-store.mjs` and `lib/protocol-source.mjs` with fixed type tables so config files never dynamically import arbitrary code.
+
+## 9. Bounded Room History & Opt-In Pre-Join Replay
+
+Room broadcasts still deliver live only to joined members, and newly joined sessions can now catch up cleanly through two bounded, authorization-checked mechanisms:
+
+- **Cursor-paginated room history (`room history` / MCP `room_history`):** Current room members (and configured room admins) can page backward (`before_seq`) or forward (`after_seq`) over the room's canonical log. Non-members receive `not_member` on public rooms and `no_room` on private rooms so private room existence and history never leak. Every page is strictly bounded to **at most 100 messages** (`MaxRoomHistoryLimit`) and **at most 1 MiB** (`MaxRoomHistoryBytes`) of cumulative serialized payload, and reports `archived_before` when older messages were moved out by [room archiving](../backbone/room-archive.md).
+- **Opt-in pre-join replay (`room join --replay-last N` / MCP `room_join { replay_last }`):** Controlled by room policy (`rooms.max_replay_on_join` and per-room `replay_on_join`):
+  - **Private rooms default to `0`** (pre-join replay disabled; requesting `replay_last > 0` fails with `not_allowed` unless the room owner or an admin explicitly configures `replay_on_join > 0` on creation or update).
+  - **Public rooms default to `25`** recent messages.
+  - Both modes enforce the hard ceiling `min(requested, room.replay_on_join, 100)` and the 1 MiB cumulative byte cap, returning replayed messages in chronological order.
 
 See also [Typed Protobuf v2 Wire Protocol](wire-protocol-v2.md), [Shared Protocol Storage](storage-and-permissions.md), [NATS JetStream Backbone](../backbone/nats-jetstream.md), [Service Lifecycle, Setup & Security](../backbone/service-and-security.md), and [CLI, MCP & Slash Commands Reference](../reference/cli-and-mcp.md).

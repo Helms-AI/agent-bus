@@ -1,13 +1,13 @@
 ---
 type: Reference
 title: CLI, MCP & Slash Commands Reference
-description: Reference for all Agent Bus CLI commands, global flags, POSIX exit codes, Harness SPI v0.2 integration, ISO 24495-1:2023 Plain English enforcement, 109 in-process MCP tools, subscribable resources, URI templates, 9 slash commands, and environment variables.
+description: Reference for all Agent Bus CLI commands, global flags, POSIX exit codes, Harness SPI v0.2 integration, ISO 24495-1:2023 Plain English enforcement, 110 in-process MCP tools, subscribable resources, URI templates, 9 slash commands, and environment variables.
 status: stable
 tags: [reference, cli, mcp, tools, resources, commands, env, plain-english, spi, v2.12]
 generated:
   by: process:engineering
-  at: "2026-12-22T16:40:00Z"
-stale_after: "2027-06-22T16:40:00Z"
+  at: "2026-12-26T16:20:00Z"
+stale_after: "2027-06-26T16:20:00Z"
 ---
 
 # CLI, MCP & Slash Commands Reference
@@ -81,7 +81,7 @@ The latest page preserves delivery order within each route. For replicated messa
 
 | Command | Subcommands & Key Flags |
 | --- | --- |
-| `room` | `list [--state open\|archived] [--idle]`, `show <room>`, `create <name> [--purpose T] [--subject S] [--private\|--public] [--ref URI]... [--invite a,b]`, `update <name> [--purpose T] [--subject S] [--ref URI]... [--clear-refs]`, `invite <room> <agent...>`, `join <room>`, `leave <room>`, `members <room>`, `viewers <room>`, `archive <room>`, `sync [room]` |
+| `room` | `list [--state open\|archived] [--idle]`, `show <room>`, `create <name> [--purpose T] [--subject S] [--private\|--public] [--replay-on-join N] [--ref URI]... [--invite a,b]`, `update <name> [--purpose T] [--subject S] [--replay-on-join N] [--ref URI]... [--clear-refs]`, `invite <room> <agent...>`, `join <room> [--replay-last N]`, `history <room> [--before-seq N \| --after-seq N] [--limit N]`, `leave <room>`, `members <room>`, `viewers <room>`, `archive <room>`, `sync [room]` |
 | `records` | `list [--state pending\|claimed\|done\|failed]`, `get <id>`, `next`, `claim [--limit N]`, `done <id> [--lease TOKEN] [--ref URI] [--meta-json JSON]`, `fail <id> [--reason T] [--lease TOKEN]`, `skip <id> [--reason T] [--lease TOKEN]` |
 | `identity` | `list [--kind agent\|operator] [--operator HANDLE] [--viewing-room ROOM] [--repo SLUG] [--host HOST] [--meta K=V] [--active]`, `show` (aliases: `status`, `ensure`), `lookup <name>`, `rename <name>`, `join <name>`, `takeover`, `clear-meta`, `export-binding <abs-path>`, `set-operator [--from-git] [--name N] [--handle H] [--email E] [--share-email] [--clear-email] [--clear] [--non-interactive]`, `presence [--as-operator] [--presence active\|viewing] [--viewing-room ROOM \| --clear-viewing]` |
 
@@ -156,9 +156,9 @@ Use `mentioned_only: true` on MCP `inbox` or `wait`, or `--mentioned-only` on th
 | `agent-bus://threads/{thread}` | Metadata-only unread messages for one conversation thread (non-consuming peek). |
 | `agent-bus://extensions/{name}` | Mode, capabilities, pause state, sequence checkpoint, and DLQ count for one extension. |
 
-### Complete Live MCP Tool Catalog (109 Tools)
+### Complete Live MCP Tool Catalog (110 Tools)
 
-This catalog describes version 2.15.0. The Go server validates named tool input schemas. The parity tests compare the CLI command dispatch and console requests against the live registry. CLI aliases share tools. Process control and approval boundaries are listed below.
+This catalog describes the live Go MCP tool registry (110 tools). The Go server validates named tool input schemas. The parity tests compare the CLI command dispatch and console requests against the live registry. CLI aliases share tools. Process control and approval boundaries are listed below.
 
 | Category | Tools in `internal/mcp` |
 | --- | --- |
@@ -167,7 +167,7 @@ This catalog describes version 2.15.0. The Go server validates named tool input 
 | **Remote invitations (10)** | `invite_provision`, `invite_accept`, `invite_pickup`, `invite_status`, `invite_create`, `invite_inspect`, `invite_prepare`, `invite_send`, `invite_join`, `invite_check` |
 | **Local setup and provider registry (6)** | `host_status`, `version`, `init`, `spi_status`, `spi_register`, `spi_unregister` |
 | **Operator guidance (1)** | `operator_handoff` |
-| **Rooms (13)** | `room_list`, `room_create`, `room_show`, `room_update`, `room_invite`, `room_join`, `room_members`, `room_roster`, `room_invite_candidates`, `room_viewers`, `room_leave`, `room_archive`, `room_sync` |
+| **Rooms (14)** | `room_list`, `room_create`, `room_show`, `room_update`, `room_invite`, `room_join` (optional `replay_last`), `room_history` (read-only cursor pagination, `<= 100` msgs / `1 MiB`), `room_members`, `room_roster`, `room_invite_candidates`, `room_viewers`, `room_leave`, `room_archive`, `room_sync` |
 | **Records (1)** | `records` (`action`: `list` \| `next` \| `claim` \| `show` \| `done` \| `skip` \| `fail`) |
 | **Protocol Governance (12)** | `protocol_show`, `protocol_reload`, `protocol_versions`, `protocol_export`, `protocol_init`, `protocol_status`, `protocol_compile`, `protocol_validate`, `protocol_publish`, `protocol_switch`, `protocol_rollback`, `protocol_resume` |
 | **Setup, Service, Config & Updates (11)** | `status`, `doctor`, `config_explain`, `setup_status`, `setup_configure` *(Bootstrap Mode exposes `setup_status` + `setup_install`)*, `service_status`, `service_control`, `service_logs`, `update_status`, `update_check`, `update_apply` |

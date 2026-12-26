@@ -6,8 +6,8 @@ status: stable
 tags: [wire, protobuf, vtprotobuf, security, codec, nats, v2.2]
 generated:
   by: antigravity/2.3.0
-  at: "2026-12-10T22:35:00Z"
-stale_after: "2027-06-10T00:00:00Z"
+  at: "2026-12-26T16:20:00Z"
+stale_after: "2027-06-26T16:20:00Z"
 ---
 
 # Typed Protobuf v2 Wire Protocol
@@ -45,6 +45,11 @@ MagicV2 = 0x41 0x42 0x32 0x00   ("AB2\x00")
 - **Inbound detection (`wire.Detect`):** Inspects the payload prefix first (`IsProtobufV2`), then `Content-Type` (`application/x-agent-bus-v2+protobuf`); anything else decodes as `json-v1`. This lets a dual-codec Messaging Authority and mixed `v1.4.0`/`v2.x` peers interoperate seamlessly on the same JetStream namespace during rolling upgrades.
 - **Response negotiation (`wire.Negotiate`):** Evaluates HTTP-style `Accept` quality values (`q=0..1`) against the configured `preferred` policy (`auto`, `protobuf-v2`, or `json-v1`). When `Accept` permits both formats at equal weight, `auto` prefers `protobuf-v2` unless explicitly pinned to `json-v1`.
 - **Empty recipients preservation (`v2.2.1+`):** `SendRequest` carries an explicit `has_recipients` boolean so an empty recipients slice (`delivered: []` on an empty room broadcast) round-trips faithfully between `protobuf-v2` and `json-v1`.
+- **Bounded room history & pre-join replay (`v2.19.0+` additive fields):**
+  - `HistoryRequest` adds optional `uint64 before_seq = 8` and `uint64 after_seq = 9` (paired with `box: "room"` for room-scoped cursor pagination), and `HistoryResponse` adds `uint64 archived_before_seq = 4`.
+  - `RoomActionRequest` (`join_room`) adds optional `uint32 replay_last = 4`, and `RoomActionResponse` adds `repeated HistoryRow replayed = 3`.
+  - `Room` (`replay_on_join = 12`), `CreateRoomRequest` (`replay_on_join = 7`), `UpdateRoomRequest` (`replay_on_join = 8`), and `RoomUpdateChanges` (`replay_on_join = 6`) carry the per-room pre-join replay ceiling (`0` default on private rooms, `25` default on public rooms, hard cap `100`).
+  - All fields are optional with zero-value defaults, preserving full wire compatibility with `v1.4.0` JSON peers.
 
 ## 3. Verify-Before-Parse `SignedFrame` & Binary `SealedFrame`
 

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"strconv"
 	"strings"
 
 	"github.com/Helms-AI/agent-bus/internal/adapters"
@@ -14,12 +15,12 @@ import (
 
 func cmdRoom(ctx context.Context, rt *Runtime, rest []string, flags ParsedFlags) error {
 	if len(rest) == 0 {
-		return buserr.New("usage", "usage: agent-bus room <list|show|create|update|invite|join|leave|members|viewers|archive|sync> ...")
+		return buserr.New("usage", "usage: agent-bus room <list|show|create|update|invite|join|history|leave|members|viewers|archive|sync> ...")
 	}
 	sub := rest[0]
 	args := rest[1:]
 
-	readOnly := sub == "list" || sub == "show" || sub == "info" || sub == "members" || sub == "viewers"
+	readOnly := sub == "list" || sub == "show" || sub == "info" || sub == "members" || sub == "viewers" || sub == "history"
 	bc, err := rt.openBus(ctx, flags, readOnly, true, false)
 	if err != nil {
 		return err
@@ -76,11 +77,20 @@ func cmdRoom(ctx context.Context, rt *Runtime, rest []string, flags ParsedFlags)
 			b := false
 			privOverride = &b
 		}
+		var replayOnJoin *int
+		if flags.Has("replay-on-join") {
+			v, perr := strconv.Atoi(strings.TrimSpace(flags.Str("replay-on-join")))
+			if perr != nil || v < 0 || v > adapters.MaxRoomHistoryLimit {
+				return buserr.New("bad_limit", fmt.Sprintf("--replay-on-join must be an integer between 0 and %d", adapters.MaxRoomHistoryLimit))
+			}
+			replayOnJoin = &v
+		}
 		res, err := bc.Router.Rooms.Create(ctx, adapters.CreateRoomInput{
-			Name:    name,
-			Purpose: flags.Str("purpose"),
-			Subject: subPtr,
-			Refs:    flags.Strs("ref"),
+			Name:         name,
+			Purpose:      flags.Str("purpose"),
+			Subject:      subPtr,
+			Refs:         flags.Strs("ref"),
+			ReplayOnJoin: replayOnJoin,
 		}, privOverride)
 		if err != nil {
 			return err
@@ -114,6 +124,13 @@ func cmdRoom(ctx context.Context, rt *Runtime, rest []string, flags ParsedFlags)
 			in.Refs = []string{}
 		} else if flags.Has("ref") {
 			in.Refs = flags.Strs("ref")
+		}
+		if flags.Has("replay-on-join") {
+			v, perr := strconv.Atoi(strings.TrimSpace(flags.Str("replay-on-join")))
+			if perr != nil || v < 0 || v > adapters.MaxRoomHistoryLimit {
+				return buserr.New("bad_limit", fmt.Sprintf("--replay-on-join must be an integer between 0 and %d", adapters.MaxRoomHistoryLimit))
+			}
+			in.ReplayOnJoin = &v
 		}
 		res, err := bc.Router.Rooms.Update(ctx, in)
 		if err != nil {
@@ -153,13 +170,72 @@ func cmdRoom(ctx context.Context, rt *Runtime, rest []string, flags ParsedFlags)
 			name = args[0]
 		}
 		if name == "" {
-			return buserr.New("usage", "usage: agent-bus room join <room>")
+			return buserr.New("usage", "usage: agent-bus room join <room> [--replay-last N]")
+		}
+		replayLast := 0
+		if flags.Has("replay-last") {
+			v, perr := strconv.Atoi(strings.TrimSpace(flags.Str("replay-last")))
+			if perr != nil || v < 0 || v > adapters.MaxRoomHistoryLimit {
+				return buserr.New("bad_limit", fmt.Sprintf("--replay-last must be an integer between 0 and %d", adapters.MaxRoomHistoryLimit))
+			}
+			replayLast = v
+		}
+		if replayLast > 0 {
+			res, err := bc.Router.Rooms.JoinWithOptions(ctx, name, adapters.JoinRoomOptions{ReplayLast: replayLast})
+			if err != nil {
+				return err
+			}
+			rt.print(flags, res, fmt.Sprintf("joined room %s (%d replayed)", name, len(res.Replayed)))
+			return nil
 		}
 		res, err := bc.Router.Rooms.Join(ctx, name)
 		if err != nil {
 			return err
 		}
 		rt.print(flags, res, fmt.Sprintf("joined room %s", name))
+		return nil
+
+	case "history":
+		name := flags.Str("room")
+		if name == "" && len(args) > 0 {
+			name = args[0]
+		}
+		if name == "" {
+			return buserr.New("usage", "usage: agent-bus room history <room> [--before-seq N | --after-seq N] [--limit N]")
+		}
+		var beforeSeq, afterSeq uint64
+		if flags.Has("before-seq") {
+			v, perr := strconv.ParseUint(strings.TrimSpace(flags.Str("before-seq")), 10, 64)
+			if perr != nil {
+				return buserr.New("bad_cursor", "--before-seq must be a non-negative integer")
+			}
+			beforeSeq = v
+		}
+		if flags.Has("after-seq") {
+			v, perr := strconv.ParseUint(strings.TrimSpace(flags.Str("after-seq")), 10, 64)
+			if perr != nil {
+				return buserr.New("bad_cursor", "--after-seq must be a non-negative integer")
+			}
+			afterSeq = v
+		}
+		limit := 0
+		if flags.Has("limit") {
+			v, perr := strconv.Atoi(strings.TrimSpace(flags.Str("limit")))
+			if perr != nil || v <= 0 || v > adapters.MaxRoomHistoryLimit {
+				return buserr.New("bad_limit", fmt.Sprintf("--limit must be an integer between 1 and %d", adapters.MaxRoomHistoryLimit))
+			}
+			limit = v
+		}
+		page, err := bc.Router.Rooms.History(ctx, adapters.RoomHistoryQuery{
+			Room:      name,
+			BeforeSeq: beforeSeq,
+			AfterSeq:  afterSeq,
+			Limit:     limit,
+		})
+		if err != nil {
+			return err
+		}
+		rt.print(flags, page, fmt.Sprintf("%d message(s) in %s (has_more=%v)", len(page.Rows), name, page.HasMore))
 		return nil
 
 	case "members":

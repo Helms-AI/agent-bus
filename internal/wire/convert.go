@@ -373,6 +373,9 @@ func RoomToProto(r adapters.Room) *agentbusv2.Room {
 	if r.ArchivedAt != nil {
 		out.ArchivedUnixNs = parseTimestampUnixNs(*r.ArchivedAt)
 	}
+	if r.ReplayOnJoin > 0 {
+		out.ReplayOnJoin = uint32(r.ReplayOnJoin)
+	}
 	return out
 }
 
@@ -395,15 +398,16 @@ func RoomFromProto(p *agentbusv2.Room) adapters.Room {
 		archivedAt = &s
 	}
 	return adapters.Room{
-		Name:       p.Name,
-		Purpose:    p.Purpose,
-		Subject:    cloneStringPtr(p.Subject),
-		Private:    p.Private,
-		Owner:      p.Owner,
-		State:      RoomStateFromProto(p.State),
-		CreatedAt:  createdAt,
-		ArchivedAt: archivedAt,
-		Refs:       refs,
+		Name:         p.Name,
+		Purpose:      p.Purpose,
+		Subject:      cloneStringPtr(p.Subject),
+		Private:      p.Private,
+		Owner:        p.Owner,
+		State:        RoomStateFromProto(p.State),
+		CreatedAt:    createdAt,
+		ArchivedAt:   archivedAt,
+		Refs:         refs,
+		ReplayOnJoin: int(p.ReplayOnJoin),
 	}
 }
 
@@ -510,6 +514,12 @@ func BackboneEventFromJSON(seq uint64, raw []byte) (*agentbusv2.BackboneEvent, e
 			if rawRefs, hasRefs := chMap["refs"]; hasRefs {
 				changes.ReplaceRefs = true
 				changes.Refs = toStringSlice(rawRefs)
+			}
+			if rawRJ, hasRJ := chMap["replay_on_join"]; hasRJ {
+				if v, ok := toUint64(rawRJ); ok && v <= math.MaxUint32 {
+					u := uint32(v)
+					changes.ReplayOnJoin = &u
+				}
 			}
 		}
 		ev.Body = &agentbusv2.BackboneEvent_UpdateRoom{
@@ -690,6 +700,9 @@ func BackboneEventToMap(ev *agentbusv2.BackboneEvent) map[string]any {
 						refs = slices.Clone(c.Refs)
 					}
 					changes["refs"] = refs
+				}
+				if c.ReplayOnJoin != nil {
+					changes["replay_on_join"] = *c.ReplayOnJoin
 				}
 			}
 		}
@@ -916,6 +929,9 @@ func roomToMap(r adapters.Room) map[string]any {
 	}
 	if r.Address != "" {
 		m["address"] = r.Address
+	}
+	if r.ReplayOnJoin > 0 {
+		m["replay_on_join"] = r.ReplayOnJoin
 	}
 	return m
 }

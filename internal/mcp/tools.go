@@ -1431,15 +1431,78 @@ func RegisterDefaultTools(reg *ToolRegistry, opts ServerOptions) {
 	})
 	reg.Register(ToolDef{
 		Name:        "room_join",
-		Description: "Join an open room as the configured identity. Delivery starts from join onward; messages posted before joining are not retroactively delivered.",
-		InputSchema: objSchema(map[string]any{"room": strProp("Room name to join.")}, "room"),
+		Description: "Join an open room as the configured identity. Optional replay_last requests up to N recent pre-join messages when permitted by room policy (default 0 on private rooms, 25 on public rooms, hard cap 100).",
+		InputSchema: objSchema(map[string]any{
+			"room": strProp("Room name to join."),
+			"replay_last": map[string]any{
+				"type":        "integer",
+				"minimum":     0,
+				"maximum":     adapters.MaxRoomHistoryLimit,
+				"description": "Optional number of recent pre-join messages to replay (0..100; private rooms default to 0 unless explicitly enabled).",
+			},
+		}, "room"),
 		Handler: func(ctx context.Context, env map[string]string, args map[string]any) (any, bool, error) {
 			bc, err := openBus(ctx, env)
 			if err != nil {
 				return nil, false, err
 			}
 			defer func() { _ = bc.Close() }()
+			replayLast := intArg(args["replay_last"], 0)
+			if replayLast < 0 || replayLast > adapters.MaxRoomHistoryLimit {
+				return nil, false, buserr.New("bad_limit", "replay_last must be between 0 and 100")
+			}
+			if replayLast > 0 {
+				res, err := bc.Router.Rooms.JoinWithOptions(ctx, strVal(args["room"]), adapters.JoinRoomOptions{ReplayLast: replayLast})
+				return res, false, err
+			}
 			res, err := bc.Router.Rooms.Join(ctx, strVal(args["room"]))
+			return res, false, err
+		},
+	})
+	reg.Register(ToolDef{
+		Name:        "room_history",
+		Description: "Read a bounded cursor page of a room's message history (requires room membership; hard cap 100 messages and 1 MiB payload).",
+		InputSchema: objSchema(map[string]any{
+			"room": strProp("Room name to read history from."),
+			"before_seq": map[string]any{
+				"type":        "integer",
+				"minimum":     0,
+				"description": "Exclusive upper sequence cursor for backward pagination.",
+			},
+			"after_seq": map[string]any{
+				"type":        "integer",
+				"minimum":     0,
+				"description": "Exclusive lower sequence cursor for forward catch-up.",
+			},
+			"limit": map[string]any{
+				"type":        "integer",
+				"minimum":     1,
+				"maximum":     adapters.MaxRoomHistoryLimit,
+				"description": "Maximum messages to return (1..100).",
+			},
+		}, "room"),
+		Annotations: map[string]any{"readOnlyHint": true},
+		Handler: func(ctx context.Context, env map[string]string, args map[string]any) (any, bool, error) {
+			bc, err := openBus(ctx, env)
+			if err != nil {
+				return nil, false, err
+			}
+			defer func() { _ = bc.Close() }()
+			beforeSeq := intArg(args["before_seq"], 0)
+			afterSeq := intArg(args["after_seq"], 0)
+			limit := intArg(args["limit"], 0)
+			if beforeSeq < 0 || afterSeq < 0 {
+				return nil, false, buserr.New("bad_cursor", "before_seq and after_seq must be non-negative")
+			}
+			if limit < 0 || limit > adapters.MaxRoomHistoryLimit {
+				return nil, false, buserr.New("bad_limit", "limit must be between 1 and 100")
+			}
+			res, err := bc.Router.Rooms.History(ctx, adapters.RoomHistoryQuery{
+				Room:      strVal(args["room"]),
+				BeforeSeq: uint64(beforeSeq),
+				AfterSeq:  uint64(afterSeq),
+				Limit:     limit,
+			})
 			return res, false, err
 		},
 	})
@@ -1643,6 +1706,24 @@ func strVal(v any) string {
 func boolArg(v any) bool {
 	b, _ := v.(bool)
 	return b
+}
+
+func intArg(v any, def int) int {
+	switch x := v.(type) {
+	case int:
+		return x
+	case int64:
+		return int(x)
+	case uint64:
+		return int(x)
+	case float64:
+		return int(x)
+	case json.Number:
+		if n, err := x.Int64(); err == nil {
+			return int(n)
+		}
+	}
+	return def
 }
 
 func strSliceFromAny(v any) []string {

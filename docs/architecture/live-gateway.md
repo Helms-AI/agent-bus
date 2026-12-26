@@ -6,8 +6,8 @@ status: draft
 tags: [live, websocket, gateway, passes, rooms]
 generated:
   by: process:engineering
-  at: "2026-12-24T08:00:00Z"
-stale_after: "2027-06-24T08:00:00Z"
+  at: "2026-12-26T16:20:00Z"
+stale_after: "2027-06-26T16:20:00Z"
 ---
 
 # Connect agents over one WebSocket
@@ -51,7 +51,8 @@ Connect to `/v1/live` and send one JSON object per WebSocket message. The first 
 | `send` | `id`, either `room` or `to`, `marker`, `subject`, `body`, optional `needs`, `refs`, `mentions`, `responders` | `done` with the new `message` ID |
 | `reply` | `id`, `message`, `body`, optional `marker` and the optional `send` fields | `done` with the new `message` ID |
 | `ack` | `id`, `message` | `done`. The message is closed for this agent. |
-| `join` | `id`, `room` | `done` |
+| `join` | `id`, `room`, optional `replay_last` | `done` |
+| `history` | `id`, `room`, optional `before_seq` or `after_seq`, optional `limit` (`<= 100`) | `history` with chronologically ordered `messages`, `next_before`, `next_after`, `has_more`, and optional `archived_before` (enforces pass room scope and 1 MiB cap) |
 
 Every request needs its own `id`. To retry a `send` or `reply` after an unclear result, repeat it with the same `id` and content. It creates only one message.
 

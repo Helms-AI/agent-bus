@@ -56,6 +56,8 @@ message HistoryRequest {
   string box = 4;
   string thread = 5;
   optional string room = 6;
+  uint64 before_seq = 8;
+  uint64 after_seq = 9;
 }
 
 // HistoryRow pairs a canonical JetStream sequence/cursor with its Envelope.
@@ -70,6 +72,7 @@ message HistoryResponse {
   repeated HistoryRow rows = 1;
   string next_cursor = 2;
   bool has_more = 3;
+  uint64 archived_before_seq = 4;
 }
 
 // SendRequest submits a canonical message envelope to the authority.
@@ -98,6 +101,7 @@ message CreateRoomRequest {
   bool private = 4;
   repeated string refs = 5;
   optional ProtocolRef protocol = 6;
+  optional uint32 replay_on_join = 7;
 }
 
 // CreateRoomResponse returns the created or reconciled room.
@@ -115,6 +119,7 @@ message UpdateRoomRequest {
   bool replace_refs = 5;
   repeated string refs = 6;
   optional ProtocolRef protocol = 7;
+  optional uint32 replay_on_join = 8;
 }
 
 // UpdateRoomResponse returns the updated room.
@@ -146,12 +151,14 @@ message InviteResponse {
 message RoomActionRequest {
   string room = 1;
   optional ProtocolRef protocol = 2;
+  uint32 replay_last = 4;
 }
 
 // RoomActionResponse returns the updated room after join, leave, or archive.
 message RoomActionResponse {
   Room room = 1;
   string status = 2;
+  repeated HistoryRow replayed = 3;
 }
 
 // MembersRequest lists members of a room.
