@@ -21,6 +21,7 @@ import type {
   EnrollRequest,
   EnvelopeNeeds,
   EnvelopeRecord,
+  EphemeralPresenceEvent,
   RoomReader,
   ExtensionDetailPayload,
   ExtensionDlqEntry,
@@ -154,6 +155,7 @@ export class BusBridgeFacade {
   private identities: IdentityRecord[] = [];
   private readonly identityByAddress = new Map<string, IdentityRecord>();
   private readonly identityByAlias = new Map<string, IdentityRecord | null>();
+  private readonly ephemeralPresence = new Map<string, EphemeralPresenceEvent>();
   private readonly roomsMap = new Map<string, RoomRecord>();
   private readonly envelopesMap = new Map<string, EnvelopeRecord>();
   private readonly verifiedTapIds = new Set<string>();
@@ -381,9 +383,37 @@ export class BusBridgeFacade {
     };
   }
 
+  private effectiveIdentities(): IdentityRecord[] {
+    if (this.ephemeralPresence.size === 0) return this.identities;
+    const now = Date.now();
+    for (const [addr, ev] of this.ephemeralPresence) {
+      const exp = Date.parse(ev.expiresAt);
+      if (!Number.isFinite(exp) || exp <= now) {
+        this.ephemeralPresence.delete(addr);
+      }
+    }
+    if (this.ephemeralPresence.size === 0) return this.identities;
+
+    return this.identities.map((id) => {
+      const ev = this.ephemeralPresence.get(id.address);
+      if (!ev) return id;
+      if (ev.state === 'active') {
+        return { ...id, active: true, presence: 'active', viewingRoom: null };
+      }
+      return {
+        ...id,
+        active: true,
+        presence: ev.state,
+        viewingRoom: ev.room,
+        leaseUntil: ev.expiresAt,
+      };
+    });
+  }
+
   getSnapshot(actingOperator: OperatorAttribution | null = this.config.configuredOperator): UiSnapshot {
+    const identities = this.effectiveIdentities();
     const viewersByRoom = new Map<string, RoomViewer[]>();
-    for (const id of this.identities) {
+    for (const id of identities) {
       if (id.active && id.viewingRoom) {
         const list = viewersByRoom.get(id.viewingRoom) ?? [];
         list.push({
@@ -452,7 +482,7 @@ export class BusBridgeFacade {
       adapters: this.adapters,
       service: this.service,
       updates: this.updates,
-      identities: this.identities,
+      identities,
       rooms,
       envelopes,
       openRequestIds: this.openRequestIds.filter((id) => !timeoutSet.has(id)),
@@ -974,6 +1004,21 @@ export class BusBridgeFacade {
         }
       } else if (evt.kind === 'protocol' && this.unsubResource) {
         this.details.request();
+      } else if (evt.kind === 'presence') {
+        // Room-scoped privacy: only apply ephemeral presence to known rooms, never mutating room.members.
+        if (this.roomsMap.has(evt.room)) {
+          const exp = Date.parse(evt.expiresAt);
+          if (Number.isFinite(exp) && exp > Date.now()) {
+            this.ephemeralPresence.set(evt.address, {
+              address: evt.address,
+              actorKind: evt.actorKind,
+              room: evt.room,
+              state: evt.state,
+              expiresAt: evt.expiresAt,
+            });
+            changed = true;
+          }
+        }
       }
     }
 

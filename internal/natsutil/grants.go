@@ -46,18 +46,18 @@ func MessagingGrants(opts MessagingGrantsOptions) PermissionSet {
 	for _, ns := range nsList {
 		for _, ag := range agents {
 			if ag == "*" {
-				pub = append(pub, ns+".rpc.*")
+				pub = append(pub, ns+".rpc.*", ns+".presence.*")
 				continue
 			}
-			pub = append(pub, ns+".rpc."+AgentToken(ag))
+			pub = append(pub, ns+".rpc."+AgentToken(ag), ns+".presence.*")
 		}
 		for _, ag := range agents {
 			if ag == "*" {
-				sub = append(sub, ns+".reply.>", ns+".wake.>")
+				sub = append(sub, ns+".reply.>", ns+".wake.>", ns+".presence.*")
 				continue
 			}
 			tok := AgentToken(ag)
-			sub = append(sub, ns+".reply."+tok+".*", ns+".wake."+tok)
+			sub = append(sub, ns+".reply."+tok+".*", ns+".wake."+tok, ns+".presence.*")
 		}
 	}
 	if opts.InboxPrefix != "" {
@@ -286,7 +286,7 @@ func ExtensionGrants(opts ExtensionGrantsOptions) PermissionSet {
 		)
 	}
 	for _, ns := range nsList {
-		sub = append(sub, ns+".events")
+		sub = append(sub, ns+".events", ns+".presence.*")
 	}
 
 	if opts.Bridge {

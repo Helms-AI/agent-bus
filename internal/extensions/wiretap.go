@@ -30,7 +30,7 @@ const (
 	maxWiretapJSONLineBytes   = 16 * 1024 * 1024
 )
 
-var WiretapKinds = []string{"post", "create", "update", "members", "archive", "protocol", "binding", "runtime"}
+var WiretapKinds = []string{"post", "create", "update", "members", "archive", "protocol", "binding", "runtime", "presence"}
 
 // WiretapOptions configures NewWiretapExtension.
 type WiretapOptions struct {
@@ -392,6 +392,17 @@ func projectTapRecord(ev BackboneEvent) map[string]any {
 			d = map[string]any{}
 		}
 		rec["data"] = secrets.RedactDeep(d)
+	case "presence":
+		d := clean.Data
+		if d == nil {
+			d = map[string]any{}
+		}
+		redacted, _ := secrets.RedactDeep(d).(map[string]any)
+		for _, k := range []string{"address", "actor_kind", "room", "state", "expires_at"} {
+			if v, ok := redacted[k]; ok {
+				rec[k] = v
+			}
+		}
 	default:
 		rec["data"] = secrets.RedactDeep(cloneEventJSON(clean))
 	}

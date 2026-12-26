@@ -74,7 +74,7 @@ test('supports extension role logins (tap and bridge) in loginGrants, renderBrok
   };
   const grants = loginGrants(extSpec);
   assert.deepEqual(grants['tap-audit'].publish.allow, ['$JS.API.STREAM.INFO.ABUS_bus', '$JS.API.STREAM.MSG.GET.ABUS_bus']);
-  assert.deepEqual(grants['tap-audit'].subscribe.allow, ['_INBOX.tap_audit.>', 'bus.events']);
+  assert.deepEqual(grants['tap-audit'].subscribe.allow, ['_INBOX.tap_audit.>', 'bus.events', 'bus.presence.*']);
 
   const bobTok = Buffer.from('bob').toString('hex');
   assert.ok(grants['slack-bridge'].publish.allow.includes('$JS.API.STREAM.INFO.ABUS_bus'));

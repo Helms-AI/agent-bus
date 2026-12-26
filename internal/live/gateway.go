@@ -18,6 +18,7 @@ import (
 	"github.com/Helms-AI/agent-bus/internal/bus"
 	"github.com/Helms-AI/agent-bus/internal/envelope"
 	buserr "github.com/Helms-AI/agent-bus/internal/errors"
+	"github.com/Helms-AI/agent-bus/internal/presence"
 	"github.com/Helms-AI/agent-bus/internal/router"
 	"github.com/Helms-AI/agent-bus/internal/secrets"
 )
@@ -41,12 +42,16 @@ var identityEnv = []string{
 	"AGENT_BUS_NO_REGISTER", "AGENT_BUS_PRESENCE", "AGENT_BUS_VIEWING_ROOM", "AGENT_BUS_TITLE",
 }
 
+// PresenceOpener creates optional ephemeral presence publisher/subscriber collaborators for a live session.
+type PresenceOpener func(ctx context.Context, b *bus.Context) (presence.PresencePublisher, presence.PresenceSubscriber, func(), error)
+
 // Options configures a Gateway.
 type Options struct {
 	Root            string // Agent Bus state root that holds passes and journals.
 	Open            bus.OpenOptions
 	Passes          PassRepository // Optional pass repository (defaults to local FilePassStore).
 	Journals        JournalOpener  // Optional position journal opener (defaults to local FileJournalOpener).
+	Presence        PresenceOpener // Optional presence backend opener (defaults to NATS or local FileDirectory fallback).
 	Origins         []string       // Browser origins that may connect, besides the gateway's own.
 	BehindProxy     bool           // True when gateway runs behind a TLS-terminating reverse proxy.
 	TrustProxyCIDRs []string       // Trusted proxy CIDRs for Rule 2 proxy-subject channel binding.
@@ -437,19 +442,22 @@ func (g *Gateway) report(p Pass, err error) {
 }
 
 type client struct {
-	conn      *websocket.Conn
-	gateway   *Gateway
-	pass      Pass
-	policy    RolePolicy
-	passEpoch PassEpoch
-	passText  string
-	sessionID string
-	session   *session
-	hub       *passHub
-	sub       *hubSubscriber
-	bus       *bus.Context
-	journal   PositionJournal
-	watch     sync.WaitGroup
+	conn          *websocket.Conn
+	gateway       *Gateway
+	pass          Pass
+	policy        RolePolicy
+	passEpoch     PassEpoch
+	passText      string
+	sessionID     string
+	session       *session
+	hub           *passHub
+	sub           *hubSubscriber
+	bus           *bus.Context
+	journal       PositionJournal
+	presencePub   presence.PresencePublisher
+	presenceSub   presence.PresenceSubscriber
+	presenceClose func()
+	watch         sync.WaitGroup
 }
 
 // read leaves closing to serve, because canceling a WebSocket read drops the
@@ -494,11 +502,54 @@ func (c *client) open(ctx context.Context) error {
 	if c.bus, err = bus.Open(ctx, opts); err != nil {
 		return errors.Join(err, c.journal.Close())
 	}
+	opener := c.gateway.opts.Presence
+	if opener == nil {
+		opener = defaultPresenceOpener
+	}
+	if pub, sub, rel, pErr := opener(ctx, c.bus); pErr == nil {
+		c.presencePub, c.presenceSub, c.presenceClose = pub, sub, rel
+	} else {
+		c.gateway.report(c.pass, pErr)
+	}
 	return nil
+}
+
+func defaultPresenceOpener(ctx context.Context, b *bus.Context) (presence.PresencePublisher, presence.PresenceSubscriber, func(), error) {
+	if b == nil {
+		return nil, nil, nil, nil
+	}
+	if _, cc, ok := bus.FindNatsAdapterConfig(b.Config); ok && b.Pool != nil {
+		js, rel, err := b.Pool.Acquire(ctx, cc, b.Env)
+		if err != nil {
+			return nil, nil, nil, err
+		}
+		pub := presence.NewNatsPublisher(presence.NatsPublisherOptions{
+			Conn:      js.Conn,
+			Namespace: cc.Namespace,
+			Session:   b.Identity,
+			Now:       b.Now,
+		})
+		sub := presence.NewNatsSubscriber(presence.NatsSubscriberOptions{
+			Conn:      js.Conn,
+			Namespace: cc.Namespace,
+			Directory: b.Directory,
+			Now:       b.Now,
+		})
+		return pub, sub, rel, nil
+	}
+	local := presence.NewLocalPresenceAdapter(presence.LocalPresenceOptions{
+		Session:   b.Identity,
+		Directory: b.Directory,
+		Now:       b.Now,
+	})
+	return local, local, nil, nil
 }
 
 func (c *client) close() {
 	c.watch.Wait()
+	if c.presenceClose != nil {
+		c.presenceClose()
+	}
 	if err := errors.Join(c.bus.Close(), c.journal.Close()); err != nil {
 		c.gateway.report(c.pass, err)
 	}
@@ -642,6 +693,22 @@ func (c *client) run(ctx context.Context, cancel context.CancelCauseFunc, after 
 			cancel(err)
 		}
 	})
+	if c.presenceSub != nil && len(c.pass.Rooms) > 0 {
+		c.watch.Go(func() {
+			err := c.presenceSub.Subscribe(ctx, c.pass.Rooms, func(ev presence.PresenceEvent) {
+				// Filter strictly by pass.Allows(room) so unauthorized rooms never cross the gateway.
+				if !c.pass.Allows(ev.Room) {
+					return
+				}
+				if wErr := c.write(ctx, newPresenceEvent(ev)); wErr != nil {
+					cancel(wErr)
+				}
+			})
+			if err != nil && ctx.Err() == nil {
+				c.gateway.report(c.pass, err)
+			}
+		})
+	}
 	limit := rate.NewLimiter(20, 60)
 	for {
 		req, err := c.read(context.WithoutCancel(ctx))
@@ -712,7 +779,7 @@ func (c *client) handle(ctx context.Context, req Request) (any, error) {
 		return done, buserr.New("usage", "every request needs an ID")
 	}
 	switch req.Op {
-	case "join", "history", "send", "reply", "ack":
+	case "join", "history", "presence", "send", "reply", "ack":
 		if !c.policy.AllowOp(req.Op) {
 			return done, buserr.New("not_allowed", "this pass role does not allow "+req.Op)
 		}
@@ -756,6 +823,26 @@ func (c *client) handle(ctx context.Context, req Request) (any, error) {
 			return done, err
 		}
 		return newHistoryEvent(req.ID, page), nil
+	case "presence":
+		if req.Room == "" {
+			return done, buserr.New("usage", "presence requires a room")
+		}
+		state, err := presence.ParseState(req.State)
+		if err != nil {
+			return done, err
+		}
+		if !c.pass.Allows(req.Room) {
+			return done, buserr.New("room_not_allowed", "room outside the pass")
+		}
+		if err := c.admit(ctx); err != nil {
+			return done, err
+		}
+		if c.presencePub != nil {
+			if err := c.presencePub.Publish(ctx, req.Room, state); err != nil {
+				return done, err
+			}
+		}
+		return done, nil
 	case "send":
 		opts, err := c.sendOptions(ctx, req)
 		if err != nil {

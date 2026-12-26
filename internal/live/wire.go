@@ -2,19 +2,22 @@ package live
 
 import (
 	"strings"
+	"time"
 
-	buserr "github.com/Helms-AI/agent-bus/internal/errors"
 	"github.com/Helms-AI/agent-bus/internal/adapters"
+	buserr "github.com/Helms-AI/agent-bus/internal/errors"
+	"github.com/Helms-AI/agent-bus/internal/presence"
 	"github.com/Helms-AI/agent-bus/internal/router"
 )
 
 // Request is one JSON message from an agent. Op selects which fields apply.
 type Request struct {
-	Op         string   `json:"op"` // hello | join | send | reply | ack | history
+	Op         string   `json:"op"` // hello | join | send | reply | ack | history | presence
 	ID         string   `json:"id,omitempty"`
 	Pass       string   `json:"pass,omitempty"`
 	After      uint64   `json:"after,omitempty"`
 	Room       string   `json:"room,omitempty"`
+	State      string   `json:"state,omitempty"`
 	To         string   `json:"to,omitempty"`
 	Message    string   `json:"message,omitempty"`
 	Marker     string   `json:"marker,omitempty"`
@@ -70,6 +73,26 @@ type doneEvent struct {
 	Event   string `json:"event"`
 	Request string `json:"request"`
 	Message string `json:"message,omitempty"`
+}
+
+type presenceEvent struct {
+	Event     string `json:"event"`
+	Address   string `json:"address"`
+	ActorKind string `json:"actor_kind"`
+	Room      string `json:"room"`
+	State     string `json:"state"`
+	ExpiresAt string `json:"expires_at"`
+}
+
+func newPresenceEvent(ev presence.PresenceEvent) presenceEvent {
+	return presenceEvent{
+		Event:     "presence",
+		Address:   ev.Address,
+		ActorKind: ev.ActorKind,
+		Room:      ev.Room,
+		State:     string(ev.State),
+		ExpiresAt: ev.ExpiresAt.UTC().Format(time.RFC3339Nano),
+	}
 }
 
 type historyMessage struct {

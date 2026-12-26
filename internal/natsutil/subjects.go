@@ -35,6 +35,7 @@ type NamespaceSubjects struct {
 	RPC       string `json:"rpc"`
 	Reply     string `json:"reply"`
 	Wake      string `json:"wake"`
+	Presence  string `json:"presence"`
 }
 
 // ValidateNamespace checks namespace naming rules.
@@ -61,7 +62,21 @@ func Subjects(namespace string) (NamespaceSubjects, error) {
 		RPC:       ns + ".rpc.",
 		Reply:     ns + ".reply.",
 		Wake:      ns + ".wake.",
+		Presence:  ns + ".presence.",
 	}, nil
+}
+
+// PresenceSubject returns the ephemeral core-NATS presence subject `<ns>.presence.<room>`.
+func PresenceSubject(namespace, room string) (string, error) {
+	sub, err := Subjects(namespace)
+	if err != nil {
+		return "", err
+	}
+	r := strings.TrimSpace(room)
+	if r == "" || len(r) > 80 || strings.ContainsAny(r, " \t\r\n.*>") {
+		return "", errors.New("usage", fmt.Sprintf("invalid presence room %q", room))
+	}
+	return sub.Presence + r, nil
 }
 
 // EventStreamConfig returns the canonical `ABUS_<ns>` JetStream stream definition.
