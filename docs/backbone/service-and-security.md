@@ -6,8 +6,8 @@ status: stable
 tags: [service, setup, security, secrets, updater, doctor, hooks, v2.3]
 generated:
   by: antigravity/2.3.0
-  at: "2026-12-22T16:00:00Z"
-stale_after: "2027-06-22T16:00:00Z"
+  at: "2026-12-26T17:00:00Z"
+stale_after: "2027-06-26T16:00:00Z"
 ---
 
 # Service Lifecycle, Setup & Security
@@ -174,4 +174,12 @@ Security and reliability invariants:
 - **Trusted policy (`update` in user config):** `policy` (`notify` default | `stage` | `auto`), `channel` (`stable` | `beta`), `check_interval_hours` (default `24`).
 - **Safe atomic swap + rollback:** Extracts into `<root>/updates/`, runs a preflight `--version --json` check, drains active service barriers, atomically swaps the binary, verifies service health for a 15-second grace window (`defaultHealthGrace`), and rolls back automatically if health checks fail.
 
-See also [NATS JetStream Backbone](nats-jetstream.md), [Go v2 Runtime Architecture](../architecture/go-runtime-rfc.md), [Session Names, Operators & Shared Protocol](../protocol/session-and-protocol.md), and [CLI, MCP & Slash Commands Reference](../reference/cli-and-mcp.md).
+## 7. Double-Checked Inviter Authority & Atomic Invite Spend
+
+Standing enrollment rules (`registry.auto_approve`), newly minted enrollment grants (`EnrollGrant`), and private room invite records stamp an optional `issued_by` provenance object (`{ "actor": "<agent>", "device_key_fp": "<64-hex-sha256>" }`):
+
+- **Redemption-time authority re-verification:** Before approving a standing rule, accepting an enrollment grant, or redeeming a private room invite on join, both the Go runtime and Node ESM runtime re-check whether the issuer's device key fingerprint has been revoked (`RevokeDeviceKey` / `revoked_device_keys`) or whether the issuer was removed from `registry.approvers` / `rooms.admins`. Revoked issuers fail immediately with `inviter_revoked` (auth category).
+- **Backward compatibility:** Existing standing rules, grants, and room invite files without `issued_by` remain valid under legacy mode; all newly created grants and invites stamp `issued_by` automatically. Public `agent-bus/invite/v1` routing hints remain strictly credential-free.
+- **Exactly-once concurrent spend:** One-time enrollment grants, standing-approval request redemptions, and onboarding gateway `/pickup` claims execute a two-phase `ClaimOnce -> Finalize / Abort` spend against `FileSpendStore` (`O_EXCL`) or `KVSpendStore` (JetStream KV CAS revision), ensuring strictly `1` winner and `N-1` `already_spent` refusals under concurrent load.
+
+See also [NATS JetStream Backbone](nats-jetstream.md), [Shared Protocol Storage](../protocol/storage-and-permissions.md), [Go v2 Runtime Architecture](../architecture/go-runtime-rfc.md), [Session Names, Operators & Shared Protocol](../protocol/session-and-protocol.md), and [CLI, MCP & Slash Commands Reference](../reference/cli-and-mcp.md).

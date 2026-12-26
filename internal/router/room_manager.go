@@ -88,6 +88,50 @@ func (rm *RoomManager) isRoomAdmin(agent string, c RoomConfig) bool {
 	return rm.router.matchesAgentOrRoleList(agent, c.Admins)
 }
 
+func (rm *RoomManager) isRevokedDeviceKey(fp string) bool {
+	norm := strings.ToLower(strings.TrimSpace(fp))
+	if norm == "" || rm.router == nil || rm.router.RawConfig == nil {
+		return false
+	}
+	for _, section := range []string{"rooms", "enroll", "registry"} {
+		if m, _ := rm.router.RawConfig[section].(map[string]any); m != nil {
+			for _, candidate := range strSlice(m["revoked_device_keys"]) {
+				if strings.EqualFold(strings.TrimSpace(candidate), norm) {
+					return true
+				}
+			}
+		}
+	}
+	return false
+}
+
+type inviteIssuerSetter interface {
+	SetInviteIssuer(deviceKeyFP string, isAdmin bool)
+}
+
+func (rm *RoomManager) verifyRoomInviteAuthority(ctx context.Context, rc adapters.RoomCapable, roomName, selfAddr string, c RoomConfig) error {
+	members, err := rc.Members(ctx, roomName)
+	if err != nil {
+		return nil
+	}
+	for _, m := range members {
+		if m.Address != selfAddr && m.Address != rm.router.Self {
+			continue
+		}
+		if m.Status != "invited" || m.IssuedBy == nil {
+			return nil
+		}
+		if m.IssuedBy.DeviceKeyFP != "" && rm.isRevokedDeviceKey(m.IssuedBy.DeviceKeyFP) {
+			return errors.New("inviter_revoked", fmt.Sprintf("invite to %s was issued by revoked device key for %s", roomName, m.IssuedBy.Actor))
+		}
+		if m.InviterWasAdmin && !rm.isRoomAdmin(m.IssuedBy.Actor, c) {
+			return errors.New("inviter_revoked", fmt.Sprintf("invite to %s is no longer valid: inviter %s was removed from rooms.admins", roomName, m.IssuedBy.Actor))
+		}
+		return nil
+	}
+	return nil
+}
+
 func (rm *RoomManager) roomAdapters(c RoomConfig) []adapters.Adapter {
 	names := c.Adapters
 	if len(names) == 0 {
@@ -304,6 +348,13 @@ func (rm *RoomManager) Invite(ctx context.Context, roomName string, targets []st
 				perAdapter[ad.Name()] = "unsupported"
 				continue
 			}
+			if setter, ok := ad.(inviteIssuerSetter); ok {
+				fp := ""
+				if rm.router.Identity != nil {
+					fp = rm.router.Identity.Device
+				}
+				setter.SetInviteIssuer(fp, rm.isRoomAdmin(rm.router.Self, c))
+			}
 			res, err := rc.Invite(ctx, roomName, []string{t})
 			if err != nil {
 				return nil, err
@@ -390,6 +441,9 @@ func (rm *RoomManager) JoinWithOptions(ctx context.Context, roomName string, opt
 	var replayed []adapters.HistoryRow
 	for _, ad := range ads {
 		if rc, ok := ad.(adapters.RoomCapable); ok && ad.Capabilities().Rooms {
+			if err := rm.verifyRoomInviteAuthority(ctx, rc, roomName, ad.Agent(), c); err != nil {
+				return nil, err
+			}
 			if opts.ReplayLast > 0 {
 				if hc, ok := ad.(adapters.RoomHistoryCapable); ok {
 					res, err := hc.JoinWithOptions(ctx, roomName, opts)
