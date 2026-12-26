@@ -365,4 +365,74 @@ describe('Console data requests', () => {
     expect(state.status.busMode).toBe('nats');
     expect(state.status.namespace).toBe('prod');
   });
+
+  it('TestPresenceDeltaUpdatesRoomViewerBadgesWithoutMutatingMembers', () => {
+    const initialMembers = [
+      { address: 'worker-a', actorKind: 'agent' as const, status: 'member', at: fixtureTime },
+    ];
+    const opsRoom: RoomRecord = {
+      ...room('ops', 'open'),
+      membersKnown: true,
+      members: initialMembers,
+    };
+    const otherRoom: RoomRecord = {
+      ...room('design', 'open'),
+      membersKnown: true,
+      members: initialMembers,
+    };
+    const base = operatorSnapshot({
+      rooms: [opsRoom, otherRoom],
+      identities: [],
+    });
+
+    const viewerIdentity: IdentityRecord = {
+      address: 'alice-viewer',
+      agentName: null,
+      alias: 'alice',
+      host: 'operator',
+      actorKind: 'operator',
+      operator: { handle: 'alice', name: 'Alice' },
+      repository: null,
+      active: true,
+      leaseUntil: fixtureTime,
+      presence: 'viewing',
+      viewingRoom: 'ops',
+      collisionPolicy: null,
+      sessionFingerprint: null,
+      metadata: {},
+    };
+
+    // 1. Ephemeral viewing presence adds viewer badge to ops without touching ops.members.
+    let next = applyUiDelta(base, { kind: 'presence_delta', identity: viewerIdentity });
+    const opsAfterView = next.rooms.find((r) => r.name === 'ops');
+    const designAfterView = next.rooms.find((r) => r.name === 'design');
+    expect(opsAfterView?.viewers).toEqual([
+      {
+        address: 'alice-viewer',
+        alias: 'alice',
+        actorKind: 'operator',
+        operator: { handle: 'alice', name: 'Alice' },
+        presence: 'viewing',
+        since: fixtureTime,
+      },
+    ]);
+    expect(opsAfterView?.members).toEqual(initialMembers);
+    expect(designAfterView?.viewers).toEqual([]);
+
+    // 2. Transitioning to composing updates viewer badge state without mutating room.members.
+    next = applyUiDelta(next, {
+      kind: 'presence_delta',
+      identity: { ...viewerIdentity, presence: 'composing' },
+    });
+    expect(next.rooms.find((r) => r.name === 'ops')?.viewers[0]?.presence).toBe('composing');
+    expect(next.rooms.find((r) => r.name === 'ops')?.members).toEqual(initialMembers);
+
+    // 3. Clearing presence to active removes the viewer badge without mutating room.members.
+    next = applyUiDelta(next, {
+      kind: 'presence_delta',
+      identity: { ...viewerIdentity, presence: 'active', viewingRoom: null },
+    });
+    expect(next.rooms.find((r) => r.name === 'ops')?.viewers).toEqual([]);
+    expect(next.rooms.find((r) => r.name === 'ops')?.members).toEqual(initialMembers);
+  });
 });

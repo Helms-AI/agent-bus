@@ -48,7 +48,7 @@ func (agentPolicy) RequiresTransportSecurity() bool { return false }
 
 func (agentPolicy) AllowOp(op string) bool {
 	switch op {
-	case "join", "history", "send", "reply", "ack":
+	case "join", "history", "presence", "send", "reply", "ack":
 		return true
 	default:
 		return false
@@ -72,7 +72,7 @@ func (viewerPolicy) JoinRoomsOnConnect() bool        { return false }
 func (viewerPolicy) RequiresTransportSecurity() bool { return false }
 
 func (viewerPolicy) AllowOp(op string) bool {
-	return op == "history"
+	return op == "history" || op == "presence"
 }
 
 func (viewerPolicy) ConfigureBusOpen(opts *bus.OpenOptions, pass Pass) {
@@ -93,7 +93,7 @@ func (operatorPolicy) RequiresTransportSecurity() bool { return true }
 
 func (operatorPolicy) AllowOp(op string) bool {
 	switch op {
-	case "join", "history", "send", "reply", "ack":
+	case "join", "history", "presence", "send", "reply", "ack":
 		return true
 	default:
 		return false

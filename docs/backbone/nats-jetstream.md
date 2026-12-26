@@ -6,8 +6,8 @@ status: stable
 tags: [nats, jetstream, backbone, grants, extensions, v2.3]
 generated:
   by: process:engineering
-  at: "2026-12-26T16:15:00Z"
-stale_after: "2027-06-26T16:15:00Z"
+  at: "2026-12-26T16:55:00Z"
+stale_after: "2027-06-26T16:55:00Z"
 ---
 
 # Agent Bus with NATS JetStream
@@ -90,11 +90,11 @@ Use separate broker identities for the messaging authority and each agent. For t
 
 | Role | Publish | Subscribe |
 | --- | --- | --- |
-| **Agent (`alice`, messaging)** | `bus.rpc.616c696365` | `bus.reply.616c696365.*`, `bus.wake.616c696365` |
+| **Agent (`alice`, messaging)** | `bus.rpc.616c696365`, `bus.presence.*` | `bus.reply.616c696365.*`, `bus.wake.616c696365`, `bus.presence.*` |
 | **Authority** | Reaction bucket reads and writes (see below),  `$JS.API.STREAM.INFO.ABUS_bus`, `$JS.API.STREAM.MSG.GET.ABUS_bus`, `$JS.API.STREAM.INFO.ABNONCE_bus`, `$JS.API.STREAM.MSG.GET.ABNONCE_bus`, `bus.events`, `bus.nonces.*`, `bus.reply.>`, `bus.wake.>` | `bus.rpc.*`, `_INBOX.authority.>` |
 | **Mailbox owner** | `$KV.<own-bucket>.>`, `$JS.API.STREAM.INFO.KV_<own-bucket>`, `$JS.API.STREAM.MSG.GET.KV_<own-bucket>`, `$JS.API.DIRECT.GET.KV_<own-bucket>.>` (plus matching `<base>_RECORDS` grants when authorized) | `<own-inbox-prefix>.>` |
 | **Identity directory** | `$JS.API.STREAM.INFO.KV_<bucket>`, `$JS.API.STREAM.MSG.GET.KV_<bucket>`, `$JS.API.DIRECT.GET.KV_<bucket>.>`, plus `$KV.<bucket>.>` when write-enabled | `<own-inbox-prefix>.>` |
-| **Extension (`tap`)** | `$JS.API.STREAM.INFO.ABUS_bus`, `$JS.API.STREAM.MSG.GET.ABUS_bus` | `_INBOX.extension.>`, `bus.events` |
+| **Extension (`tap`)** | `$JS.API.STREAM.INFO.ABUS_bus`, `$JS.API.STREAM.MSG.GET.ABUS_bus` | `_INBOX.extension.>`, `bus.events`, `bus.presence.*` |
 | **Extension (`bridge`)** | Tap grants + messaging RPC + identity directory + protocol reader grants | Tap grants + messaging reply/wake + `$KV.<proto-bucket>.versions.*` |
 | **Reactions (`ABREACT_<ns>`)** | `$JS.API.STREAM.INFO.KV_ABREACT_<ns>`, `$JS.API.STREAM.MSG.GET.KV_ABREACT_<ns>`, `$JS.API.DIRECT.GET.KV_ABREACT_<ns>.>`, plus `$KV.ABREACT_<ns>.>` when write-enabled | `<own-inbox-prefix>.>`, `$KV.ABREACT_<ns>.>` |
 | **Extension Supervisor (`ABEXT_*`)** | `ABUS_<ns>` read + 5 `ABEXT_*` KV buckets (`REGISTRY`, `STATE`, `LEASES`, `CHECKPOINT`, `DLQ`) + `OBJ_ABEXT_BLOBS_<ns>` Object Store + `<ns>.ext.ctrl.*.*` (plus `$KV.*`, `$O.*`, and `_INBOX.>` when write-enabled) | `<own-inbox-prefix>.>`, `<ns>.events`, `$KV.ABEXT_REGISTRY_<ns>.>`, plus `<ns>.ext.ctrl.*.*` when write-enabled |
@@ -115,6 +115,7 @@ Operational caveats verified against real brokers:
 - **Always configure `inbox_prefix`** (for example `_INBOX.authority` or `_INBOX.alice`) to match the login's subscribe grant. Without it, the NATS client uses a random `_INBOX.*` prefix and the broker rejects reply subscriptions.
 - **A missing wake grant fails silently.** A refused publish on a plain core NATS subject drops without error, so RPCs still succeed while watchers fall back to periodic polling.
 - **An empty allow list means unrestricted access in NATS.** Always give no-grant roles at least one non-matching dummy subject.
+- **Ephemeral presence (`<ns>.presence.<room>`) stays off JetStream.** Agents and tap extensions publish/subscribe directly on core NATS `<ns>.presence.*` using Ed25519-signed `agent-bus-presence-v2` frames verified against `AGENT_BUS_IDENTITIES` so room viewing/composing updates incur zero JetStream disk writes.
 
 ### Bounded-Concurrency Remote KV Scanning (`v2.2.7+`)
 

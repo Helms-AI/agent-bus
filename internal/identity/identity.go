@@ -1140,6 +1140,48 @@ func (s *Session) trustedDeviceFor(principal, deviceID string) bool {
 	return s.Device != "" && s.Device == deviceID
 }
 
+// SignRaw signs raw pre-framed domain-separated bytes with this session's Ed25519 key.
+func (s *Session) SignRaw(msg []byte) ([]byte, error) {
+	if s == nil || len(s.sessionKey) != ed25519.PrivateKeySize {
+		return nil, errors.New("bad_key", "session has no Ed25519 signing key")
+	}
+	return ed25519.Sign(s.sessionKey, msg), nil
+}
+
+// SessionPublicKey parses the verified Ed25519 session public key from a DirRow certificate.
+func (row *DirRow) SessionPublicKey() (ed25519.PublicKey, error) {
+	if row == nil || row.Cert.Session == "" {
+		return nil, errors.New("bad_key", "directory row has no session public key")
+	}
+	return parseSPKIB64(row.Cert.Session)
+}
+
+// LookupVerifiedDirRow reads and cryptographically verifies a session's DirRow from dir.
+func LookupVerifiedDirRow(ctx context.Context, dir Directory, sessionID string) (*DirRow, ed25519.PublicKey, error) {
+	if dir == nil || sessionID == "" {
+		return nil, nil, errors.New("unknown_sender", "directory and session ID are required")
+	}
+	raw, err := dir.Read(ctx, "sessions."+sessionID)
+	if err != nil {
+		return nil, nil, err
+	}
+	if raw == nil {
+		return nil, nil, errors.New("unknown_sender", "session not found in directory")
+	}
+	row, err := parseAndVerifyDirRow(raw)
+	if err != nil || row == nil {
+		return nil, nil, errors.New("identity", "directory row failed signature verification")
+	}
+	if row.Data.ID != sessionID {
+		return nil, nil, errors.New("identity", "directory row session ID mismatch")
+	}
+	pub, err := row.SessionPublicKey()
+	if err != nil {
+		return nil, nil, err
+	}
+	return row, pub, nil
+}
+
 // SignEnvelope attaches a valid Ed25519 `session_auth` proof for `agent-bus-envelope-v1`.
 func (s *Session) SignEnvelope(env *envelope.Envelope) (*envelope.Envelope, error) {
 	sig, err := signTuple(s.sessionKey, env.SigningTuple())

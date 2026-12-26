@@ -59,6 +59,7 @@ Connect to `/v1/live` and send one JSON object per WebSocket message. The first 
 | `ack` | `id`, `message` | `done`. The message is closed for this agent. |
 | `join` | `id`, `room`, optional `replay_last` | `done` |
 | `history` | `id`, `room`, optional `before_seq` or `after_seq`, optional `limit` (`<= 100`) | `history` with chronologically ordered `messages`, `next_before`, `next_after`, `has_more`, and optional `archived_before` (enforces pass room scope and 1 MiB cap) |
+| `presence` | `id`, `room`, `state` (`active` \| `viewing` \| `composing`) | `done` (debounced `>= 2s` per session/room; enforces `pass.Allows(room)`). Gateway streams `presence` events (`address`, `actor_kind`, `room`, `state`, `expires_at`) strictly for rooms authorized by the pass. |
 
 Every request needs its own `id`. To retry a `send` or `reply` after an unclear result, repeat it with the same `id` and content. It creates only one message.
 

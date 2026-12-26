@@ -1,5 +1,14 @@
 export type UiMode = 'readonly' | 'operator';
 export type ActorKind = 'operator' | 'agent';
+export type EphemeralPresenceState = 'active' | 'viewing' | 'composing';
+
+export interface EphemeralPresenceEvent {
+  readonly address: string;
+  readonly actorKind: ActorKind;
+  readonly room: string;
+  readonly state: EphemeralPresenceState;
+  readonly expiresAt: string;
+}
 export type SignatureState = 'none' | 'signed' | 'verified';
 export type EnvelopeNeeds = 'none' | 'answer' | 'ack';
 export type RecordState = 'pending' | 'claimed' | 'done' | 'failed' | 'skipped';

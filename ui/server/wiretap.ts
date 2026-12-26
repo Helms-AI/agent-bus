@@ -52,12 +52,24 @@ export interface WiretapProtocolEvent {
   readonly revision: string;
 }
 
+export interface WiretapPresenceEvent {
+  readonly kind: 'presence';
+  readonly seq: number;
+  readonly ts: string;
+  readonly address: string;
+  readonly actorKind: 'operator' | 'agent';
+  readonly room: string;
+  readonly state: 'active' | 'viewing' | 'composing';
+  readonly expiresAt: string;
+}
+
 export type WiretapEvent =
   | WiretapPostEvent
   | WiretapRoomCreateEvent
   | WiretapRoomMembersEvent
   | WiretapRoomArchiveEvent
-  | WiretapProtocolEvent;
+  | WiretapProtocolEvent
+  | WiretapPresenceEvent;
 
 export class WiretapTailer {
   private readonly filePath: string;
@@ -243,6 +255,17 @@ function parseWiretapLine(line: string, lastSeq: number): WiretapEvent | null {
       sequence: Number(ref?.['sequence'] ?? payload['sequence'] ?? 0) || 0,
       revision: asString(ref?.['revision']) ?? asString(payload['revision']) ?? '',
     };
+  }
+
+  if (kind === 'presence') {
+    const address = asString(payload['address']);
+    const room = asString(payload['room']);
+    const state = asString(payload['state']);
+    const expiresAt = asString(payload['expires_at']) ?? ts;
+    if (!address || !room) return null;
+    if (state !== 'active' && state !== 'viewing' && state !== 'composing') return null;
+    const actorKind = payload['actor_kind'] === 'operator' ? 'operator' : 'agent';
+    return { kind: 'presence', seq, ts, address, actorKind, room, state, expiresAt };
   }
 
   return null;

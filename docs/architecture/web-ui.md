@@ -6,8 +6,8 @@ status: stable
 tags: [web-ui, architecture, security, deployment, sse, mcp]
 generated:
   by: agent-bus/ui
-  at: "2026-12-26T16:12:00Z"
-stale_after: "2027-06-26T16:12:00Z"
+  at: "2026-12-26T16:55:00Z"
+stale_after: "2027-06-26T16:55:00Z"
 ---
 
 # Portable Web UI (`ui/`)
@@ -44,7 +44,7 @@ The application separates browser presentation, bridge orchestration, and transp
 - **Bridge Server (`ui/server/`)**: Strict TypeScript compiled to zero-dependency Node 22 ESM.
   - **Facade (`BusBridgeFacade`)**: Aggregates read-only bus state (`extension_list` merged with `extension_supervisor_status`, dropping `data_dir`, `install_dir`, and `env_vars` at the bridge boundary), dynamically joins sender operator attribution at snapshot/read time, scrubs secret-shaped values and home paths, preserves structured `extension_health`/`doctor` JSON reports even when checks fail, gates `GET /api/extensions/:name/logs` strictly to `operator` mode, and exposes bounded JSON/SSE snapshots (`GET /api/health`, `GET /api/snapshot`, `GET /api/events`, `POST /api/actions/<name>`).
   - **Strategy (`BusSource`)**: Connects via in-process stdio JSON-RPC to `agent-bus mcp` (`McpBusSource`, subscribing to `agent-bus://inbox/unread` and `agent-bus://protocol/active`) with automatic fallback to `agent-bus <cmd> --json` (`CliBusSource`). In `operator` mode, both MCP and CLI child processes align to the same signed operator session (`AGENT_BUS_ACTOR_KIND=operator` + `AGENT_BUS_SESSION_ID=ui-operator-<handle>` by default).
-  - **Messaging Bridge / Wire Tap (`WiretapTailer`)**: The optional NDJSON tailer (`AGENT_BUS_UI_WIRETAP`) watches the containing directory and groups file changes within 25 ms. It processes up to 1 MiB per read, preserves split UTF-8 characters and checks the log periodically on mounts that miss file notifications.
+  - **Messaging Bridge / Wire Tap (`WiretapTailer`)**: The optional NDJSON tailer (`AGENT_BUS_UI_WIRETAP`) watches the containing directory and groups file changes within 25 ms. It processes up to 1 MiB per read, preserves split UTF-8 characters and checks the log periodically on mounts that miss file notifications. Optional `kind: "presence"` records (`active` | `viewing` | `composing`) project room-scoped ephemeral viewer badges into `presence_delta` frames strictly for known rooms without ever mutating `room.members`.
   - **Event Hub (`SseEventHub`)**: Initial connections and full resyncs emit `event: snapshot`. Steady-state incremental updates emit a strictly typed 5-variant discriminated union (`envelope_upsert`, `reaction_set`, `presence_delta`, `room_upsert`, `status_patch`) over `event: delta` (reducing per-message wire payloads by >95% on a 500-message window). A bounded 256-entry ring buffer replays missed deltas when a reconnecting client supplies `Last-Event-ID` within range; stale cursors or slow consumers exceeding 64 pending deltas automatically fold into a single `event: snapshot` frame (`O(1)` memory per stalled client). Legacy clients can pass `?mode=snapshot` to receive snapshots only. Each connection applies identical operator/readonly projection to both snapshots and deltas.
   - **Network Boundary**: Only `ui/server/http.ts` imports `node:http`.
 

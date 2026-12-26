@@ -6,8 +6,8 @@ status: stable
 tags: [protocol, identity, operator, presence, sessions, signing, routes, v2.3]
 generated:
   by: antigravity/2.5.2
-  at: "2026-12-26T16:20:00Z"
-stale_after: "2027-06-26T16:20:00Z"
+  at: "2026-12-26T16:55:00Z"
+stale_after: "2027-06-26T16:55:00Z"
 ---
 
 # Session Names, Human Operators & Shared Protocol
@@ -115,6 +115,15 @@ agent-bus identity list --kind operator --viewing-room review --json
 ```
 
 In MCP, use **`identity_set_presence`** (`actor_kind`, `presence`, `viewing_room`), **`room_viewers`**, and **`room_show`** (which returns `viewers[]`). Viewers are **never** added to `room.members` and receive **zero** room message delivery fan-out.
+
+### Ephemeral Core-NATS Room Presence (`<ns>.presence.<room>`)
+
+To avoid JetStream KV write amplification for sub-second room activity, `internal/presence/` provides an ephemeral, drop-on-pressure core-NATS presence channel on `<ns>.presence.<room>` (zero JetStream disk writes):
+
+- **Strictly 3 transport-only states:** `active`, `viewing`, and `composing` (zero cursor coordinates or canvas state).
+- **Cryptographic anti-spoofing:** Every frame is wrapped in an Ed25519 `wire.SignedFrame` under domain `agent-bus-presence-v2` (`DomainPresenceV2`) and verified against cached `AGENT_BUS_IDENTITIES` `DirRow` session public keys. `ActorKind` and `Address` are derived strictly from the verified `DirRow` (never trusted from the sender); unsigned, wrong-domain, mismatched-room, or unknown-key frames are silently dropped.
+- **Bounded lifetimes & backpressure protection:** Event expiration is capped at `<= 15s`. Publishers enforce a `>= 2s` debounce per `(session, room)`; subscribers enforce a per-sender token bucket (`1/s`, burst `3`) after signature verification and dispatch through a bounded drop-oldest ring buffer (`cap = 64`) so slow consumers never block publishers.
+- **Zero-daemon local fallback:** On `routes: ["local"]`, `LocalPresenceAdapter` degrades cleanly to existing `FileDirectory` `viewing_room` metadata with no NATS server required.
 
 ### Verified Operator Interjections (`kind: "person"`)
 
