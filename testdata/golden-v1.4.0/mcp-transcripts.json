@@ -1177,7 +1177,7 @@
           "content": [
             {
               "type": "text",
-              "text": "{\"agent\":\"agent-alpha\",\"principal\":\"agent-alpha\",\"address\":\"repo-claude-e5da1a7443\",\"mailbox\":\"repo-claude-e5da1a7443\",\"alias\":\"repo-claude\",\"source\":\"repository\",\"host\":\"claude\",\"repository\":\"repo\",\"enrolled\":false,\"collision_policy\":\"separate\",\"needs_name\":false,\"online\":true,\"writable\":true,\"device\":\"7d57d3389005397b6c0d50f91eb36a06f51ed80d92ce1e5e08cc4917f540875a\",\"binding_device\":\"7d57d3389005397b6c0d50f91eb36a06f51ed80d92ce1e5e08cc4917f540875a\",\"metadata\":{\"harness\":\"claude\",\"role\":\"architect\"},\"protocol_revision\":\"1e95afdabd644e1bf8110847fe532150fe944ae14008485c4ea40bb9f6731ac2\",\"protocol_instructions\":\"\"}"
+              "text": "{\"agent\":\"agent-alpha\",\"principal\":\"agent-alpha\",\"address\":\"repo-claude-d6c41e875e\",\"mailbox\":\"repo-claude-d6c41e875e\",\"alias\":\"repo-claude\",\"source\":\"repository\",\"host\":\"claude\",\"repository\":\"repo\",\"enrolled\":false,\"collision_policy\":\"separate\",\"needs_name\":false,\"online\":true,\"writable\":true,\"device\":\"5f0e039815a320199adfb4416888e57826b2e441482a970b00b1928642113aa4\",\"binding_device\":\"5f0e039815a320199adfb4416888e57826b2e441482a970b00b1928642113aa4\",\"metadata\":{\"harness\":\"claude\",\"role\":\"architect\"},\"protocol_revision\":\"1e95afdabd644e1bf8110847fe532150fe944ae14008485c4ea40bb9f6731ac2\",\"protocol_instructions\":\"\"}"
             }
           ],
           "isError": false
@@ -1203,7 +1203,7 @@
           "content": [
             {
               "type": "text",
-              "text": "[{\"address\":\"repo-claude-e5da1a7443\",\"alias\":\"repo-claude\",\"host\":\"claude\",\"repository\":\"repo\",\"mailbox\":\"repo-claude-e5da1a7443\",\"principal\":\"agent-alpha\",\"lease_active\":true,\"lease_until\":\"2026-12-26T16:49:51.150Z\",\"metadata\":{\"harness\":\"claude\",\"role\":\"architect\"}}]"
+              "text": "[{\"address\":\"repo-claude-d6c41e875e\",\"alias\":\"repo-claude\",\"host\":\"claude\",\"repository\":\"repo\",\"mailbox\":\"repo-claude-d6c41e875e\",\"principal\":\"agent-alpha\",\"lease_active\":true,\"lease_until\":\"2026-12-26T17:17:02.278Z\",\"metadata\":{\"harness\":\"claude\",\"role\":\"architect\"}}]"
             }
           ],
           "isError": false
@@ -1354,7 +1354,7 @@
           "content": [
             {
               "type": "text",
-              "text": "{\"envelope\":{\"id\":\"e7c76bf7-a920-4233-8947-fe86afa3abc9\",\"room\":\"work-proj-101\",\"thread\":\"PROJ-101\",\"from\":\"agent-alpha\",\"to\":\"work-proj-101\",\"marker\":\"HANDOFF\",\"subject\":\"PROJ-101 MCP send vector\",\"body\":\"Implement feature and verify tests\",\"refs\":[\"https://example.test/handoff/1\"],\"reply_to\":null,\"needs\":\"ack\",\"ts\":\"2026-12-10T04:00:06.000Z\",\"ttl\":null,\"via\":[],\"v\":\"0123456789ab\",\"protocol\":{\"id\":\"agent-bus\",\"sequence\":0,\"revision\":\"1e95afdabd644e1bf8110847fe532150fe944ae14008485c4ea40bb9f6731ac2\",\"digest\":\"8e689df58d241de71b6abe42ee68a3f8cd03591e362bbba32cd44201bb48fc01\"}},\"delivered\":[{\"adapter\":\"local\",\"receipt\":{\"adapter\":\"local\",\"id\":\"e7c76bf7-a920-4233-8947-fe86afa3abc9\",\"ref\":\"local:agent-alpha/e7c76bf7-a920-4233-8947-fe86afa3abc9\",\"duplicate\":true,\"delivered\":[]}}],\"skipped\":[],\"failed\":[],\"missing\":[],\"record\":{\"queued\":true,\"duplicate\":false,\"state\":\"pending\",\"id\":\"e7c76bf7-a920-4233-8947-fe86afa3abc9\",\"target\":{\"issue\":\"PROJ-101\",\"from\":\"thread\"}},\"notices\":[],\"auto_archived\":[],\"submission_id\":\"sub-mcp-golden-1\"}"
+              "text": "{\"envelope\":{\"id\":\"30b34a50-fa9a-4623-89b0-e5d53dfe03a0\",\"room\":\"work-proj-101\",\"thread\":\"PROJ-101\",\"from\":\"agent-alpha\",\"to\":\"work-proj-101\",\"marker\":\"HANDOFF\",\"subject\":\"PROJ-101 MCP send vector\",\"body\":\"Implement feature and verify tests\",\"refs\":[\"https://example.test/handoff/1\"],\"reply_to\":null,\"needs\":\"ack\",\"ts\":\"2026-12-10T04:00:06.000Z\",\"ttl\":null,\"via\":[],\"v\":\"0123456789ab\",\"protocol\":{\"id\":\"agent-bus\",\"sequence\":0,\"revision\":\"1e95afdabd644e1bf8110847fe532150fe944ae14008485c4ea40bb9f6731ac2\",\"digest\":\"8e689df58d241de71b6abe42ee68a3f8cd03591e362bbba32cd44201bb48fc01\"}},\"delivered\":[{\"adapter\":\"local\",\"receipt\":{\"adapter\":\"local\",\"id\":\"30b34a50-fa9a-4623-89b0-e5d53dfe03a0\",\"ref\":\"local:agent-alpha/30b34a50-fa9a-4623-89b0-e5d53dfe03a0\",\"duplicate\":true,\"delivered\":[]}}],\"skipped\":[],\"failed\":[],\"missing\":[],\"record\":{\"queued\":true,\"duplicate\":false,\"state\":\"pending\",\"id\":\"30b34a50-fa9a-4623-89b0-e5d53dfe03a0\",\"target\":{\"issue\":\"PROJ-101\",\"from\":\"thread\"}},\"notices\":[],\"auto_archived\":[],\"submission_id\":\"sub-mcp-golden-1\"}"
             }
           ],
           "isError": false
@@ -1475,7 +1475,7 @@
             {
               "uri": "agent-bus://inbox/unread",
               "mimeType": "application/json",
-              "text": "[{\"id\":\"4dc91fe3-c241-426f-929e-74069e799135\",\"from\":\"agent-beta\",\"to\":\"agent-alpha\",\"room\":null,\"thread\":\"PROJ-101\",\"marker\":\"QUESTION\",\"needs\":\"answer\",\"subject\":\"PROJ-101 Peer question for MCP inbox\",\"kind\":\"agent\",\"ts\":\"2026-12-10T04:00:00.000Z\",\"refs\":[]}]"
+              "text": "[{\"id\":\"7d840310-87ac-443d-beb6-70c849f2a9c8\",\"from\":\"agent-beta\",\"to\":\"agent-alpha\",\"room\":null,\"thread\":\"PROJ-101\",\"marker\":\"QUESTION\",\"needs\":\"answer\",\"subject\":\"PROJ-101 Peer question for MCP inbox\",\"kind\":\"agent\",\"ts\":\"2026-12-10T04:00:00.000Z\",\"refs\":[]}]"
             }
           ]
         }
@@ -1498,7 +1498,7 @@
             {
               "uri": "agent-bus://threads/PROJ-101",
               "mimeType": "application/json",
-              "text": "[{\"id\":\"4dc91fe3-c241-426f-929e-74069e799135\",\"from\":\"agent-beta\",\"to\":\"agent-alpha\",\"room\":null,\"thread\":\"PROJ-101\",\"marker\":\"QUESTION\",\"needs\":\"answer\",\"subject\":\"PROJ-101 Peer question for MCP inbox\",\"kind\":\"agent\",\"ts\":\"2026-12-10T04:00:00.000Z\",\"refs\":[]}]"
+              "text": "[{\"id\":\"7d840310-87ac-443d-beb6-70c849f2a9c8\",\"from\":\"agent-beta\",\"to\":\"agent-alpha\",\"room\":null,\"thread\":\"PROJ-101\",\"marker\":\"QUESTION\",\"needs\":\"answer\",\"subject\":\"PROJ-101 Peer question for MCP inbox\",\"kind\":\"agent\",\"ts\":\"2026-12-10T04:00:00.000Z\",\"refs\":[]}]"
             }
           ]
         }
@@ -1521,7 +1521,7 @@
             {
               "uri": "agent-bus://inbox/unread",
               "mimeType": "application/json",
-              "text": "[{\"id\":\"4dc91fe3-c241-426f-929e-74069e799135\",\"from\":\"agent-beta\",\"to\":\"agent-alpha\",\"room\":null,\"thread\":\"PROJ-101\",\"marker\":\"QUESTION\",\"needs\":\"answer\",\"subject\":\"PROJ-101 Peer question for MCP inbox\",\"kind\":\"agent\",\"ts\":\"2026-12-10T04:00:00.000Z\",\"refs\":[]}]"
+              "text": "[{\"id\":\"7d840310-87ac-443d-beb6-70c849f2a9c8\",\"from\":\"agent-beta\",\"to\":\"agent-alpha\",\"room\":null,\"thread\":\"PROJ-101\",\"marker\":\"QUESTION\",\"needs\":\"answer\",\"subject\":\"PROJ-101 Peer question for MCP inbox\",\"kind\":\"agent\",\"ts\":\"2026-12-10T04:00:00.000Z\",\"refs\":[]}]"
             }
           ]
         }
@@ -1547,7 +1547,7 @@
           "content": [
             {
               "type": "text",
-              "text": "[{\"id\":\"4dc91fe3-c241-426f-929e-74069e799135\",\"room\":null,\"thread\":\"PROJ-101\",\"from\":\"agent-beta\",\"to\":\"agent-alpha\",\"marker\":\"QUESTION\",\"subject\":\"PROJ-101 Peer question for MCP inbox\",\"body\":\"Ready to run tests?\",\"refs\":[],\"reply_to\":null,\"needs\":\"answer\",\"ts\":\"2026-12-10T04:00:00.000Z\",\"ttl\":null,\"via\":[\"local\"],\"v\":\"0123456789ab\",\"protocol\":{\"id\":\"agent-bus\",\"sequence\":0,\"revision\":\"1e95afdabd644e1bf8110847fe532150fe944ae14008485c4ea40bb9f6731ac2\",\"digest\":\"8e689df58d241de71b6abe42ee68a3f8cd03591e362bbba32cd44201bb48fc01\"},\"adapter\":\"local\",\"cursor\":\"000000000001\",\"held\":false,\"handled\":false,\"kind\":\"agent\"}]"
+              "text": "[{\"id\":\"7d840310-87ac-443d-beb6-70c849f2a9c8\",\"room\":null,\"thread\":\"PROJ-101\",\"from\":\"agent-beta\",\"to\":\"agent-alpha\",\"marker\":\"QUESTION\",\"subject\":\"PROJ-101 Peer question for MCP inbox\",\"body\":\"Ready to run tests?\",\"refs\":[],\"reply_to\":null,\"needs\":\"answer\",\"ts\":\"2026-12-10T04:00:00.000Z\",\"ttl\":null,\"via\":[\"local\"],\"v\":\"0123456789ab\",\"protocol\":{\"id\":\"agent-bus\",\"sequence\":0,\"revision\":\"1e95afdabd644e1bf8110847fe532150fe944ae14008485c4ea40bb9f6731ac2\",\"digest\":\"8e689df58d241de71b6abe42ee68a3f8cd03591e362bbba32cd44201bb48fc01\"},\"adapter\":\"local\",\"cursor\":\"000000000001\",\"held\":false,\"handled\":false,\"kind\":\"agent\"}]"
             }
           ],
           "isError": false
@@ -1562,7 +1562,7 @@
         "params": {
           "name": "reply",
           "arguments": {
-            "id": "4dc91fe3-c241-426f-929e-74069e799135",
+            "id": "7d840310-87ac-443d-beb6-70c849f2a9c8",
             "body": "Yes, running tests now.",
             "submission_id": "sub-mcp-reply-1"
           }
@@ -1575,7 +1575,7 @@
           "content": [
             {
               "type": "text",
-              "text": "{\"envelope\":{\"id\":\"9a7ecc9e-65e6-4dca-a224-e85b58fdd7cd\",\"room\":null,\"thread\":\"PROJ-101\",\"from\":\"agent-alpha\",\"to\":\"agent-beta\",\"marker\":\"ANSWER\",\"subject\":\"PROJ-101 Peer question for MCP inbox\",\"body\":\"Yes, running tests now.\",\"refs\":[],\"reply_to\":\"4dc91fe3-c241-426f-929e-74069e799135\",\"needs\":\"none\",\"ts\":\"2026-12-10T04:00:11.000Z\",\"ttl\":null,\"via\":[],\"v\":\"0123456789ab\",\"protocol\":{\"id\":\"agent-bus\",\"sequence\":0,\"revision\":\"1e95afdabd644e1bf8110847fe532150fe944ae14008485c4ea40bb9f6731ac2\",\"digest\":\"8e689df58d241de71b6abe42ee68a3f8cd03591e362bbba32cd44201bb48fc01\"}},\"delivered\":[{\"adapter\":\"local\",\"receipt\":{\"adapter\":\"local\",\"id\":\"9a7ecc9e-65e6-4dca-a224-e85b58fdd7cd\",\"ref\":\"local:agent-alpha/9a7ecc9e-65e6-4dca-a224-e85b58fdd7cd\",\"duplicate\":false,\"delivered\":[\"agent-beta\"]}}],\"skipped\":[],\"failed\":[],\"missing\":[],\"record\":null,\"notices\":[],\"auto_archived\":[],\"submission_id\":\"sub-mcp-reply-1\",\"acked\":[\"4dc91fe3-c241-426f-929e-74069e799135\"],\"ack_sent\":[],\"ack_failed\":[]}"
+              "text": "{\"envelope\":{\"id\":\"56997f9e-7b6d-481d-a8dd-d9a1f0b5d733\",\"room\":null,\"thread\":\"PROJ-101\",\"from\":\"agent-alpha\",\"to\":\"agent-beta\",\"marker\":\"ANSWER\",\"subject\":\"PROJ-101 Peer question for MCP inbox\",\"body\":\"Yes, running tests now.\",\"refs\":[],\"reply_to\":\"7d840310-87ac-443d-beb6-70c849f2a9c8\",\"needs\":\"none\",\"ts\":\"2026-12-10T04:00:11.000Z\",\"ttl\":null,\"via\":[],\"v\":\"0123456789ab\",\"protocol\":{\"id\":\"agent-bus\",\"sequence\":0,\"revision\":\"1e95afdabd644e1bf8110847fe532150fe944ae14008485c4ea40bb9f6731ac2\",\"digest\":\"8e689df58d241de71b6abe42ee68a3f8cd03591e362bbba32cd44201bb48fc01\"}},\"delivered\":[{\"adapter\":\"local\",\"receipt\":{\"adapter\":\"local\",\"id\":\"56997f9e-7b6d-481d-a8dd-d9a1f0b5d733\",\"ref\":\"local:agent-alpha/56997f9e-7b6d-481d-a8dd-d9a1f0b5d733\",\"duplicate\":false,\"delivered\":[\"agent-beta\"]}}],\"skipped\":[],\"failed\":[],\"missing\":[],\"record\":null,\"notices\":[],\"auto_archived\":[],\"submission_id\":\"sub-mcp-reply-1\",\"acked\":[\"7d840310-87ac-443d-beb6-70c849f2a9c8\"],\"ack_sent\":[],\"ack_failed\":[]}"
             }
           ],
           "isError": false

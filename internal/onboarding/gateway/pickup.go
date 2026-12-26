@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"time"
 
+	"github.com/Helms-AI/agent-bus/internal/enroll"
 	"github.com/Helms-AI/agent-bus/internal/natsutil"
 )
 
@@ -21,6 +22,14 @@ type pickup struct {
 	root            *os.Root
 	validate        verifyPeer
 	issued          func(string) bool
+	spend           enroll.SpendStore
+}
+
+func (p *pickup) spendStore() enroll.SpendStore {
+	if p.spend != nil {
+		return p.spend
+	}
+	return enroll.NewRootFileSpendStore(p.root, "devices", time.Now)
 }
 
 // Read the restricted login only after checking the caller's device and the
@@ -76,17 +85,26 @@ func (p *pickup) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	pw, err := passwordFor(p.root, g.Login)
+	// Two-phase atomic spend: claim before reading/sending; abort if credential read fails.
+	store := p.spendStore()
+	receipt, err := store.ClaimOnce(r.Context(), "pickup:"+g.Login, g.Device.StableID)
 	if err != nil {
 		http.NotFound(w, r)
 		return
 	}
-	defer clear(pw)
-	// Claim before sending. If the response is lost, rotate the guest login.
-	if exclusive(p.root, consumedPath(g.Login), time.Now().UTC().AppendFormat(nil, time.RFC3339)) != nil {
+	pw, err := passwordFor(p.root, g.Login)
+	if err != nil {
+		_ = store.Abort(r.Context(), receipt)
 		http.NotFound(w, r)
 		return
 	}
+	defer clear(pw)
+	// Finalize before sending. If the response is lost, rotate the guest login.
+	if err := store.Finalize(r.Context(), receipt); err != nil {
+		http.NotFound(w, r)
+		return
+	}
+	_ = exclusive(p.root, consumedPath(g.Login), time.Now().UTC().AppendFormat(nil, time.RFC3339))
 	w.Header().Set("Content-Type", "application/octet-stream")
 	_, _ = w.Write(pw)
 }

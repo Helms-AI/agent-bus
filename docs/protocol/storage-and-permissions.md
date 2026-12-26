@@ -6,8 +6,8 @@ status: stable
 tags: [protocol, storage, permissions, posix, jetstream, acl]
 generated:
   by: antigravity/2.3.5
-  at: "2026-12-11T00:18:00Z"
-stale_after: "2027-06-10T00:00:00Z"
+  at: "2026-12-26T17:00:00Z"
+stale_after: "2027-06-26T00:00:00Z"
 ---
 
 # Shared Protocol Storage
@@ -53,6 +53,13 @@ Important least-privilege details:
 - **No direct event-stream write grants for publishers:** When managed NATS messaging authorities are active, the publisher coordinates activation cutovers by sending an authenticated `protocol_barrier` RPC to each configured messaging authority (using its normal messaging RPC grant). The authority verifies the activation signature and publisher allowlist before appending the barrier to `ABUS_<namespace>` — the publisher login needs **no** direct read or append access to `ABUS_<namespace>`.
 - **No consumer-creation privileges for readers:** Readers list keys via `$JS.API.STREAM.INFO.KV_<bucket>` and fetch values with bounded concurrency (`16` concurrent workers in `v2.2.7+`). Subscribing to `$KV.<bucket>.versions.*` enables immediate push notifications, while polling reconciles any missed events.
 - **Strict write separation:** Reserve `$KV.<bucket>.stages.*` and `$KV.<bucket>.versions.*` publish grants strictly for the publisher login holding `protocol.signing_key_file`.
+
+## 3. Two-Phase Atomic Spend Storage (`SpendStore`)
+
+One-time enrollment requests, signed grants, and onboarding gateway pickups use a two-phase atomic spend store (`SpendStore`: `ClaimOnce` → `Finalize` / `Abort`) so concurrent redemption attempts cannot double-spend a token:
+
+- **Local filesystem (`FileSpendStore`):** Uses POSIX `O_EXCL` (`0600`) on `<dir>/<sha256>.claim` during `ClaimOnce` and `<dir>/<sha256>.spent` during `Finalize`. Under `N` concurrent attempts for the same token, strictly `1` succeeds and `N-1` fail deterministically with `already_spent`. `Abort` releases an unfinalized `.claim` on transient failure without ever clearing a finalized `.spent` record.
+- **NATS JetStream KV (`KVSpendStore`):** Uses atomic `kv.Create` (`spend.<sha256>`) to claim a token once, `kv.Update(..., receipt.Revision)` CAS to finalize `claimed -> spent`, and CAS-guarded `kv.Delete(..., LastRevision)` on `Abort`.
 
 Reference: [NATS JetStream Key-Value Store](https://docs.nats.io/nats-concepts/jetstream/key-value-store).
 

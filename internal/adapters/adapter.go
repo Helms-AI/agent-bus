@@ -110,12 +110,21 @@ type CreateRoomResult struct {
 	Created bool `json:"created"`
 }
 
+// IssuerProof records the issuing actor and their Ed25519 device key SHA-256 hex fingerprint
+// on room invite records so join-time redemption can double-check issuer authority.
+type IssuerProof struct {
+	Actor       string `json:"actor"`
+	DeviceKeyFP string `json:"device_key_fp"`
+}
+
 // RoomMember represents a participant or invitee in a room.
 type RoomMember struct {
-	Address   string  `json:"address"`
-	Status    string  `json:"status"` // member | invited | left
-	At        string  `json:"at,omitempty"`
-	InvitedBy *string `json:"invited_by,omitempty"`
+	Address         string       `json:"address"`
+	Status          string       `json:"status"` // member | invited | left
+	At              string       `json:"at,omitempty"`
+	InvitedBy       *string      `json:"invited_by,omitempty"`
+	IssuedBy        *IssuerProof `json:"issued_by,omitempty"`
+	InviterWasAdmin bool         `json:"inviter_was_admin,omitempty"`
 }
 
 // InviteOutcome reports the result of inviting one address into a room.
