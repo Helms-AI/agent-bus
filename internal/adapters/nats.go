@@ -1022,6 +1022,9 @@ func (n *NatsAdapter) UpdateRoom(ctx context.Context, in UpdateRoomInput) (*Room
 	if in.Refs != nil {
 		payload["refs"] = in.Refs
 	}
+	if in.ReplayOnJoin != nil {
+		payload["replay_on_join"] = *in.ReplayOnJoin
+	}
 	raw, err := n.RPC(ctx, "update", payload)
 	if err != nil {
 		return nil, err
@@ -1055,6 +1058,112 @@ func (n *NatsAdapter) Join(ctx context.Context, room string) (*Room, error) {
 		return nil, err
 	}
 	return &rm, nil
+}
+
+func (n *NatsAdapter) JoinWithOptions(ctx context.Context, room string, opts JoinRoomOptions) (*JoinRoomResult, error) {
+	if opts.ReplayLast <= 0 {
+		rm, err := n.Join(ctx, room)
+		if err != nil {
+			return nil, err
+		}
+		return &JoinRoomResult{Room: *rm}, nil
+	}
+	raw, err := n.RPC(ctx, "join", map[string]any{"name": room, "replay_last": opts.ReplayLast})
+	if err != nil {
+		return nil, err
+	}
+	var probe map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &probe); err != nil {
+		return nil, err
+	}
+	if _, hasRoom := probe["room"]; hasRoom {
+		var res JoinRoomResult
+		if err := json.Unmarshal(raw, &res); err != nil {
+			return nil, err
+		}
+		for i := range res.Replayed {
+			if res.Replayed[i].Envelope != nil {
+				if res.Replayed[i].Envelope.Refs == nil {
+					res.Replayed[i].Envelope.Refs = []string{}
+				}
+				if res.Replayed[i].Envelope.Via == nil {
+					res.Replayed[i].Envelope.Via = []string{}
+				}
+			}
+		}
+		return &res, nil
+	}
+	var rm Room
+	if err := json.Unmarshal(raw, &rm); err != nil {
+		return nil, err
+	}
+	return &JoinRoomResult{Room: rm}, nil
+}
+
+func (n *NatsAdapter) RoomHistory(ctx context.Context, q RoomHistoryQuery) (*RoomHistoryPage, error) {
+	if strings.TrimSpace(q.Room) == "" {
+		return nil, errors.New("bad_room_name", "room name is required")
+	}
+	req := map[string]any{
+		"box":   "room",
+		"room":  q.Room,
+		"limit": ClampRoomHistoryLimit(q.Limit),
+	}
+	if q.BeforeSeq > 0 {
+		req["before_seq"] = q.BeforeSeq
+	}
+	if q.AfterSeq > 0 {
+		req["after_seq"] = q.AfterSeq
+	}
+	raw, err := n.RPC(ctx, "history", req)
+	if err != nil {
+		return nil, err
+	}
+	var resp struct {
+		Messages []struct {
+			Seq      uint64             `json:"seq"`
+			Cursor   string             `json:"cursor"`
+			Envelope *envelope.Envelope `json:"envelope"`
+		} `json:"messages"`
+		More              bool   `json:"more"`
+		ArchivedBeforeSeq uint64 `json:"archived_before_seq"`
+	}
+	if err := json.Unmarshal(raw, &resp); err != nil {
+		return nil, errors.Wrap("bad_response", "decode room history page", err)
+	}
+	rows := make([]HistoryRow, 0, len(resp.Messages))
+	for _, m := range resp.Messages {
+		seq := m.Seq
+		if seq == 0 && m.Cursor != "" {
+			if parsed, ok := natsutil.ParseCursor(m.Cursor); ok {
+				seq = parsed
+			}
+		}
+		if m.Envelope != nil {
+			if m.Envelope.Refs == nil {
+				m.Envelope.Refs = []string{}
+			}
+			if m.Envelope.Via == nil {
+				m.Envelope.Via = []string{}
+			}
+		}
+		rows = append(rows, HistoryRow{
+			Seq:      seq,
+			Cursor:   m.Cursor,
+			Envelope: m.Envelope,
+		})
+	}
+	page := &RoomHistoryPage{
+		Room:           q.Room,
+		Rows:           rows,
+		HasMore:        resp.More,
+		ArchivedBefore: resp.ArchivedBeforeSeq,
+	}
+	if len(rows) > 0 {
+		page.NextBefore = rows[0].Seq
+		page.NextAfter = rows[len(rows)-1].Seq
+	}
+	return page, nil
 }
 
 func (n *NatsAdapter) Leave(ctx context.Context, room string) (*Room, error) {
@@ -1275,14 +1384,18 @@ func buildProtoRPCRequest(op string, input any, protoRef *envelope.ProtocolRef) 
 		if rm, ok := m["room"].(string); ok {
 			roomPtr = &rm
 		}
+		beforeSeq, _ := natsToUint64(m["before_seq"])
+		afterSeq, _ := natsToUint64(m["after_seq"])
 		req.Payload = &agentbusv2.AuthorityRPCRequest_History{
 			History: &agentbusv2.HistoryRequest{
-				Since:   since,
-				Limit:   limit,
-				Address: addr,
-				Box:     box,
-				Thread:  thread,
-				Room:    roomPtr,
+				Since:     since,
+				Limit:     limit,
+				Address:   addr,
+				Box:       box,
+				Thread:    thread,
+				Room:      roomPtr,
+				BeforeSeq: beforeSeq,
+				AfterSeq:  afterSeq,
 			},
 		}
 
@@ -1339,6 +1452,10 @@ func buildProtoRPCRequest(op string, input any, protoRef *envelope.ProtocolRef) 
 			cr.Subject = natsCloneStrPtr(in.Subject)
 			cr.Private = in.Private
 			cr.Refs = slices.Clone(in.Refs)
+			if in.ReplayOnJoin != nil {
+				u := uint32(max(0, *in.ReplayOnJoin))
+				cr.ReplayOnJoin = &u
+			}
 		case *CreateRoomInput:
 			if in != nil {
 				cr.Name = in.Name
@@ -1346,6 +1463,10 @@ func buildProtoRPCRequest(op string, input any, protoRef *envelope.ProtocolRef) 
 				cr.Subject = natsCloneStrPtr(in.Subject)
 				cr.Private = in.Private
 				cr.Refs = slices.Clone(in.Refs)
+				if in.ReplayOnJoin != nil {
+					u := uint32(max(0, *in.ReplayOnJoin))
+					cr.ReplayOnJoin = &u
+				}
 			}
 		default:
 			m := natsInputAsMap(input)
@@ -1356,6 +1477,10 @@ func buildProtoRPCRequest(op string, input any, protoRef *envelope.ProtocolRef) 
 			}
 			cr.Private, _ = m["private"].(bool)
 			cr.Refs = natsToStringSlice(m["refs"])
+			if v, ok := natsToUint64(m["replay_on_join"]); ok && v <= math.MaxUint32 {
+				u := uint32(v)
+				cr.ReplayOnJoin = &u
+			}
 			if cr.Protocol == nil {
 				cr.Protocol = natsProtoRefFromAny(m["protocol"])
 			}
@@ -1373,6 +1498,10 @@ func buildProtoRPCRequest(op string, input any, protoRef *envelope.ProtocolRef) 
 				upd.ReplaceRefs = true
 				upd.Refs = slices.Clone(in.Refs)
 			}
+			if in.ReplayOnJoin != nil {
+				u := uint32(max(0, *in.ReplayOnJoin))
+				upd.ReplayOnJoin = &u
+			}
 		case *UpdateRoomInput:
 			if in != nil {
 				upd.Name = in.Name
@@ -1381,6 +1510,10 @@ func buildProtoRPCRequest(op string, input any, protoRef *envelope.ProtocolRef) 
 				if len(in.Refs) > 0 {
 					upd.ReplaceRefs = true
 					upd.Refs = slices.Clone(in.Refs)
+				}
+				if in.ReplayOnJoin != nil {
+					u := uint32(max(0, *in.ReplayOnJoin))
+					upd.ReplayOnJoin = &u
 				}
 			}
 		default:
@@ -1399,6 +1532,10 @@ func buildProtoRPCRequest(op string, input any, protoRef *envelope.ProtocolRef) 
 			if rawRefs, hasRefs := m["refs"]; hasRefs {
 				upd.ReplaceRefs = true
 				upd.Refs = natsToStringSlice(rawRefs)
+			}
+			if v, ok := natsToUint64(m["replay_on_join"]); ok && v <= math.MaxUint32 {
+				u := uint32(v)
+				upd.ReplayOnJoin = &u
 			}
 			if upd.Protocol == nil {
 				upd.Protocol = natsProtoRefFromAny(m["protocol"])
@@ -1480,9 +1617,14 @@ func natsRoomActionFromInput(input any, pbProtoRef *agentbusv2.ProtocolRef) *age
 	if pr == nil {
 		pr = natsProtoRefFromAny(m["protocol"])
 	}
+	var replayLast uint32
+	if v, ok := natsToUint64(m["replay_last"]); ok && v <= math.MaxUint32 {
+		replayLast = uint32(v)
+	}
 	return &agentbusv2.RoomActionRequest{
-		Room:     room,
-		Protocol: pr,
+		Room:       room,
+		Protocol:   pr,
+		ReplayLast: replayLast,
 	}
 }
 
@@ -1511,6 +1653,12 @@ func canonicalInputFromProtoRPC(req *agentbusv2.AuthorityRPCRequest) map[string]
 			}
 			if p.History.Room != nil {
 				input["room"] = *p.History.Room
+			}
+			if p.History.BeforeSeq > 0 {
+				input["before_seq"] = p.History.BeforeSeq
+			}
+			if p.History.AfterSeq > 0 {
+				input["after_seq"] = p.History.AfterSeq
 			}
 		}
 	case *agentbusv2.AuthorityRPCRequest_Send:
@@ -1547,6 +1695,9 @@ func canonicalInputFromProtoRPC(req *agentbusv2.AuthorityRPCRequest) map[string]
 			if p.CreateRoom.Protocol != nil {
 				input["protocol"] = natsProtoRefToMap(p.CreateRoom.Protocol)
 			}
+			if p.CreateRoom.ReplayOnJoin != nil {
+				input["replay_on_join"] = *p.CreateRoom.ReplayOnJoin
+			}
 		}
 	case *agentbusv2.AuthorityRPCRequest_UpdateRoom:
 		if p.UpdateRoom != nil {
@@ -1569,6 +1720,9 @@ func canonicalInputFromProtoRPC(req *agentbusv2.AuthorityRPCRequest) map[string]
 			if p.UpdateRoom.Protocol != nil {
 				input["protocol"] = natsProtoRefToMap(p.UpdateRoom.Protocol)
 			}
+			if p.UpdateRoom.ReplayOnJoin != nil {
+				input["replay_on_join"] = *p.UpdateRoom.ReplayOnJoin
+			}
 		}
 	case *agentbusv2.AuthorityRPCRequest_Invite:
 		if p.Invite != nil {
@@ -1587,6 +1741,9 @@ func canonicalInputFromProtoRPC(req *agentbusv2.AuthorityRPCRequest) map[string]
 			input["name"] = p.JoinRoom.Room
 			if p.JoinRoom.Protocol != nil {
 				input["protocol"] = natsProtoRefToMap(p.JoinRoom.Protocol)
+			}
+			if p.JoinRoom.ReplayLast > 0 {
+				input["replay_last"] = p.JoinRoom.ReplayLast
 			}
 		}
 	case *agentbusv2.AuthorityRPCRequest_LeaveRoom:
@@ -1652,9 +1809,11 @@ func (n *NatsAdapter) protoRPCResultToJSON(op string, resp *agentbusv2.Authority
 		msgs := make([]map[string]any, 0)
 		var more bool
 		var nextCursor string
+		var archivedBefore uint64
 		if r.History != nil {
 			more = r.History.HasMore
 			nextCursor = r.History.NextCursor
+			archivedBefore = r.History.ArchivedBeforeSeq
 			for _, row := range r.History.Rows {
 				if row == nil {
 					continue
@@ -1677,6 +1836,9 @@ func (n *NatsAdapter) protoRPCResultToJSON(op string, resp *agentbusv2.Authority
 		}
 		if nextCursor != "" {
 			m["next_cursor"] = nextCursor
+		}
+		if archivedBefore > 0 {
+			m["archived_before_seq"] = archivedBefore
 		}
 		val = m
 
@@ -1737,7 +1899,23 @@ func (n *NatsAdapter) protoRPCResultToJSON(op string, resp *agentbusv2.Authority
 
 	case *agentbusv2.AuthorityRPCResponse_JoinRoom:
 		if r.JoinRoom != nil && r.JoinRoom.Room != nil {
-			val = n.natsRoomFromProto(r.JoinRoom.Room)
+			rm := n.natsRoomFromProto(r.JoinRoom.Room)
+			if len(r.JoinRoom.Replayed) > 0 {
+				replayed := make([]HistoryRow, 0, len(r.JoinRoom.Replayed))
+				for _, row := range r.JoinRoom.Replayed {
+					if row == nil {
+						continue
+					}
+					replayed = append(replayed, HistoryRow{
+						Seq:      row.Seq,
+						Cursor:   row.Cursor,
+						Envelope: natsEnvelopeFromProto(row.Envelope),
+					})
+				}
+				val = JoinRoomResult{Room: rm, Replayed: replayed}
+			} else {
+				val = rm
+			}
 		} else {
 			val = nil
 		}
@@ -1845,14 +2023,15 @@ func (n *NatsAdapter) natsRoomFromProto(p *agentbusv2.Room) Room {
 		state = "archived"
 	}
 	rm := Room{
-		ID:         p.Name,
-		Name:       p.Name,
-		Purpose:    p.Purpose,
-		Subject:    natsCloneStrPtr(p.Subject),
-		Private:    p.Private,
-		Owner:      p.Owner,
-		State:      state,
-		CreatedAt:  createdAt,
+		ID:           p.Name,
+		Name:         p.Name,
+		Purpose:      p.Purpose,
+		Subject:      natsCloneStrPtr(p.Subject),
+		Private:      p.Private,
+		Owner:        p.Owner,
+		State:        state,
+		CreatedAt:    createdAt,
+		ReplayOnJoin: int(p.ReplayOnJoin),
 		ArchivedAt: archivedAt,
 		Address:    fmt.Sprintf("nats:%s/%s", n.paths.Namespace, p.Name),
 		Refs:       refs,

@@ -1906,7 +1906,7 @@
       "mcp": {
         "name": "room_join",
         "title": "Room Join",
-        "description": "Join an open room as the configured identity. Delivery starts from join onward; messages posted before joining are not retroactively delivered."
+        "description": "Join an open room as the configured identity. Optional replay_last requests up to N recent pre-join messages when permitted by room policy (default 0 on private rooms, 25 on public rooms, hard cap 100)."
       },
       "policy": {
         "access": "write",
@@ -1916,8 +1916,66 @@
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
+          "replay_last": {
+            "description": "Optional number of recent pre-join messages to replay (0..100; private rooms default to 0 unless explicitly enabled).",
+            "maximum": 100,
+            "minimum": 0,
+            "type": "integer"
+          },
           "room": {
             "description": "Room name to join.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "room"
+        ],
+        "type": "object"
+      },
+      "outputSchema": {
+        "type": "object"
+      }
+    },
+    {
+      "id": "room.history",
+      "cli": {
+        "path": [
+          "room",
+          "history"
+        ],
+        "summary": "Read a bounded cursor page of a room's message history (requires room membership; hard cap 100 messages and 1 MiB payload)."
+      },
+      "mcp": {
+        "name": "room_history",
+        "title": "Room History",
+        "description": "Read a bounded cursor page of a room's message history (requires room membership; hard cap 100 messages and 1 MiB payload)."
+      },
+      "policy": {
+        "access": "read",
+        "audit": true,
+        "idempotent": true
+      },
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "after_seq": {
+            "description": "Exclusive lower sequence cursor for forward catch-up.",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "before_seq": {
+            "description": "Exclusive upper sequence cursor for backward pagination.",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "limit": {
+            "description": "Maximum messages to return (1..100).",
+            "maximum": 100,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "room": {
+            "description": "Room name to read history from.",
             "type": "string"
           }
         },

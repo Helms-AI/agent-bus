@@ -404,6 +404,8 @@ type HistoryRequest struct {
 	Box           string                 `protobuf:"bytes,4,opt,name=box,proto3" json:"box,omitempty"`
 	Thread        string                 `protobuf:"bytes,5,opt,name=thread,proto3" json:"thread,omitempty"`
 	Room          *string                `protobuf:"bytes,6,opt,name=room,proto3,oneof" json:"room,omitempty"`
+	BeforeSeq     uint64                 `protobuf:"varint,8,opt,name=before_seq,json=beforeSeq,proto3" json:"before_seq,omitempty"`
+	AfterSeq      uint64                 `protobuf:"varint,9,opt,name=after_seq,json=afterSeq,proto3" json:"after_seq,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -480,6 +482,20 @@ func (x *HistoryRequest) GetRoom() string {
 	return ""
 }
 
+func (x *HistoryRequest) GetBeforeSeq() uint64 {
+	if x != nil {
+		return x.BeforeSeq
+	}
+	return 0
+}
+
+func (x *HistoryRequest) GetAfterSeq() uint64 {
+	if x != nil {
+		return x.AfterSeq
+	}
+	return 0
+}
+
 // HistoryRow pairs a canonical JetStream sequence/cursor with its Envelope.
 type HistoryRow struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
@@ -543,12 +559,13 @@ func (x *HistoryRow) GetEnvelope() *Envelope {
 
 // HistoryResponse returns a page of authorized envelopes.
 type HistoryResponse struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Rows          []*HistoryRow          `protobuf:"bytes,1,rep,name=rows,proto3" json:"rows,omitempty"`
-	NextCursor    string                 `protobuf:"bytes,2,opt,name=next_cursor,json=nextCursor,proto3" json:"next_cursor,omitempty"`
-	HasMore       bool                   `protobuf:"varint,3,opt,name=has_more,json=hasMore,proto3" json:"has_more,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	state             protoimpl.MessageState `protogen:"open.v1"`
+	Rows              []*HistoryRow          `protobuf:"bytes,1,rep,name=rows,proto3" json:"rows,omitempty"`
+	NextCursor        string                 `protobuf:"bytes,2,opt,name=next_cursor,json=nextCursor,proto3" json:"next_cursor,omitempty"`
+	HasMore           bool                   `protobuf:"varint,3,opt,name=has_more,json=hasMore,proto3" json:"has_more,omitempty"`
+	ArchivedBeforeSeq uint64                 `protobuf:"varint,4,opt,name=archived_before_seq,json=archivedBeforeSeq,proto3" json:"archived_before_seq,omitempty"`
+	unknownFields     protoimpl.UnknownFields
+	sizeCache         protoimpl.SizeCache
 }
 
 func (x *HistoryResponse) Reset() {
@@ -600,6 +617,13 @@ func (x *HistoryResponse) GetHasMore() bool {
 		return x.HasMore
 	}
 	return false
+}
+
+func (x *HistoryResponse) GetArchivedBeforeSeq() uint64 {
+	if x != nil {
+		return x.ArchivedBeforeSeq
+	}
+	return 0
 }
 
 // SendRequest submits a canonical message envelope to the authority.
@@ -765,6 +789,7 @@ type CreateRoomRequest struct {
 	Private       bool                   `protobuf:"varint,4,opt,name=private,proto3" json:"private,omitempty"`
 	Refs          []string               `protobuf:"bytes,5,rep,name=refs,proto3" json:"refs,omitempty"`
 	Protocol      *ProtocolRef           `protobuf:"bytes,6,opt,name=protocol,proto3,oneof" json:"protocol,omitempty"`
+	ReplayOnJoin  *uint32                `protobuf:"varint,7,opt,name=replay_on_join,json=replayOnJoin,proto3,oneof" json:"replay_on_join,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -841,6 +866,13 @@ func (x *CreateRoomRequest) GetProtocol() *ProtocolRef {
 	return nil
 }
 
+func (x *CreateRoomRequest) GetReplayOnJoin() uint32 {
+	if x != nil && x.ReplayOnJoin != nil {
+		return *x.ReplayOnJoin
+	}
+	return 0
+}
+
 // CreateRoomResponse returns the created or reconciled room.
 type CreateRoomResponse struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
@@ -904,6 +936,7 @@ type UpdateRoomRequest struct {
 	ReplaceRefs   bool                   `protobuf:"varint,5,opt,name=replace_refs,json=replaceRefs,proto3" json:"replace_refs,omitempty"`
 	Refs          []string               `protobuf:"bytes,6,rep,name=refs,proto3" json:"refs,omitempty"`
 	Protocol      *ProtocolRef           `protobuf:"bytes,7,opt,name=protocol,proto3,oneof" json:"protocol,omitempty"`
+	ReplayOnJoin  *uint32                `protobuf:"varint,8,opt,name=replay_on_join,json=replayOnJoin,proto3,oneof" json:"replay_on_join,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -985,6 +1018,13 @@ func (x *UpdateRoomRequest) GetProtocol() *ProtocolRef {
 		return x.Protocol
 	}
 	return nil
+}
+
+func (x *UpdateRoomRequest) GetReplayOnJoin() uint32 {
+	if x != nil && x.ReplayOnJoin != nil {
+		return *x.ReplayOnJoin
+	}
+	return 0
 }
 
 // UpdateRoomResponse returns the updated room.
@@ -1212,6 +1252,7 @@ type RoomActionRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Room          string                 `protobuf:"bytes,1,opt,name=room,proto3" json:"room,omitempty"`
 	Protocol      *ProtocolRef           `protobuf:"bytes,2,opt,name=protocol,proto3,oneof" json:"protocol,omitempty"`
+	ReplayLast    uint32                 `protobuf:"varint,4,opt,name=replay_last,json=replayLast,proto3" json:"replay_last,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1260,11 +1301,19 @@ func (x *RoomActionRequest) GetProtocol() *ProtocolRef {
 	return nil
 }
 
+func (x *RoomActionRequest) GetReplayLast() uint32 {
+	if x != nil {
+		return x.ReplayLast
+	}
+	return 0
+}
+
 // RoomActionResponse returns the updated room after join, leave, or archive.
 type RoomActionResponse struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Room          *Room                  `protobuf:"bytes,1,opt,name=room,proto3" json:"room,omitempty"`
 	Status        string                 `protobuf:"bytes,2,opt,name=status,proto3" json:"status,omitempty"`
+	Replayed      []*HistoryRow          `protobuf:"bytes,3,rep,name=replayed,proto3" json:"replayed,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1311,6 +1360,13 @@ func (x *RoomActionResponse) GetStatus() string {
 		return x.Status
 	}
 	return ""
+}
+
+func (x *RoomActionResponse) GetReplayed() []*HistoryRow {
+	if x != nil {
+		return x.Replayed
+	}
+	return nil
 }
 
 // MembersRequest lists members of a room.
@@ -2358,25 +2414,29 @@ const file_agentbus_v2_rpc_proto_rawDesc = "" +
 	"\x11active_wire_codec\x18\x04 \x01(\tR\x0factiveWireCodec\"\r\n" +
 	"\vTailRequest\"&\n" +
 	"\fTailResponse\x12\x16\n" +
-	"\x06cursor\x18\x01 \x01(\tR\x06cursor\"\xa2\x01\n" +
+	"\x06cursor\x18\x01 \x01(\tR\x06cursor\"\xde\x01\n" +
 	"\x0eHistoryRequest\x12\x14\n" +
 	"\x05since\x18\x01 \x01(\tR\x05since\x12\x14\n" +
 	"\x05limit\x18\x02 \x01(\rR\x05limit\x12\x18\n" +
 	"\aaddress\x18\x03 \x01(\tR\aaddress\x12\x10\n" +
 	"\x03box\x18\x04 \x01(\tR\x03box\x12\x16\n" +
 	"\x06thread\x18\x05 \x01(\tR\x06thread\x12\x17\n" +
-	"\x04room\x18\x06 \x01(\tH\x00R\x04room\x88\x01\x01B\a\n" +
+	"\x04room\x18\x06 \x01(\tH\x00R\x04room\x88\x01\x01\x12\x1d\n" +
+	"\n" +
+	"before_seq\x18\b \x01(\x04R\tbeforeSeq\x12\x1b\n" +
+	"\tafter_seq\x18\t \x01(\x04R\bafterSeqB\a\n" +
 	"\x05_room\"i\n" +
 	"\n" +
 	"HistoryRow\x12\x10\n" +
 	"\x03seq\x18\x01 \x01(\x04R\x03seq\x12\x16\n" +
 	"\x06cursor\x18\x02 \x01(\tR\x06cursor\x121\n" +
-	"\benvelope\x18\x03 \x01(\v2\x15.agentbus.v2.EnvelopeR\benvelope\"z\n" +
+	"\benvelope\x18\x03 \x01(\v2\x15.agentbus.v2.EnvelopeR\benvelope\"\xaa\x01\n" +
 	"\x0fHistoryResponse\x12+\n" +
 	"\x04rows\x18\x01 \x03(\v2\x17.agentbus.v2.HistoryRowR\x04rows\x12\x1f\n" +
 	"\vnext_cursor\x18\x02 \x01(\tR\n" +
 	"nextCursor\x12\x19\n" +
-	"\bhas_more\x18\x03 \x01(\bR\ahasMore\"\x9f\x01\n" +
+	"\bhas_more\x18\x03 \x01(\bR\ahasMore\x12.\n" +
+	"\x13archived_before_seq\x18\x04 \x01(\x04R\x11archivedBeforeSeq\"\x9f\x01\n" +
 	"\vSendRequest\x121\n" +
 	"\benvelope\x18\x01 \x01(\v2\x15.agentbus.v2.EnvelopeR\benvelope\x12\x1e\n" +
 	"\n" +
@@ -2390,20 +2450,22 @@ const file_agentbus_v2_rpc_proto_rawDesc = "" +
 	"\x06cursor\x18\x03 \x01(\tR\x06cursor\x12\x1c\n" +
 	"\tdelivered\x18\x04 \x03(\tR\tdelivered\x12\x1c\n" +
 	"\tduplicate\x18\x05 \x01(\bR\tduplicate\x12\x10\n" +
-	"\x03ref\x18\x06 \x01(\tR\x03ref\"\xe2\x01\n" +
+	"\x03ref\x18\x06 \x01(\tR\x03ref\"\xa0\x02\n" +
 	"\x11CreateRoomRequest\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x18\n" +
 	"\apurpose\x18\x02 \x01(\tR\apurpose\x12\x1d\n" +
 	"\asubject\x18\x03 \x01(\tH\x00R\asubject\x88\x01\x01\x12\x18\n" +
 	"\aprivate\x18\x04 \x01(\bR\aprivate\x12\x12\n" +
 	"\x04refs\x18\x05 \x03(\tR\x04refs\x129\n" +
-	"\bprotocol\x18\x06 \x01(\v2\x18.agentbus.v2.ProtocolRefH\x01R\bprotocol\x88\x01\x01B\n" +
+	"\bprotocol\x18\x06 \x01(\v2\x18.agentbus.v2.ProtocolRefH\x01R\bprotocol\x88\x01\x01\x12)\n" +
+	"\x0ereplay_on_join\x18\a \x01(\rH\x02R\freplayOnJoin\x88\x01\x01B\n" +
 	"\n" +
 	"\b_subjectB\v\n" +
-	"\t_protocol\"U\n" +
+	"\t_protocolB\x11\n" +
+	"\x0f_replay_on_join\"U\n" +
 	"\x12CreateRoomResponse\x12%\n" +
 	"\x04room\x18\x01 \x01(\v2\x11.agentbus.v2.RoomR\x04room\x12\x18\n" +
-	"\acreated\x18\x02 \x01(\bR\acreated\"\xa1\x02\n" +
+	"\acreated\x18\x02 \x01(\bR\acreated\"\xdf\x02\n" +
 	"\x11UpdateRoomRequest\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x1d\n" +
 	"\apurpose\x18\x02 \x01(\tH\x00R\apurpose\x88\x01\x01\x12#\n" +
@@ -2411,12 +2473,14 @@ const file_agentbus_v2_rpc_proto_rawDesc = "" +
 	"\asubject\x18\x04 \x01(\tH\x01R\asubject\x88\x01\x01\x12!\n" +
 	"\freplace_refs\x18\x05 \x01(\bR\vreplaceRefs\x12\x12\n" +
 	"\x04refs\x18\x06 \x03(\tR\x04refs\x129\n" +
-	"\bprotocol\x18\a \x01(\v2\x18.agentbus.v2.ProtocolRefH\x02R\bprotocol\x88\x01\x01B\n" +
+	"\bprotocol\x18\a \x01(\v2\x18.agentbus.v2.ProtocolRefH\x02R\bprotocol\x88\x01\x01\x12)\n" +
+	"\x0ereplay_on_join\x18\b \x01(\rH\x03R\freplayOnJoin\x88\x01\x01B\n" +
 	"\n" +
 	"\b_purposeB\n" +
 	"\n" +
 	"\b_subjectB\v\n" +
-	"\t_protocol\";\n" +
+	"\t_protocolB\x11\n" +
+	"\x0f_replay_on_join\";\n" +
 	"\x12UpdateRoomResponse\x12%\n" +
 	"\x04room\x18\x01 \x01(\v2\x11.agentbus.v2.RoomR\x04room\"\x85\x01\n" +
 	"\rInviteRequest\x12\x12\n" +
@@ -2430,14 +2494,17 @@ const file_agentbus_v2_rpc_proto_rawDesc = "" +
 	"\x0eInviteResponse\x12\x12\n" +
 	"\x04room\x18\x01 \x01(\tR\x04room\x12\x18\n" +
 	"\ainvited\x18\x02 \x03(\tR\ainvited\x122\n" +
-	"\x06failed\x18\x03 \x03(\v2\x1a.agentbus.v2.InviteFailureR\x06failed\"o\n" +
+	"\x06failed\x18\x03 \x03(\v2\x1a.agentbus.v2.InviteFailureR\x06failed\"\x90\x01\n" +
 	"\x11RoomActionRequest\x12\x12\n" +
 	"\x04room\x18\x01 \x01(\tR\x04room\x129\n" +
-	"\bprotocol\x18\x02 \x01(\v2\x18.agentbus.v2.ProtocolRefH\x00R\bprotocol\x88\x01\x01B\v\n" +
-	"\t_protocol\"S\n" +
+	"\bprotocol\x18\x02 \x01(\v2\x18.agentbus.v2.ProtocolRefH\x00R\bprotocol\x88\x01\x01\x12\x1f\n" +
+	"\vreplay_last\x18\x04 \x01(\rR\n" +
+	"replayLastB\v\n" +
+	"\t_protocol\"\x88\x01\n" +
 	"\x12RoomActionResponse\x12%\n" +
 	"\x04room\x18\x01 \x01(\v2\x11.agentbus.v2.RoomR\x04room\x12\x16\n" +
-	"\x06status\x18\x02 \x01(\tR\x06status\"$\n" +
+	"\x06status\x18\x02 \x01(\tR\x06status\x123\n" +
+	"\breplayed\x18\x03 \x03(\v2\x17.agentbus.v2.HistoryRowR\breplayed\"$\n" +
 	"\x0eMembersRequest\x12\x12\n" +
 	"\x04room\x18\x01 \x01(\tR\x04room\"X\n" +
 	"\x0fMembersResponse\x12\x12\n" +
@@ -2576,45 +2643,46 @@ var file_agentbus_v2_rpc_proto_depIdxs = []int32{
 	16, // 8: agentbus.v2.InviteResponse.failed:type_name -> agentbus.v2.InviteFailure
 	31, // 9: agentbus.v2.RoomActionRequest.protocol:type_name -> agentbus.v2.ProtocolRef
 	32, // 10: agentbus.v2.RoomActionResponse.room:type_name -> agentbus.v2.Room
-	33, // 11: agentbus.v2.MembersResponse.members:type_name -> agentbus.v2.RoomMember
-	32, // 12: agentbus.v2.LookupResponse.room:type_name -> agentbus.v2.Room
-	32, // 13: agentbus.v2.ListRoomsResponse.rooms:type_name -> agentbus.v2.Room
-	1,  // 14: agentbus.v2.AuthorityRPCRequest.proof:type_name -> agentbus.v2.SessionProof
-	2,  // 15: agentbus.v2.AuthorityRPCRequest.health:type_name -> agentbus.v2.HealthRequest
-	4,  // 16: agentbus.v2.AuthorityRPCRequest.tail:type_name -> agentbus.v2.TailRequest
-	6,  // 17: agentbus.v2.AuthorityRPCRequest.history:type_name -> agentbus.v2.HistoryRequest
-	9,  // 18: agentbus.v2.AuthorityRPCRequest.send:type_name -> agentbus.v2.SendRequest
-	11, // 19: agentbus.v2.AuthorityRPCRequest.create_room:type_name -> agentbus.v2.CreateRoomRequest
-	13, // 20: agentbus.v2.AuthorityRPCRequest.update_room:type_name -> agentbus.v2.UpdateRoomRequest
-	15, // 21: agentbus.v2.AuthorityRPCRequest.invite:type_name -> agentbus.v2.InviteRequest
-	18, // 22: agentbus.v2.AuthorityRPCRequest.join_room:type_name -> agentbus.v2.RoomActionRequest
-	18, // 23: agentbus.v2.AuthorityRPCRequest.leave_room:type_name -> agentbus.v2.RoomActionRequest
-	18, // 24: agentbus.v2.AuthorityRPCRequest.archive_room:type_name -> agentbus.v2.RoomActionRequest
-	20, // 25: agentbus.v2.AuthorityRPCRequest.members:type_name -> agentbus.v2.MembersRequest
-	22, // 26: agentbus.v2.AuthorityRPCRequest.lookup:type_name -> agentbus.v2.LookupRequest
-	24, // 27: agentbus.v2.AuthorityRPCRequest.list_rooms:type_name -> agentbus.v2.ListRoomsRequest
-	26, // 28: agentbus.v2.AuthorityRPCRequest.protocol_barrier:type_name -> agentbus.v2.ProtocolBarrierRequest
-	34, // 29: agentbus.v2.AuthorityRPCResponse.sealed:type_name -> agentbus.v2.SealedFrame
-	0,  // 30: agentbus.v2.AuthorityRPCResponse.error:type_name -> agentbus.v2.BusError
-	3,  // 31: agentbus.v2.AuthorityRPCResponse.health:type_name -> agentbus.v2.HealthResponse
-	5,  // 32: agentbus.v2.AuthorityRPCResponse.tail:type_name -> agentbus.v2.TailResponse
-	8,  // 33: agentbus.v2.AuthorityRPCResponse.history:type_name -> agentbus.v2.HistoryResponse
-	10, // 34: agentbus.v2.AuthorityRPCResponse.send:type_name -> agentbus.v2.SendResponse
-	12, // 35: agentbus.v2.AuthorityRPCResponse.create_room:type_name -> agentbus.v2.CreateRoomResponse
-	14, // 36: agentbus.v2.AuthorityRPCResponse.update_room:type_name -> agentbus.v2.UpdateRoomResponse
-	17, // 37: agentbus.v2.AuthorityRPCResponse.invite:type_name -> agentbus.v2.InviteResponse
-	19, // 38: agentbus.v2.AuthorityRPCResponse.join_room:type_name -> agentbus.v2.RoomActionResponse
-	19, // 39: agentbus.v2.AuthorityRPCResponse.leave_room:type_name -> agentbus.v2.RoomActionResponse
-	19, // 40: agentbus.v2.AuthorityRPCResponse.archive_room:type_name -> agentbus.v2.RoomActionResponse
-	21, // 41: agentbus.v2.AuthorityRPCResponse.members:type_name -> agentbus.v2.MembersResponse
-	23, // 42: agentbus.v2.AuthorityRPCResponse.lookup:type_name -> agentbus.v2.LookupResponse
-	25, // 43: agentbus.v2.AuthorityRPCResponse.list_rooms:type_name -> agentbus.v2.ListRoomsResponse
-	27, // 44: agentbus.v2.AuthorityRPCResponse.protocol_barrier:type_name -> agentbus.v2.ProtocolBarrierResponse
-	45, // [45:45] is the sub-list for method output_type
-	45, // [45:45] is the sub-list for method input_type
-	45, // [45:45] is the sub-list for extension type_name
-	45, // [45:45] is the sub-list for extension extendee
-	0,  // [0:45] is the sub-list for field type_name
+	7,  // 11: agentbus.v2.RoomActionResponse.replayed:type_name -> agentbus.v2.HistoryRow
+	33, // 12: agentbus.v2.MembersResponse.members:type_name -> agentbus.v2.RoomMember
+	32, // 13: agentbus.v2.LookupResponse.room:type_name -> agentbus.v2.Room
+	32, // 14: agentbus.v2.ListRoomsResponse.rooms:type_name -> agentbus.v2.Room
+	1,  // 15: agentbus.v2.AuthorityRPCRequest.proof:type_name -> agentbus.v2.SessionProof
+	2,  // 16: agentbus.v2.AuthorityRPCRequest.health:type_name -> agentbus.v2.HealthRequest
+	4,  // 17: agentbus.v2.AuthorityRPCRequest.tail:type_name -> agentbus.v2.TailRequest
+	6,  // 18: agentbus.v2.AuthorityRPCRequest.history:type_name -> agentbus.v2.HistoryRequest
+	9,  // 19: agentbus.v2.AuthorityRPCRequest.send:type_name -> agentbus.v2.SendRequest
+	11, // 20: agentbus.v2.AuthorityRPCRequest.create_room:type_name -> agentbus.v2.CreateRoomRequest
+	13, // 21: agentbus.v2.AuthorityRPCRequest.update_room:type_name -> agentbus.v2.UpdateRoomRequest
+	15, // 22: agentbus.v2.AuthorityRPCRequest.invite:type_name -> agentbus.v2.InviteRequest
+	18, // 23: agentbus.v2.AuthorityRPCRequest.join_room:type_name -> agentbus.v2.RoomActionRequest
+	18, // 24: agentbus.v2.AuthorityRPCRequest.leave_room:type_name -> agentbus.v2.RoomActionRequest
+	18, // 25: agentbus.v2.AuthorityRPCRequest.archive_room:type_name -> agentbus.v2.RoomActionRequest
+	20, // 26: agentbus.v2.AuthorityRPCRequest.members:type_name -> agentbus.v2.MembersRequest
+	22, // 27: agentbus.v2.AuthorityRPCRequest.lookup:type_name -> agentbus.v2.LookupRequest
+	24, // 28: agentbus.v2.AuthorityRPCRequest.list_rooms:type_name -> agentbus.v2.ListRoomsRequest
+	26, // 29: agentbus.v2.AuthorityRPCRequest.protocol_barrier:type_name -> agentbus.v2.ProtocolBarrierRequest
+	34, // 30: agentbus.v2.AuthorityRPCResponse.sealed:type_name -> agentbus.v2.SealedFrame
+	0,  // 31: agentbus.v2.AuthorityRPCResponse.error:type_name -> agentbus.v2.BusError
+	3,  // 32: agentbus.v2.AuthorityRPCResponse.health:type_name -> agentbus.v2.HealthResponse
+	5,  // 33: agentbus.v2.AuthorityRPCResponse.tail:type_name -> agentbus.v2.TailResponse
+	8,  // 34: agentbus.v2.AuthorityRPCResponse.history:type_name -> agentbus.v2.HistoryResponse
+	10, // 35: agentbus.v2.AuthorityRPCResponse.send:type_name -> agentbus.v2.SendResponse
+	12, // 36: agentbus.v2.AuthorityRPCResponse.create_room:type_name -> agentbus.v2.CreateRoomResponse
+	14, // 37: agentbus.v2.AuthorityRPCResponse.update_room:type_name -> agentbus.v2.UpdateRoomResponse
+	17, // 38: agentbus.v2.AuthorityRPCResponse.invite:type_name -> agentbus.v2.InviteResponse
+	19, // 39: agentbus.v2.AuthorityRPCResponse.join_room:type_name -> agentbus.v2.RoomActionResponse
+	19, // 40: agentbus.v2.AuthorityRPCResponse.leave_room:type_name -> agentbus.v2.RoomActionResponse
+	19, // 41: agentbus.v2.AuthorityRPCResponse.archive_room:type_name -> agentbus.v2.RoomActionResponse
+	21, // 42: agentbus.v2.AuthorityRPCResponse.members:type_name -> agentbus.v2.MembersResponse
+	23, // 43: agentbus.v2.AuthorityRPCResponse.lookup:type_name -> agentbus.v2.LookupResponse
+	25, // 44: agentbus.v2.AuthorityRPCResponse.list_rooms:type_name -> agentbus.v2.ListRoomsResponse
+	27, // 45: agentbus.v2.AuthorityRPCResponse.protocol_barrier:type_name -> agentbus.v2.ProtocolBarrierResponse
+	46, // [46:46] is the sub-list for method output_type
+	46, // [46:46] is the sub-list for method input_type
+	46, // [46:46] is the sub-list for extension type_name
+	46, // [46:46] is the sub-list for extension extendee
+	0,  // [0:46] is the sub-list for field type_name
 }
 
 func init() { file_agentbus_v2_rpc_proto_init() }

@@ -71,34 +71,37 @@ type HistoryFilter struct {
 
 // Room describes an adapter room/channel record.
 type Room struct {
-	ID         string   `json:"id,omitempty"`
-	Name       string   `json:"name"`
-	Purpose    string   `json:"purpose"`
-	Subject    *string  `json:"subject"`
-	Private    bool     `json:"private"`
-	Owner      string   `json:"owner"`
-	State      string   `json:"state"`
-	CreatedAt  string   `json:"created_at"`
-	ArchivedAt *string  `json:"archived_at"`
-	Address    string   `json:"address,omitempty"`
-	Refs       []string `json:"refs"`
+	ID           string   `json:"id,omitempty"`
+	Name         string   `json:"name"`
+	Purpose      string   `json:"purpose"`
+	Subject      *string  `json:"subject"`
+	Private      bool     `json:"private"`
+	Owner        string   `json:"owner"`
+	State        string   `json:"state"`
+	CreatedAt    string   `json:"created_at"`
+	ArchivedAt   *string  `json:"archived_at"`
+	Address      string   `json:"address,omitempty"`
+	Refs         []string `json:"refs"`
+	ReplayOnJoin int      `json:"replay_on_join,omitempty"`
 }
 
 // CreateRoomInput configures Adapter.CreateRoom.
 type CreateRoomInput struct {
-	Name    string   `json:"name"`
-	Purpose string   `json:"purpose"`
-	Subject *string  `json:"subject"`
-	Private bool     `json:"private"`
-	Refs    []string `json:"refs"`
+	Name         string   `json:"name"`
+	Purpose      string   `json:"purpose"`
+	Subject      *string  `json:"subject"`
+	Private      bool     `json:"private"`
+	Refs         []string `json:"refs"`
+	ReplayOnJoin *int     `json:"replay_on_join,omitempty"`
 }
 
 // UpdateRoomInput configures Adapter.UpdateRoom.
 type UpdateRoomInput struct {
-	Name    string   `json:"name"`
-	Purpose *string  `json:"purpose,omitempty"`
-	Subject *string  `json:"subject,omitempty"`
-	Refs    []string `json:"refs,omitempty"`
+	Name         string   `json:"name"`
+	Purpose      *string  `json:"purpose,omitempty"`
+	Subject      *string  `json:"subject,omitempty"`
+	Refs         []string `json:"refs,omitempty"`
+	ReplayOnJoin *int     `json:"replay_on_join,omitempty"`
 }
 
 // CreateRoomResult captures the room record and whether creation happened newly.
@@ -180,4 +183,58 @@ type RoomCapable interface {
 	Members(ctx context.Context, room string) ([]RoomMember, error)
 	VisibleRoom(ctx context.Context, room string) (*Room, error)
 	ListRooms(ctx context.Context, stateFilter ...string) ([]Room, error)
+}
+
+const (
+	// MaxRoomHistoryLimit is the hard upper bound on messages returned per room history page or join replay.
+	MaxRoomHistoryLimit = 100
+	// MaxRoomHistoryBytes is the hard cumulative serialized payload cap (1 MiB) per room history page or join replay.
+	MaxRoomHistoryBytes = 1 << 20
+	// DefaultPublicReplayOnJoin is the default pre-join replay ceiling on public rooms.
+	DefaultPublicReplayOnJoin = 25
+	// DefaultPrivateReplayOnJoin is the default pre-join replay ceiling on private rooms (explicit opt-in only).
+	DefaultPrivateReplayOnJoin = 0
+)
+
+// HistoryRow pairs a canonical transport sequence/cursor with its Envelope.
+type HistoryRow struct {
+	Seq      uint64             `json:"seq"`
+	Cursor   string             `json:"cursor"`
+	Envelope *envelope.Envelope `json:"envelope"`
+}
+
+// RoomHistoryQuery specifies a bounded cursor query over a room's canonical log.
+type RoomHistoryQuery struct {
+	Room      string `json:"room"`
+	BeforeSeq uint64 `json:"before_seq,omitempty"` // exclusive upper bound (backward pagination)
+	AfterSeq  uint64 `json:"after_seq,omitempty"`  // exclusive lower bound (forward catch-up)
+	Limit     int    `json:"limit,omitempty"`      // clamped to [1, MaxRoomHistoryLimit]
+}
+
+// RoomHistoryPage is one bounded, chronologically ordered page of room history.
+type RoomHistoryPage struct {
+	Room           string       `json:"room"`
+	Rows           []HistoryRow `json:"rows"`
+	NextBefore     uint64       `json:"next_before,omitempty"`
+	NextAfter      uint64       `json:"next_after,omitempty"`
+	HasMore        bool         `json:"has_more"`
+	ArchivedBefore uint64       `json:"archived_before,omitempty"`
+}
+
+// JoinRoomOptions configures optional pre-join history replay.
+type JoinRoomOptions struct {
+	ReplayLast int `json:"replay_last,omitempty"`
+}
+
+// JoinRoomResult pairs the joined room record with any opt-in pre-join replayed messages.
+type JoinRoomResult struct {
+	Room     Room         `json:"room"`
+	Replayed []HistoryRow `json:"replayed,omitempty"`
+}
+
+// RoomHistoryCapable is optionally implemented by adapters supporting bounded cursor room history
+// and opt-in pre-join replay.
+type RoomHistoryCapable interface {
+	RoomHistory(ctx context.Context, q RoomHistoryQuery) (*RoomHistoryPage, error)
+	JoinWithOptions(ctx context.Context, room string, opts JoinRoomOptions) (*JoinRoomResult, error)
 }

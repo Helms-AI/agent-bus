@@ -258,6 +258,11 @@ func (l *LocalAdapter) Send(_ context.Context, env *envelope.Envelope, opts Send
 	if outDir, err := l.boxDir(l.agent, "outbox"); err == nil {
 		_, _ = state.AppendMail(outDir, record, env.ID)
 	}
+	if env.Room != nil && (env.To == *env.Room || env.To == "room:"+*env.Room) {
+		if rDir, err := l.roomDir(*env.Room); err == nil {
+			_, _ = state.AppendMail(filepath.Join(rDir, "messages"), record, env.ID)
+		}
+	}
 	fresh := 0
 	for _, t := range targets {
 		inDir, err := l.boxDir(t, "inbox")
@@ -396,18 +401,23 @@ func (l *LocalAdapter) CreateRoom(_ context.Context, in CreateRoomInput) (*Creat
 	if err := os.MkdirAll(filepath.Join(dir, ".tmp"), 0o700); err != nil {
 		return nil, err
 	}
+	effectiveReplay := DefaultReplayOnJoin(in.Private, 0)
+	if in.ReplayOnJoin != nil {
+		effectiveReplay = ClampReplayOnJoin(*in.ReplayOnJoin, 0)
+	}
 	nowISO := time.Now().UTC().Format("2006-01-02T15:04:05.000Z")
 	room := Room{
-		ID:        in.Name,
-		Name:      in.Name,
-		Purpose:   in.Purpose,
-		Subject:   in.Subject,
-		Private:   in.Private,
-		Owner:     l.agent,
-		State:     "open",
-		CreatedAt: nowISO,
-		Address:   "local:" + in.Name,
-		Refs:      cleanRefs,
+		ID:           in.Name,
+		Name:         in.Name,
+		Purpose:      in.Purpose,
+		Subject:      in.Subject,
+		Private:      in.Private,
+		Owner:        l.agent,
+		State:        "open",
+		CreatedAt:    nowISO,
+		Address:      "local:" + in.Name,
+		Refs:         cleanRefs,
+		ReplayOnJoin: effectiveReplay,
 	}
 	raw, _ := json.MarshalIndent(room, "", "  ")
 	raw = append(raw, '\n')
@@ -472,6 +482,9 @@ func (l *LocalAdapter) UpdateRoom(_ context.Context, in UpdateRoomInput) (*Room,
 		}
 		rm.Refs = refs
 	}
+	if in.ReplayOnJoin != nil {
+		rm.ReplayOnJoin = ClampReplayOnJoin(*in.ReplayOnJoin, 0)
+	}
 	dir, _ := l.roomDir(in.Name)
 	if err := writeJSONAtomicPrivate(filepath.Join(dir, "room.json"), rm); err != nil {
 		return nil, err
@@ -508,7 +521,16 @@ func (l *LocalAdapter) Invite(_ context.Context, roomName string, addresses []st
 	return out, nil
 }
 
-func (l *LocalAdapter) Join(_ context.Context, roomName string) (*Room, error) {
+func (l *LocalAdapter) Join(ctx context.Context, roomName string) (*Room, error) {
+	res, err := l.JoinWithOptions(ctx, roomName, JoinRoomOptions{})
+	if err != nil {
+		return nil, err
+	}
+	rm := res.Room
+	return &rm, nil
+}
+
+func (l *LocalAdapter) JoinWithOptions(_ context.Context, roomName string, opts JoinRoomOptions) (*JoinRoomResult, error) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	rm, err := l.readRoom(roomName)
@@ -519,15 +541,90 @@ func (l *LocalAdapter) Join(_ context.Context, roomName string) (*Room, error) {
 		return nil, errors.New("room_archived", "room "+roomName+" is archived")
 	}
 	st, _ := l.memberStatus(rm, l.agent)
+	if st != "member" && st != "invited" && rm.Private {
+		return nil, errors.New("not_invited", fmt.Sprintf("%s is private: ask a member to invite %s", roomName, l.agent))
+	}
+	allowedReplay := EffectiveReplayOnJoin(*rm, 0)
+	if opts.ReplayLast > 0 && rm.Private && allowedReplay == 0 {
+		return nil, errors.New("not_allowed", "pre-join replay is disabled on private room "+roomName)
+	}
 	if st != "member" {
-		if st != "invited" && rm.Private {
-			return nil, errors.New("not_invited", fmt.Sprintf("%s is private: ask a member to invite %s", roomName, l.agent))
-		}
 		if err := l.setMember(roomName, l.agent, "member", ""); err != nil {
 			return nil, err
 		}
 	}
-	return rm, nil
+	res := &JoinRoomResult{Room: *rm}
+	if opts.ReplayLast > 0 && allowedReplay > 0 {
+		n := min(opts.ReplayLast, allowedReplay, MaxRoomHistoryLimit)
+		rows, err := l.readRoomLog(roomName)
+		if err != nil {
+			return nil, err
+		}
+		page := SliceRoomHistory(roomName, rows, RoomHistoryQuery{Room: roomName, Limit: n}, 0)
+		res.Replayed = page.Rows
+	}
+	return res, nil
+}
+
+func (l *LocalAdapter) RoomHistory(_ context.Context, q RoomHistoryQuery) (*RoomHistoryPage, error) {
+	if strings.TrimSpace(q.Room) == "" {
+		return nil, errors.New("bad_room_name", "room name is required")
+	}
+	rm, err := l.readRoom(q.Room)
+	if err != nil {
+		return nil, err
+	}
+	st, _ := l.memberStatus(rm, l.agent)
+	if st != "member" && !slices.Contains(l.admins, l.agent) {
+		if rm.Private {
+			return nil, errors.New("no_room", "no room "+q.Room)
+		}
+		return nil, errors.New("not_member", fmt.Sprintf("%s is not a member of %s", l.agent, q.Room))
+	}
+	rows, err := l.readRoomLog(q.Room)
+	if err != nil {
+		return nil, err
+	}
+	page := SliceRoomHistory(q.Room, rows, q, 0)
+	return &page, nil
+}
+
+func (l *LocalAdapter) readRoomLog(roomName string) ([]HistoryRow, error) {
+	dir, err := l.roomDir(roomName)
+	if err != nil {
+		return nil, err
+	}
+	entries, err := state.ReadMailSince(filepath.Join(dir, "messages"), 0)
+	if err != nil {
+		return nil, err
+	}
+	rows := make([]HistoryRow, 0, len(entries))
+	for _, e := range entries {
+		envRaw, ok := e.Data["envelope"]
+		if !ok {
+			continue
+		}
+		b, err := json.Marshal(envRaw)
+		if err != nil {
+			continue
+		}
+		var env envelope.Envelope
+		if err := json.Unmarshal(b, &env); err != nil {
+			continue
+		}
+		if env.Refs == nil {
+			env.Refs = []string{}
+		}
+		if env.Via == nil {
+			env.Via = []string{}
+		}
+		rows = append(rows, HistoryRow{
+			Seq:      e.Seq,
+			Cursor:   strconv.FormatUint(e.Seq, 10),
+			Envelope: &env,
+		})
+	}
+	return rows, nil
 }
 
 func (l *LocalAdapter) Leave(_ context.Context, roomName string) (*Room, error) {

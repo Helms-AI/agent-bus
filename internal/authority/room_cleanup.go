@@ -224,4 +224,21 @@ func (a *Authority) forget(name string, removed map[uint64]struct{}) {
 			}
 		}
 	}
+	if rows := a.roomLogs[name]; len(rows) > 0 {
+		kept := make([]storedRow, 0, len(rows))
+		var maxRemoved uint64
+		for _, r := range rows {
+			if _, gone := removed[r.seq]; gone {
+				if r.seq > maxRemoved {
+					maxRemoved = r.seq
+				}
+				continue
+			}
+			kept = append(kept, r)
+		}
+		a.roomLogs[name] = kept
+		if maxRemoved > a.roomArchivedBefore[name] {
+			a.roomArchivedBefore[name] = maxRemoved
+		}
+	}
 }

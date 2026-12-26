@@ -13,6 +13,7 @@ import (
 	"github.com/coder/websocket"
 	"golang.org/x/time/rate"
 
+	"github.com/Helms-AI/agent-bus/internal/adapters"
 	"github.com/Helms-AI/agent-bus/internal/bus"
 	"github.com/Helms-AI/agent-bus/internal/envelope"
 	buserr "github.com/Helms-AI/agent-bus/internal/errors"
@@ -324,15 +325,15 @@ func (c *client) run(ctx context.Context, cancel context.CancelCauseFunc, after 
 		} else if !limit.Allow() {
 			err = buserr.New("too_many_requests", "rate limit")
 		}
-		var done doneEvent
+		var resp any
 		if err == nil {
-			done, err = c.handle(ctx, req)
+			resp, err = c.handle(ctx, req)
 		}
 		if err != nil {
 			c.gateway.report(c.pass, err)
 			err = c.write(ctx, publicError(req.ID, err))
 		} else {
-			err = c.write(ctx, done)
+			err = c.write(ctx, resp)
 		}
 		if err != nil {
 			return err
@@ -367,7 +368,7 @@ func (c *client) deliver(ctx context.Context, items []router.InboxItem, after ui
 	return nil
 }
 
-func (c *client) handle(ctx context.Context, req Request) (doneEvent, error) {
+func (c *client) handle(ctx context.Context, req Request) (any, error) {
 	done := doneEvent{Event: "done", Request: req.ID}
 	if !envelope.IDRe.MatchString(req.ID) {
 		return done, buserr.New("usage", "every request needs an ID")
@@ -377,8 +378,29 @@ func (c *client) handle(ctx context.Context, req Request) (doneEvent, error) {
 		if !c.pass.Allows(req.Room) {
 			return done, buserr.New("room_not_allowed", "room outside the pass")
 		}
+		if req.ReplayLast > 0 {
+			_, err := c.bus.Router.Rooms.JoinWithOptions(ctx, req.Room, adapters.JoinRoomOptions{ReplayLast: req.ReplayLast})
+			return done, err
+		}
 		_, err := c.bus.Router.Rooms.Join(ctx, req.Room)
 		return done, err
+	case "history":
+		if req.Room == "" {
+			return done, buserr.New("usage", "history requires a room")
+		}
+		if !c.pass.Allows(req.Room) {
+			return done, buserr.New("room_not_allowed", "room outside the pass")
+		}
+		page, err := c.bus.Router.Rooms.History(ctx, adapters.RoomHistoryQuery{
+			Room:      req.Room,
+			BeforeSeq: req.BeforeSeq,
+			AfterSeq:  req.AfterSeq,
+			Limit:     req.Limit,
+		})
+		if err != nil {
+			return done, err
+		}
+		return newHistoryEvent(req.ID, page), nil
 	case "send":
 		opts, err := c.sendOptions(ctx, req)
 		if err != nil {

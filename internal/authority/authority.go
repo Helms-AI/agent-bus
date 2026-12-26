@@ -52,7 +52,9 @@ type Options struct {
 	OnReady         func()
 	// RoomArchive moves closed rooms out of the live log. Nil keeps every room.
 	RoomArchive *roomarchive.Policy
-	Logf        func(format string, args ...any)
+	// MaxReplayOnJoin optionally caps pre-join replay below adapters.MaxRoomHistoryLimit (100).
+	MaxReplayOnJoin int
+	Logf            func(format string, args ...any)
 }
 
 type storedRow struct {
@@ -83,13 +85,15 @@ type Authority struct {
 	publishMu   sync.Mutex
 	mu          sync.RWMutex
 	lastSeq     uint64
-	inboxes     map[string][]storedRow
-	outboxes    map[string][]storedRow
-	seenIDs     map[string]struct{}
-	repeats     map[string][]uint64 // log positions of repeated posts, by message ID
-	rooms       map[string]*roomEntry
-	bindings    map[string]string
-	lastProtoID string
+	inboxes            map[string][]storedRow
+	outboxes           map[string][]storedRow
+	roomLogs           map[string][]storedRow
+	roomArchivedBefore map[string]uint64
+	seenIDs            map[string]struct{}
+	repeats            map[string][]uint64 // log positions of repeated posts, by message ID
+	rooms              map[string]*roomEntry
+	bindings           map[string]string
+	lastProtoID        string
 
 	draining atomic.Bool
 	inFlight sync.WaitGroup
@@ -134,9 +138,11 @@ func New(js *natsutil.JSClient, opts Options) (*Authority, error) {
 		protoRT:   opts.ProtocolRuntime,
 		plainLang: plPolicy,
 		nonces:    make(map[string]int64),
-		inboxes:   make(map[string][]storedRow),
-		outboxes:  make(map[string][]storedRow),
-		seenIDs:   make(map[string]struct{}),
+		inboxes:            make(map[string][]storedRow),
+		outboxes:           make(map[string][]storedRow),
+		roomLogs:           make(map[string][]storedRow),
+		roomArchivedBefore: make(map[string]uint64),
+		seenIDs:            make(map[string]struct{}),
 		repeats:   make(map[string][]uint64),
 		rooms:     make(map[string]*roomEntry),
 		bindings:  make(map[string]string),
@@ -346,6 +352,9 @@ func (a *Authority) applyTypedEventLocked(seq uint64, ev *agentbusv2.BackboneEve
 			}
 			ent.room.Refs = refs
 		}
+		if ch.ReplayOnJoin != nil {
+			ent.room.ReplayOnJoin = adapters.ClampReplayOnJoin(int(*ch.ReplayOnJoin), a.opts.MaxReplayOnJoin)
+		}
 
 	case *agentbusv2.BackboneEvent_Members:
 		if b.Members == nil {
@@ -408,6 +417,9 @@ func (a *Authority) applyTypedEventLocked(seq uint64, ev *agentbusv2.BackboneEve
 		a.seenIDs[env.ID] = struct{}{}
 		row := storedRow{seq: seq, cursor: cursor, envelope: env}
 		a.outboxes[env.From] = append(a.outboxes[env.From], row)
+		if env.Room != nil && inRoom(row, *env.Room) {
+			a.roomLogs[*env.Room] = append(a.roomLogs[*env.Room], row)
+		}
 		for _, ts := range b.Post.Targets {
 			if ts != "" {
 				a.inboxes[ts] = append(a.inboxes[ts], storedRow{seq: seq, cursor: cursor, envelope: env.Clone()})
@@ -872,6 +884,7 @@ func (a *Authority) dispatchProto(ctx context.Context, actor, op string, req *ag
 		var address, box, since, thread string
 		var limit int
 		var room *string
+		var beforeSeq, afterSeq uint64
 		if h != nil {
 			address = h.Address
 			box = h.Box
@@ -879,6 +892,48 @@ func (a *Authority) dispatchProto(ctx context.Context, actor, op string, req *ag
 			limit = int(h.Limit)
 			thread = h.Thread
 			room = h.Room
+			beforeSeq = h.BeforeSeq
+			afterSeq = h.AfterSeq
+		}
+		if box == "room" || (room != nil && *room != "" && (beforeSeq > 0 || afterSeq > 0)) {
+			roomName := ""
+			if room != nil {
+				roomName = *room
+			}
+			page, err := a.execRoomHistory(actor, adapters.RoomHistoryQuery{
+				Room:      roomName,
+				BeforeSeq: beforeSeq,
+				AfterSeq:  afterSeq,
+				Limit:     limit,
+			})
+			if err != nil {
+				return nil, err
+			}
+			pbRows := make([]*agentbusv2.HistoryRow, 0, len(page.Rows))
+			for _, r := range page.Rows {
+				pbRows = append(pbRows, &agentbusv2.HistoryRow{
+					Seq:      r.Seq,
+					Cursor:   r.Cursor,
+					Envelope: wire.EnvelopeToProto(r.Envelope),
+				})
+			}
+			nextCursor := ""
+			if afterSeq > 0 && beforeSeq == 0 && page.NextAfter > 0 {
+				nextCursor = natsutil.CursorFor(page.NextAfter)
+			} else if page.NextBefore > 0 {
+				nextCursor = natsutil.CursorFor(page.NextBefore)
+			}
+			return &agentbusv2.AuthorityRPCResponse{
+				WireVersion: 2,
+				Result: &agentbusv2.AuthorityRPCResponse_History{
+					History: &agentbusv2.HistoryResponse{
+						Rows:              pbRows,
+						NextCursor:        nextCursor,
+						HasMore:           page.HasMore,
+						ArchivedBeforeSeq: page.ArchivedBefore,
+					},
+				},
+			}, nil
 		}
 		rows, more, nextCursor, err := a.execHistory(actor, address, box, since, limit, thread, room)
 		if err != nil {
@@ -937,7 +992,12 @@ func (a *Authority) dispatchProto(ctx context.Context, actor, op string, req *ag
 		if cr == nil {
 			return nil, errors.New("bad_room_name", "invalid room name ")
 		}
-		res, err := a.execCreateRoom(ctx, actor, cr.Name, cr.Purpose, cr.Subject, cr.Private, cr.Refs)
+		var replayOnJoin *int
+		if cr.ReplayOnJoin != nil {
+			v := int(*cr.ReplayOnJoin)
+			replayOnJoin = &v
+		}
+		res, err := a.execCreateRoom(ctx, actor, cr.Name, cr.Purpose, cr.Subject, cr.Private, cr.Refs, replayOnJoin)
 		if err != nil {
 			return nil, err
 		}
@@ -956,7 +1016,12 @@ func (a *Authority) dispatchProto(ctx context.Context, actor, op string, req *ag
 		if upd == nil {
 			return nil, errors.New("no_room", "no room ")
 		}
-		rm, err := a.execUpdateRoom(ctx, actor, upd.Name, upd.Purpose, upd.ClearSubject, upd.Subject, upd.ReplaceRefs, upd.Refs)
+		var replayOnJoin *int
+		if upd.ReplayOnJoin != nil {
+			v := int(*upd.ReplayOnJoin)
+			replayOnJoin = &v
+		}
+		rm, err := a.execUpdateRoom(ctx, actor, upd.Name, upd.Purpose, upd.ClearSubject, upd.Subject, upd.ReplaceRefs, upd.Refs, replayOnJoin)
 		if err != nil {
 			return nil, err
 		}
@@ -997,19 +1062,30 @@ func (a *Authority) dispatchProto(ctx context.Context, actor, op string, req *ag
 	case "join":
 		ra := req.GetJoinRoom()
 		roomName := ""
+		replayLast := 0
 		if ra != nil {
 			roomName = ra.Room
+			replayLast = int(ra.ReplayLast)
 		}
-		rm, err := a.execJoin(ctx, actor, roomName)
+		jres, err := a.execJoin(ctx, actor, roomName, replayLast)
 		if err != nil {
 			return nil, err
+		}
+		pbReplayed := make([]*agentbusv2.HistoryRow, 0, len(jres.Replayed))
+		for _, r := range jres.Replayed {
+			pbReplayed = append(pbReplayed, &agentbusv2.HistoryRow{
+				Seq:      r.Seq,
+				Cursor:   r.Cursor,
+				Envelope: wire.EnvelopeToProto(r.Envelope),
+			})
 		}
 		return &agentbusv2.AuthorityRPCResponse{
 			WireVersion: 2,
 			Result: &agentbusv2.AuthorityRPCResponse_JoinRoom{
 				JoinRoom: &agentbusv2.RoomActionResponse{
-					Room:   wire.RoomToProto(rm),
-					Status: "member",
+					Room:     wire.RoomToProto(jres.Room),
+					Status:   "member",
+					Replayed: pbReplayed,
 				},
 			},
 		}, nil
@@ -1333,6 +1409,36 @@ func (a *Authority) execHistory(actor, address, box, sinceStr string, limit int,
 	return chosen, more, nextCursor, nil
 }
 
+func (a *Authority) execRoomHistory(actor string, q adapters.RoomHistoryQuery) (adapters.RoomHistoryPage, error) {
+	if strings.TrimSpace(q.Room) == "" {
+		return adapters.RoomHistoryPage{}, errors.New("bad_room_name", "room name is required")
+	}
+	a.mu.RLock()
+	ent := a.rooms[q.Room]
+	if ent == nil {
+		a.mu.RUnlock()
+		return adapters.RoomHistoryPage{}, errors.New("no_room", "no room "+q.Room)
+	}
+	isMember := ent.members[actor].Status == "member" || a.isAdmin(actor)
+	if !isMember {
+		isPriv := ent.room.Private
+		a.mu.RUnlock()
+		if isPriv {
+			return adapters.RoomHistoryPage{}, errors.New("no_room", "no room "+q.Room)
+		}
+		return adapters.RoomHistoryPage{}, errors.New("not_member", actor+" is not a member of "+q.Room)
+	}
+	raw := a.roomLogs[q.Room]
+	rows := make([]adapters.HistoryRow, len(raw))
+	for i, r := range raw {
+		rows[i] = adapters.HistoryRow{Seq: r.seq, Cursor: r.cursor, Envelope: r.envelope}
+	}
+	archivedBefore := a.roomArchivedBefore[q.Room]
+	a.mu.RUnlock()
+
+	return adapters.SliceRoomHistory(q.Room, rows, q, archivedBefore), nil
+}
+
 func (a *Authority) opHistory(actor string, input map[string]any) (any, error) {
 	addr, _ := input["address"].(string)
 	box, _ := input["box"].(string)
@@ -1346,6 +1452,48 @@ func (a *Authority) opHistory(actor string, input map[string]any) (any, error) {
 	if r, has := input["room"]; has && r != nil {
 		rs, _ := r.(string)
 		roomFilter = &rs
+	}
+	var beforeSeq, afterSeq uint64
+	if v, ok := input["before_seq"].(float64); ok && v > 0 {
+		beforeSeq = uint64(v)
+	}
+	if v, ok := input["after_seq"].(float64); ok && v > 0 {
+		afterSeq = uint64(v)
+	}
+	if box == "room" || (roomFilter != nil && *roomFilter != "" && (beforeSeq > 0 || afterSeq > 0)) {
+		roomName := ""
+		if roomFilter != nil {
+			roomName = *roomFilter
+		}
+		qLimit := 0
+		if lv, ok := input["limit"].(float64); ok && int(lv) > 0 {
+			qLimit = int(lv)
+		}
+		page, err := a.execRoomHistory(actor, adapters.RoomHistoryQuery{
+			Room:      roomName,
+			BeforeSeq: beforeSeq,
+			AfterSeq:  afterSeq,
+			Limit:     qLimit,
+		})
+		if err != nil {
+			return nil, err
+		}
+		chosen := make([]map[string]any, 0, len(page.Rows))
+		for _, r := range page.Rows {
+			chosen = append(chosen, map[string]any{
+				"seq":      r.Seq,
+				"cursor":   r.Cursor,
+				"envelope": r.Envelope,
+			})
+		}
+		out := map[string]any{
+			"messages": chosen,
+			"more":     page.HasMore,
+		}
+		if page.ArchivedBefore > 0 {
+			out["archived_before_seq"] = page.ArchivedBefore
+		}
+		return out, nil
 	}
 	rows, more, _, err := a.execHistory(actor, addr, box, sinceStr, limit, threadFilter, roomFilter)
 	if err != nil {
@@ -1530,7 +1678,7 @@ func (a *Authority) opSend(ctx context.Context, actor string, input map[string]a
 	return rcp, nil
 }
 
-func (a *Authority) execCreateRoom(ctx context.Context, actor, name, purpose string, subject *string, priv bool, refs []string) (adapters.CreateRoomResult, error) {
+func (a *Authority) execCreateRoom(ctx context.Context, actor, name, purpose string, subject *string, priv bool, refs []string, replayOnJoin *int) (adapters.CreateRoomResult, error) {
 	if !envelope.RoomRe.MatchString(name) {
 		return adapters.CreateRoomResult{}, errors.New("bad_room_name", "invalid room name "+name)
 	}
@@ -1562,18 +1710,23 @@ func (a *Authority) execCreateRoom(ctx context.Context, actor, name, purpose str
 		s := *subject
 		subPtr = &s
 	}
+	effectiveReplay := adapters.DefaultReplayOnJoin(priv, a.opts.MaxReplayOnJoin)
+	if replayOnJoin != nil {
+		effectiveReplay = adapters.ClampReplayOnJoin(*replayOnJoin, a.opts.MaxReplayOnJoin)
+	}
 	nowISO := time.Now().UTC().Format("2006-01-02T15:04:05.000Z")
 	rm := adapters.Room{
-		ID:        name,
-		Name:      name,
-		Purpose:   purpose,
-		Subject:   subPtr,
-		Private:   priv,
-		Owner:     actor,
-		State:     "open",
-		CreatedAt: nowISO,
-		Address:   fmt.Sprintf("nats:%s/%s", a.paths.Namespace, name),
-		Refs:      cleanRefs,
+		ID:           name,
+		Name:         name,
+		Purpose:      purpose,
+		Subject:      subPtr,
+		Private:      priv,
+		Owner:        actor,
+		State:        "open",
+		CreatedAt:    nowISO,
+		Address:      fmt.Sprintf("nats:%s/%s", a.paths.Namespace, name),
+		Refs:         cleanRefs,
+		ReplayOnJoin: effectiveReplay,
 	}
 	if _, err := a.publishTypedEvent(ctx, &agentbusv2.BackboneEvent{
 		Ts: nowISO,
@@ -1604,7 +1757,12 @@ func (a *Authority) opCreateRoom(ctx context.Context, actor string, input map[st
 		subject = &s
 	}
 	priv, _ := input["private"].(bool)
-	return a.execCreateRoom(ctx, actor, name, purpose, subject, priv, refs)
+	var replayOnJoin *int
+	if rv, ok := input["replay_on_join"].(float64); ok {
+		v := int(rv)
+		replayOnJoin = &v
+	}
+	return a.execCreateRoom(ctx, actor, name, purpose, subject, priv, refs, replayOnJoin)
 }
 
 func (a *Authority) isAdmin(actor string) bool {
@@ -1612,7 +1770,7 @@ func (a *Authority) isAdmin(actor string) bool {
 	return ok
 }
 
-func (a *Authority) execUpdateRoom(ctx context.Context, actor, name string, purpose *string, clearSubject bool, subject *string, replaceRefs bool, refs []string) (adapters.Room, error) {
+func (a *Authority) execUpdateRoom(ctx context.Context, actor, name string, purpose *string, clearSubject bool, subject *string, replaceRefs bool, refs []string, replayOnJoin *int) (adapters.Room, error) {
 	a.mu.RLock()
 	ent := a.rooms[name]
 	a.mu.RUnlock()
@@ -1644,6 +1802,10 @@ func (a *Authority) execUpdateRoom(ctx context.Context, actor, name string, purp
 		}
 		pbChanges.ReplaceRefs = true
 		pbChanges.Refs = cleanRefs
+	}
+	if replayOnJoin != nil {
+		clamped := uint32(adapters.ClampReplayOnJoin(*replayOnJoin, a.opts.MaxReplayOnJoin))
+		pbChanges.ReplayOnJoin = &clamped
 	}
 	if _, err := a.publishTypedEvent(ctx, &agentbusv2.BackboneEvent{
 		Body: &agentbusv2.BackboneEvent_UpdateRoom{
@@ -1693,7 +1855,12 @@ func (a *Authority) opUpdateRoom(ctx context.Context, actor string, input map[st
 			refs = slices.Clone(rRaw)
 		}
 	}
-	return a.execUpdateRoom(ctx, actor, name, purpose, clearSubject, subject, replaceRefs, refs)
+	var replayOnJoin *int
+	if rv, ok := input["replay_on_join"].(float64); ok {
+		v := int(rv)
+		replayOnJoin = &v
+	}
+	return a.execUpdateRoom(ctx, actor, name, purpose, clearSubject, subject, replaceRefs, refs, replayOnJoin)
 }
 
 func (a *Authority) execInvite(ctx context.Context, actor, name string, addrs []string) ([]adapters.InviteOutcome, error) {
@@ -1755,26 +1922,31 @@ func (a *Authority) opInvite(ctx context.Context, actor string, input map[string
 	return a.execInvite(ctx, actor, name, addrs)
 }
 
-func (a *Authority) execJoin(ctx context.Context, actor, name string) (adapters.Room, error) {
+func (a *Authority) execJoin(ctx context.Context, actor, name string, replayLast int) (adapters.JoinRoomResult, error) {
 	a.mu.RLock()
 	ent := a.rooms[name]
 	if ent == nil {
 		a.mu.RUnlock()
-		return adapters.Room{}, errors.New("no_room", "no room "+name)
+		return adapters.JoinRoomResult{}, errors.New("no_room", "no room "+name)
 	}
 	if ent.room.State != "open" {
 		a.mu.RUnlock()
-		return adapters.Room{}, errors.New("room_archived", "the room is archived")
+		return adapters.JoinRoomResult{}, errors.New("room_archived", "the room is archived")
 	}
 	st := ent.members[actor].Status
 	priv := ent.room.Private
 	rm := ent.room
 	a.mu.RUnlock()
 
+	if st != "member" && st != "invited" && priv {
+		return adapters.JoinRoomResult{}, errors.New("not_invited", name+" is private")
+	}
+	allowedReplay := adapters.EffectiveReplayOnJoin(rm, a.opts.MaxReplayOnJoin)
+	if replayLast > 0 && priv && allowedReplay == 0 {
+		return adapters.JoinRoomResult{}, errors.New("not_allowed", "pre-join replay is disabled on private room "+name)
+	}
+
 	if st != "member" {
-		if st != "invited" && priv {
-			return adapters.Room{}, errors.New("not_invited", name+" is private")
-		}
 		if _, err := a.publishTypedEvent(ctx, &agentbusv2.BackboneEvent{
 			Body: &agentbusv2.BackboneEvent_Members{
 				Members: &agentbusv2.MembersEvent{
@@ -1783,15 +1955,40 @@ func (a *Authority) execJoin(ctx context.Context, actor, name string) (adapters.
 				},
 			},
 		}); err != nil {
-			return adapters.Room{}, err
+			return adapters.JoinRoomResult{}, err
 		}
 	}
-	return rm, nil
+
+	res := adapters.JoinRoomResult{Room: rm}
+	if replayLast > 0 && allowedReplay > 0 {
+		n := min(replayLast, allowedReplay, adapters.MaxRoomHistoryLimit)
+		a.mu.RLock()
+		raw := a.roomLogs[name]
+		rows := make([]adapters.HistoryRow, len(raw))
+		for i, r := range raw {
+			rows[i] = adapters.HistoryRow{Seq: r.seq, Cursor: r.cursor, Envelope: r.envelope}
+		}
+		a.mu.RUnlock()
+		page := adapters.SliceRoomHistory(name, rows, adapters.RoomHistoryQuery{Room: name, Limit: n}, 0)
+		res.Replayed = page.Rows
+	}
+	return res, nil
 }
 
 func (a *Authority) opJoin(ctx context.Context, actor string, input map[string]any) (any, error) {
 	name, _ := input["name"].(string)
-	return a.execJoin(ctx, actor, name)
+	replayLast := 0
+	if rv, ok := input["replay_last"].(float64); ok && int(rv) > 0 {
+		replayLast = int(rv)
+	}
+	res, err := a.execJoin(ctx, actor, name, replayLast)
+	if err != nil {
+		return nil, err
+	}
+	if replayLast > 0 {
+		return res, nil
+	}
+	return res.Room, nil
 }
 
 func (a *Authority) execLeave(ctx context.Context, actor, name string) (adapters.Room, error) {
@@ -2058,6 +2255,12 @@ func canonicalInputFromProtoRequest(req *agentbusv2.AuthorityRPCRequest) map[str
 			if p.History.Room != nil {
 				input["room"] = *p.History.Room
 			}
+			if p.History.BeforeSeq > 0 {
+				input["before_seq"] = p.History.BeforeSeq
+			}
+			if p.History.AfterSeq > 0 {
+				input["after_seq"] = p.History.AfterSeq
+			}
 		}
 	case *agentbusv2.AuthorityRPCRequest_Send:
 		if p.Send != nil {
@@ -2093,6 +2296,9 @@ func canonicalInputFromProtoRequest(req *agentbusv2.AuthorityRPCRequest) map[str
 			if p.CreateRoom.Protocol != nil {
 				input["protocol"] = protoRefToMap(p.CreateRoom.Protocol)
 			}
+			if p.CreateRoom.ReplayOnJoin != nil {
+				input["replay_on_join"] = *p.CreateRoom.ReplayOnJoin
+			}
 		}
 	case *agentbusv2.AuthorityRPCRequest_UpdateRoom:
 		if p.UpdateRoom != nil {
@@ -2115,6 +2321,9 @@ func canonicalInputFromProtoRequest(req *agentbusv2.AuthorityRPCRequest) map[str
 			if p.UpdateRoom.Protocol != nil {
 				input["protocol"] = protoRefToMap(p.UpdateRoom.Protocol)
 			}
+			if p.UpdateRoom.ReplayOnJoin != nil {
+				input["replay_on_join"] = *p.UpdateRoom.ReplayOnJoin
+			}
 		}
 	case *agentbusv2.AuthorityRPCRequest_Invite:
 		if p.Invite != nil {
@@ -2133,6 +2342,9 @@ func canonicalInputFromProtoRequest(req *agentbusv2.AuthorityRPCRequest) map[str
 			input["name"] = p.JoinRoom.Room
 			if p.JoinRoom.Protocol != nil {
 				input["protocol"] = protoRefToMap(p.JoinRoom.Protocol)
+			}
+			if p.JoinRoom.ReplayLast > 0 {
+				input["replay_last"] = p.JoinRoom.ReplayLast
 			}
 		}
 	case *agentbusv2.AuthorityRPCRequest_LeaveRoom:

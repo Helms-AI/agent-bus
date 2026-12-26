@@ -110,6 +110,7 @@ export interface Room {
   archived_at?: string;
   created_unix_ns: Int64Like;
   archived_unix_ns: Int64Like;
+  replay_on_join: number;
 }
 
 /** RoomMember tracks a member or invitee of a room. */
@@ -126,6 +127,7 @@ export interface RoomUpdateChanges {
   subject?: string;
   replace_refs: boolean;
   refs: string[];
+  replay_on_join?: number;
 }
 
 /** MemberChange records a single room membership state transition. */
@@ -256,6 +258,8 @@ export interface HistoryRequest {
   box: string;
   thread: string;
   room?: string;
+  before_seq: Int64Like;
+  after_seq: Int64Like;
 }
 
 /** HistoryRow pairs a canonical JetStream sequence/cursor with its Envelope. */
@@ -270,6 +274,7 @@ export interface HistoryResponse {
   rows: HistoryRow[];
   next_cursor: string;
   has_more: boolean;
+  archived_before_seq: Int64Like;
 }
 
 /** SendRequest submits a canonical message envelope to the authority. */
@@ -298,6 +303,7 @@ export interface CreateRoomRequest {
   private: boolean;
   refs: string[];
   protocol?: ProtocolRef;
+  replay_on_join?: number;
 }
 
 /** CreateRoomResponse returns the created or reconciled room. */
@@ -315,6 +321,7 @@ export interface UpdateRoomRequest {
   replace_refs: boolean;
   refs: string[];
   protocol?: ProtocolRef;
+  replay_on_join?: number;
 }
 
 /** UpdateRoomResponse returns the updated room. */
@@ -346,12 +353,14 @@ export interface InviteResponse {
 export interface RoomActionRequest {
   room: string;
   protocol?: ProtocolRef;
+  replay_last: number;
 }
 
 /** RoomActionResponse returns the updated room after join, leave, or archive. */
 export interface RoomActionResponse {
   room?: Room;
   status: string;
+  replayed: HistoryRow[];
 }
 
 /** MembersRequest lists members of a room. */

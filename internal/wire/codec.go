@@ -390,6 +390,12 @@ func (c *JSONv1Codec) MarshalRPCRequest(req *agentbusv2.AuthorityRPCRequest) ([]
 			if p.History.Room != nil {
 				input["room"] = *p.History.Room
 			}
+			if p.History.BeforeSeq > 0 {
+				input["before_seq"] = p.History.BeforeSeq
+			}
+			if p.History.AfterSeq > 0 {
+				input["after_seq"] = p.History.AfterSeq
+			}
 		}
 	case *agentbusv2.AuthorityRPCRequest_Send:
 		if op == "" {
@@ -431,6 +437,9 @@ func (c *JSONv1Codec) MarshalRPCRequest(req *agentbusv2.AuthorityRPCRequest) ([]
 			if p.CreateRoom.Protocol != nil {
 				input["protocol"] = protocolRefToMap(p.CreateRoom.Protocol)
 			}
+			if p.CreateRoom.ReplayOnJoin != nil {
+				input["replay_on_join"] = *p.CreateRoom.ReplayOnJoin
+			}
 		}
 	case *agentbusv2.AuthorityRPCRequest_UpdateRoom:
 		if op == "" {
@@ -456,6 +465,9 @@ func (c *JSONv1Codec) MarshalRPCRequest(req *agentbusv2.AuthorityRPCRequest) ([]
 			if p.UpdateRoom.Protocol != nil {
 				input["protocol"] = protocolRefToMap(p.UpdateRoom.Protocol)
 			}
+			if p.UpdateRoom.ReplayOnJoin != nil {
+				input["replay_on_join"] = *p.UpdateRoom.ReplayOnJoin
+			}
 		}
 	case *agentbusv2.AuthorityRPCRequest_Invite:
 		if op == "" {
@@ -480,6 +492,9 @@ func (c *JSONv1Codec) MarshalRPCRequest(req *agentbusv2.AuthorityRPCRequest) ([]
 			input["name"] = p.JoinRoom.Room
 			if p.JoinRoom.Protocol != nil {
 				input["protocol"] = protocolRefToMap(p.JoinRoom.Protocol)
+			}
+			if p.JoinRoom.ReplayLast > 0 {
+				input["replay_last"] = p.JoinRoom.ReplayLast
 			}
 		}
 	case *agentbusv2.AuthorityRPCRequest_LeaveRoom:
@@ -616,14 +631,18 @@ func (c *JSONv1Codec) UnmarshalRPCRequest(data []byte) (*agentbusv2.AuthorityRPC
 		if rm, ok := inputMap["room"].(string); ok {
 			roomPtr = &rm
 		}
+		beforeSeq, _ := toUint64(inputMap["before_seq"])
+		afterSeq, _ := toUint64(inputMap["after_seq"])
 		req.Payload = &agentbusv2.AuthorityRPCRequest_History{
 			History: &agentbusv2.HistoryRequest{
-				Since:   since,
-				Limit:   limit,
-				Address: addr,
-				Box:     box,
-				Thread:  thread,
-				Room:    roomPtr,
+				Since:     since,
+				Limit:     limit,
+				Address:   addr,
+				Box:       box,
+				Thread:    thread,
+				Room:      roomPtr,
+				BeforeSeq: beforeSeq,
+				AfterSeq:  afterSeq,
 			},
 		}
 	case "send":
@@ -665,14 +684,20 @@ func (c *JSONv1Codec) UnmarshalRPCRequest(data []byte) (*agentbusv2.AuthorityRPC
 		if pm, ok := inputMap["protocol"].(map[string]any); ok {
 			protoRef = protocolRefFromMap(pm)
 		}
+		var replayOnJoin *uint32
+		if v, ok := toUint64(inputMap["replay_on_join"]); ok && v <= math.MaxUint32 {
+			u := uint32(v)
+			replayOnJoin = &u
+		}
 		req.Payload = &agentbusv2.AuthorityRPCRequest_CreateRoom{
 			CreateRoom: &agentbusv2.CreateRoomRequest{
-				Name:     name,
-				Purpose:  purpose,
-				Subject:  subject,
-				Private:  priv,
-				Refs:     toStringSlice(inputMap["refs"]),
-				Protocol: protoRef,
+				Name:         name,
+				Purpose:      purpose,
+				Subject:      subject,
+				Private:      priv,
+				Refs:         toStringSlice(inputMap["refs"]),
+				Protocol:     protoRef,
+				ReplayOnJoin: replayOnJoin,
 			},
 		}
 	case "update", "update_room":
@@ -694,6 +719,10 @@ func (c *JSONv1Codec) UnmarshalRPCRequest(data []byte) (*agentbusv2.AuthorityRPC
 		}
 		if pm, ok := inputMap["protocol"].(map[string]any); ok {
 			upd.Protocol = protocolRefFromMap(pm)
+		}
+		if v, ok := toUint64(inputMap["replay_on_join"]); ok && v <= math.MaxUint32 {
+			u := uint32(v)
+			upd.ReplayOnJoin = &u
 		}
 		req.Payload = &agentbusv2.AuthorityRPCRequest_UpdateRoom{UpdateRoom: upd}
 	case "invite":
@@ -814,9 +843,11 @@ func (c *JSONv1Codec) MarshalRPCResponse(resp *agentbusv2.AuthorityRPCResponse) 
 		msgs := make([]map[string]any, 0)
 		var more bool
 		var nextCursor string
+		var archivedBefore uint64
 		if r.History != nil {
 			more = r.History.HasMore
 			nextCursor = r.History.NextCursor
+			archivedBefore = r.History.ArchivedBeforeSeq
 			for _, row := range r.History.Rows {
 				if row == nil {
 					continue
@@ -839,6 +870,9 @@ func (c *JSONv1Codec) MarshalRPCResponse(resp *agentbusv2.AuthorityRPCResponse) 
 		}
 		if nextCursor != "" {
 			res["next_cursor"] = nextCursor
+		}
+		if archivedBefore > 0 {
+			res["archived_before_seq"] = archivedBefore
 		}
 		wire["result"] = res
 
@@ -1060,6 +1094,31 @@ func marshalRoomActionResp(wire map[string]any, ra *agentbusv2.RoomActionRespons
 	if ra.Status != "" {
 		wire["status"] = ra.Status
 	}
+	if len(ra.Replayed) > 0 {
+		replayed := make([]map[string]any, 0, len(ra.Replayed))
+		for _, row := range ra.Replayed {
+			if row == nil {
+				continue
+			}
+			entry := map[string]any{"cursor": row.Cursor}
+			if row.Seq > 0 {
+				entry["seq"] = row.Seq
+			}
+			if row.Envelope != nil {
+				entry["envelope"] = normalizeEnvelopeForJSON(EnvelopeFromProto(row.Envelope))
+			}
+			replayed = append(replayed, entry)
+		}
+		res := map[string]any{"replayed": replayed}
+		if ra.Room != nil {
+			res["room"] = roomToMap(RoomFromProto(ra.Room))
+		}
+		if ra.Status != "" {
+			res["status"] = ra.Status
+		}
+		wire["result"] = res
+		return
+	}
 	if ra.Room != nil {
 		wire["result"] = roomToMap(RoomFromProto(ra.Room))
 	} else {
@@ -1076,9 +1135,14 @@ func roomActionFromInput(inputMap map[string]any) *agentbusv2.RoomActionRequest 
 	if pm, ok := inputMap["protocol"].(map[string]any); ok {
 		protoRef = protocolRefFromMap(pm)
 	}
+	var replayLast uint32
+	if v, ok := toUint64(inputMap["replay_last"]); ok && v <= math.MaxUint32 {
+		replayLast = uint32(v)
+	}
 	return &agentbusv2.RoomActionRequest{
-		Room:     room,
-		Protocol: protoRef,
+		Room:       room,
+		Protocol:   protoRef,
+		ReplayLast: replayLast,
 	}
 }
 
@@ -1281,9 +1345,10 @@ func unmarshalRPCResultByOp(resp *agentbusv2.AuthorityRPCResponse, op, roomHint,
 				Cursor   string          `json:"cursor"`
 				Envelope json.RawMessage `json:"envelope"`
 			} `json:"rows"`
-			NextCursor string `json:"next_cursor"`
-			More       bool   `json:"more"`
-			HasMore    bool   `json:"has_more"`
+			NextCursor        string `json:"next_cursor"`
+			More              bool   `json:"more"`
+			HasMore           bool   `json:"has_more"`
+			ArchivedBeforeSeq uint64 `json:"archived_before_seq"`
 		}
 		if err := json.Unmarshal(trimmed, &page); err != nil {
 			return buserr.Wrap("bad_response", "decode history RPC response", err)
@@ -1316,9 +1381,10 @@ func unmarshalRPCResultByOp(resp *agentbusv2.AuthorityRPCResponse, op, roomHint,
 		}
 		resp.Result = &agentbusv2.AuthorityRPCResponse_History{
 			History: &agentbusv2.HistoryResponse{
-				Rows:       rows,
-				NextCursor: page.NextCursor,
-				HasMore:    page.More || page.HasMore,
+				Rows:              rows,
+				NextCursor:        page.NextCursor,
+				HasMore:           page.More || page.HasMore,
+				ArchivedBeforeSeq: page.ArchivedBeforeSeq,
 			},
 		}
 
@@ -1588,8 +1654,13 @@ func decodeRoomActionResp(trimmed []byte, statusHint string) (*agentbusv2.RoomAc
 	}
 	if _, hasRoom := probe["room"]; hasRoom {
 		var obj struct {
-			Room   *adapters.Room `json:"room"`
-			Status string         `json:"status"`
+			Room     *adapters.Room `json:"room"`
+			Status   string         `json:"status"`
+			Replayed []struct {
+				Seq      uint64          `json:"seq"`
+				Cursor   string          `json:"cursor"`
+				Envelope json.RawMessage `json:"envelope"`
+			} `json:"replayed"`
 		}
 		if err := json.Unmarshal(trimmed, &obj); err != nil {
 			return nil, err
@@ -1602,7 +1673,29 @@ func decodeRoomActionResp(trimmed []byte, statusHint string) (*agentbusv2.RoomAc
 		if st == "" {
 			st = statusHint
 		}
-		return &agentbusv2.RoomActionResponse{Room: rmProto, Status: st}, nil
+		var replayed []*agentbusv2.HistoryRow
+		for _, item := range obj.Replayed {
+			var envProto *agentbusv2.Envelope
+			if len(bytes.TrimSpace(item.Envelope)) > 0 && string(bytes.TrimSpace(item.Envelope)) != "null" {
+				envObj, err := decodeJSONEnvelope(item.Envelope)
+				if err != nil {
+					return nil, err
+				}
+				envProto = EnvelopeToProto(envObj)
+			}
+			seq := item.Seq
+			if seq == 0 && item.Cursor != "" {
+				if parsed, ok := natsutil.ParseCursor(item.Cursor); ok {
+					seq = parsed
+				}
+			}
+			replayed = append(replayed, &agentbusv2.HistoryRow{
+				Seq:      seq,
+				Cursor:   item.Cursor,
+				Envelope: envProto,
+			})
+		}
+		return &agentbusv2.RoomActionResponse{Room: rmProto, Status: st, Replayed: replayed}, nil
 	}
 	var rm adapters.Room
 	if err := json.Unmarshal(trimmed, &rm); err != nil {

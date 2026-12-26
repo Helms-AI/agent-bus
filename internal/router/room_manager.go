@@ -30,6 +30,7 @@ type RoomConfig struct {
 	PrivateByDefault bool
 	ArchiveOnMarkers []string
 	MaxIdleHours     float64
+	MaxReplayOnJoin  int
 }
 
 // RoomManager coordinates room policy enforcement, adapter fan-out, local room state, and control invites.
@@ -70,6 +71,12 @@ func (rm *RoomManager) cfg() RoomConfig {
 	out.ArchiveOnMarkers = strSlice(rawRooms["archive_on_markers"])
 	if f, ok := numFloat(rawRooms["max_idle_hours"]); ok && f > 0 {
 		out.MaxIdleHours = f
+	}
+	if mr, ok := numInt(rawRooms["max_replay_on_join"]); ok && mr >= 0 {
+		if mr > adapters.MaxRoomHistoryLimit {
+			mr = adapters.MaxRoomHistoryLimit
+		}
+		out.MaxReplayOnJoin = mr
 	}
 	return out
 }
@@ -143,6 +150,13 @@ func (rm *RoomManager) Create(ctx context.Context, in adapters.CreateRoomInput, 
 		in.Private = *privateOverride
 	} else {
 		in.Private = c.PrivateByDefault
+	}
+	if in.ReplayOnJoin != nil {
+		clamped := adapters.ClampReplayOnJoin(*in.ReplayOnJoin, c.MaxReplayOnJoin)
+		in.ReplayOnJoin = &clamped
+	} else if !in.Private && c.MaxReplayOnJoin > 0 && c.MaxReplayOnJoin < adapters.DefaultPublicReplayOnJoin {
+		clamped := c.MaxReplayOnJoin
+		in.ReplayOnJoin = &clamped
 	}
 
 	ads := rm.roomAdapters(c)
@@ -350,11 +364,46 @@ func (rm *RoomManager) Invite(ctx context.Context, roomName string, targets []st
 
 // Join joins a room on all room-capable adapters.
 func (rm *RoomManager) Join(ctx context.Context, roomName string) (*adapters.Room, error) {
+	res, err := rm.JoinWithOptions(ctx, roomName, adapters.JoinRoomOptions{})
+	if err != nil {
+		return nil, err
+	}
+	r := res.Room
+	return &r, nil
+}
+
+// JoinWithOptions joins a room on all room-capable adapters and optionally replays up to ReplayLast
+// pre-join messages when permitted by room policy.
+func (rm *RoomManager) JoinWithOptions(ctx context.Context, roomName string, opts adapters.JoinRoomOptions) (*adapters.JoinRoomResult, error) {
 	c := rm.cfg()
+	if opts.ReplayLast < 0 {
+		return nil, errors.New("bad_limit", "replay_last must be non-negative")
+	}
+	if opts.ReplayLast > adapters.MaxRoomHistoryLimit {
+		opts.ReplayLast = adapters.MaxRoomHistoryLimit
+	}
+	if c.MaxReplayOnJoin > 0 && opts.ReplayLast > c.MaxReplayOnJoin {
+		opts.ReplayLast = c.MaxReplayOnJoin
+	}
 	ads := rm.roomAdapters(c)
 	var last *adapters.Room
+	var replayed []adapters.HistoryRow
 	for _, ad := range ads {
 		if rc, ok := ad.(adapters.RoomCapable); ok && ad.Capabilities().Rooms {
+			if opts.ReplayLast > 0 {
+				if hc, ok := ad.(adapters.RoomHistoryCapable); ok {
+					res, err := hc.JoinWithOptions(ctx, roomName, opts)
+					if err != nil {
+						return nil, err
+					}
+					r := res.Room
+					last = &r
+					if len(replayed) == 0 && len(res.Replayed) > 0 {
+						replayed = res.Replayed
+					}
+					continue
+				}
+			}
 			res, err := rc.Join(ctx, roomName)
 			if err != nil {
 				return nil, err
@@ -366,7 +415,7 @@ func (rm *RoomManager) Join(ctx context.Context, roomName string) (*adapters.Roo
 		return nil, errors.New("no_room", "no room "+roomName)
 	}
 	if rm.router.State != nil {
-		_, _ = rm.router.State.MergeRoom(ctx, last.Name, map[string]any{
+		patch := map[string]any{
 			"name":       last.Name,
 			"purpose":    last.Purpose,
 			"subject":    last.Subject,
@@ -375,9 +424,32 @@ func (rm *RoomManager) Join(ctx context.Context, roomName string) (*adapters.Roo
 			"state":      last.State,
 			"created_at": last.CreatedAt,
 			"refs":       last.Refs,
-		})
+		}
+		if last.ReplayOnJoin > 0 {
+			patch["replay_on_join"] = last.ReplayOnJoin
+		}
+		_, _ = rm.router.State.MergeRoom(ctx, last.Name, patch)
 	}
-	return last, nil
+	return &adapters.JoinRoomResult{Room: *last, Replayed: replayed}, nil
+}
+
+// History returns one bounded, chronologically ordered cursor page of a room's canonical log.
+func (rm *RoomManager) History(ctx context.Context, q adapters.RoomHistoryQuery) (*adapters.RoomHistoryPage, error) {
+	if strings.TrimSpace(q.Room) == "" {
+		return nil, errors.New("bad_room_name", "room name is required")
+	}
+	if q.Limit < 0 {
+		return nil, errors.New("bad_limit", "limit must be positive")
+	}
+	q.Limit = adapters.ClampRoomHistoryLimit(q.Limit)
+	c := rm.cfg()
+	ads := rm.roomAdapters(c)
+	for _, ad := range ads {
+		if hc, ok := ad.(adapters.RoomHistoryCapable); ok && ad.Capabilities().Rooms {
+			return hc.RoomHistory(ctx, q)
+		}
+	}
+	return nil, errors.New("rooms_unsupported", "no room-history-capable adapters configured")
 }
 
 // Leave leaves a room on all room-capable adapters.
