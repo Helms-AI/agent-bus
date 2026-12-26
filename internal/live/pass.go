@@ -4,6 +4,7 @@
 package live
 
 import (
+	"context"
 	"crypto/rand"
 	"crypto/sha256"
 	"crypto/subtle"
@@ -16,6 +17,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/Helms-AI/agent-bus/internal/envelope"
@@ -28,6 +30,8 @@ const (
 	passIDBytes = 8
 	// MaxPassLifetime bounds how long a leaked pass can stay useful.
 	MaxPassLifetime = 90 * 24 * time.Hour
+
+	defaultFileWatchInterval = 50 * time.Millisecond
 )
 
 var errDenied = buserr.New("unauthorized", "the pass is unknown, expired or revoked")
@@ -41,6 +45,7 @@ type Pass struct {
 	Direct    bool      `json:"direct"`
 	CreatedAt time.Time `json:"created_at"`
 	ExpiresAt time.Time `json:"expires_at"`
+	Epoch     PassEpoch `json:"epoch,omitempty"`
 }
 
 type storedPass struct {
@@ -59,19 +64,67 @@ type PassRequest struct {
 	Lifetime time.Duration
 }
 
-// PassStore keeps one private file per pass, so separate processes can add and
-// revoke passes while a gateway is running.
+// FilePassStore keeps one private file per pass, so separate processes can add and
+// revoke passes while a gateway is running, and implements PassRepository with Watch().
+type FilePassStore struct {
+	dir           string
+	now           func() time.Time
+	watchInterval time.Duration
+
+	mu       sync.Mutex
+	watchers map[chan RevocationEvent]struct{}
+}
+
+// NewFilePassStore returns a PassRepository storing passes below the Agent Bus state root.
+func NewFilePassStore(root string, now func() time.Time) *FilePassStore {
+	if now == nil {
+		now = time.Now
+	}
+	return &FilePassStore{
+		dir:           filepath.Join(root, "live", "passes"),
+		now:           now,
+		watchInterval: defaultFileWatchInterval,
+		watchers:      map[chan RevocationEvent]struct{}{},
+	}
+}
+
+// PassStore is a backward-compatible facade over FilePassStore.
 type PassStore struct {
-	dir string
-	now func() time.Time
+	repo *FilePassStore
 }
 
 // NewPassStore stores passes below the Agent Bus state root.
 func NewPassStore(root string, now func() time.Time) *PassStore {
-	if now == nil {
-		now = time.Now
-	}
-	return &PassStore{dir: filepath.Join(root, "live", "passes"), now: now}
+	return &PassStore{repo: NewFilePassStore(root, now)}
+}
+
+// Repository returns the underlying PassRepository.
+func (s *PassStore) Repository() PassRepository { return s.repo }
+
+// Create saves a pass and returns its secret text. The text can't be read again.
+func (s *PassStore) Create(req PassRequest) (Pass, string, error) {
+	return s.repo.Create(context.Background(), req)
+}
+
+// Renew replaces the secret and expiry. The agent keeps its address and history.
+func (s *PassStore) Renew(id string, lifetime time.Duration) (Pass, string, error) {
+	return s.repo.Renew(context.Background(), id, lifetime)
+}
+
+// Revoke ends a pass. A connected agent is disconnected immediately via Watch().
+func (s *PassStore) Revoke(id string) error {
+	return s.repo.Revoke(context.Background(), id)
+}
+
+// List returns every stored pass without its secret, oldest first.
+func (s *PassStore) List() ([]Pass, error) {
+	return s.repo.List(context.Background())
+}
+
+// Verify checks a presented pass against the stored digest and expiry.
+func (s *PassStore) Verify(text string) (Pass, error) {
+	p, _, err := s.repo.Verify(context.Background(), text)
+	return p, err
 }
 
 func validPassID(id string) bool {
@@ -79,7 +132,7 @@ func validPassID(id string) bool {
 	return err == nil && len(raw) == passIDBytes && id == strings.ToLower(id)
 }
 
-func (s *PassStore) path(id string) string { return filepath.Join(s.dir, id+".json") }
+func (s *FilePassStore) path(id string) string { return filepath.Join(s.dir, id+".json") }
 
 func checkLifetime(d time.Duration) error {
 	if d <= 0 || d > MaxPassLifetime {
@@ -88,7 +141,29 @@ func checkLifetime(d time.Duration) error {
 	return nil
 }
 
-func (s *PassStore) save(p Pass) (string, error) {
+func validatePassRequest(req PassRequest) error {
+	if !envelope.AgentRe.MatchString(req.Agent) {
+		return buserr.New("bad_agent", "a pass needs a valid agent name")
+	}
+	if err := checkLifetime(req.Lifetime); err != nil {
+		return err
+	}
+	for _, room := range req.Rooms {
+		if !envelope.RoomRe.MatchString(room) {
+			return buserr.New("bad_room_name", "invalid room name in the pass")
+		}
+	}
+	if len(req.Rooms) == 0 && !req.Direct {
+		return buserr.New("usage", "a pass needs at least one room or direct messages")
+	}
+	return nil
+}
+
+func validAgentAndRooms(req PassRequest) bool {
+	return validatePassRequest(req) == nil
+}
+
+func (s *FilePassStore) save(p Pass) (string, error) {
 	secret := make([]byte, 32)
 	if _, err := rand.Read(secret); err != nil {
 		return "", err
@@ -105,37 +180,28 @@ func digest(secret string) string {
 	return hex.EncodeToString(sum[:])
 }
 
-// Create saves a pass and returns its secret text. The text can't be read again.
-func (s *PassStore) Create(req PassRequest) (Pass, string, error) {
-	if !envelope.AgentRe.MatchString(req.Agent) {
-		return Pass{}, "", buserr.New("bad_agent", "a pass needs a valid agent name")
-	}
-	if err := checkLifetime(req.Lifetime); err != nil {
-		return Pass{}, "", err
-	}
-	rooms := slices.Compact(slices.Sorted(slices.Values(req.Rooms)))
-	for _, room := range rooms {
-		if !envelope.RoomRe.MatchString(room) {
-			return Pass{}, "", buserr.New("bad_room_name", "invalid room name in the pass")
+func (s *FilePassStore) notify(ev RevocationEvent) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for ch := range s.watchers {
+		select {
+		case ch <- ev:
+		default:
 		}
 	}
-	if len(rooms) == 0 && !req.Direct {
-		return Pass{}, "", buserr.New("usage", "a pass needs at least one room or direct messages")
-	}
-	if rooms == nil {
-		rooms = []string{}
-	}
-	id := make([]byte, passIDBytes)
-	if _, err := rand.Read(id); err != nil {
+}
+
+// Create saves a pass and returns its secret text. The text can't be read again.
+func (s *FilePassStore) Create(ctx context.Context, req PassRequest) (Pass, string, error) {
+	pass, err := newPassFromRequest(req, s.now().UTC())
+	if err != nil {
 		return Pass{}, "", err
 	}
-	now := s.now().UTC()
-	pass := Pass{ID: hex.EncodeToString(id), Agent: req.Agent, Rooms: rooms, Direct: req.Direct, CreatedAt: now, ExpiresAt: now.Add(req.Lifetime)}
 	text, err := s.save(pass)
 	return pass, text, err
 }
 
-func (s *PassStore) load(id string) (storedPass, error) {
+func (s *FilePassStore) load(id string) (storedPass, error) {
 	var p storedPass
 	if !validPassID(id) {
 		return p, errDenied
@@ -153,8 +219,8 @@ func (s *PassStore) load(id string) (storedPass, error) {
 	return p, nil
 }
 
-// Renew replaces the secret and expiry. The agent keeps its address and history.
-func (s *PassStore) Renew(id string, lifetime time.Duration) (Pass, string, error) {
+// Renew replaces the secret and expiry, incrementing Epoch.
+func (s *FilePassStore) Renew(ctx context.Context, id string, lifetime time.Duration) (Pass, string, error) {
 	if err := checkLifetime(lifetime); err != nil {
 		return Pass{}, "", err
 	}
@@ -162,21 +228,31 @@ func (s *PassStore) Renew(id string, lifetime time.Duration) (Pass, string, erro
 	if err != nil {
 		return Pass{}, "", err
 	}
+	p.Epoch++
 	p.ExpiresAt = s.now().UTC().Add(lifetime)
 	text, err := s.save(p.Pass)
-	return p.Pass, text, err
+	if err != nil {
+		return Pass{}, "", err
+	}
+	s.notify(RevocationEvent{PassID: id, Epoch: p.Epoch, Reason: "renewed"})
+	return p.Pass, text, nil
 }
 
-// Revoke ends a pass. A connected agent is disconnected at the next check.
-func (s *PassStore) Revoke(id string) error {
-	if _, err := s.load(id); err != nil {
+// Revoke ends a pass and notifies active watchers immediately.
+func (s *FilePassStore) Revoke(ctx context.Context, id string) error {
+	p, err := s.load(id)
+	if err != nil {
 		return err
 	}
-	return os.Remove(s.path(id))
+	if err := os.Remove(s.path(id)); err != nil {
+		return err
+	}
+	s.notify(RevocationEvent{PassID: id, Epoch: p.Epoch + 1, Reason: "revoked"})
+	return nil
 }
 
 // List returns every stored pass without its secret, oldest first.
-func (s *PassStore) List() ([]Pass, error) {
+func (s *FilePassStore) List(ctx context.Context) ([]Pass, error) {
 	entries, err := os.ReadDir(s.dir)
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return nil, err
@@ -196,17 +272,121 @@ func (s *PassStore) List() ([]Pass, error) {
 }
 
 // Verify checks a presented pass against the stored digest and expiry.
-func (s *PassStore) Verify(text string) (Pass, error) {
+func (s *FilePassStore) Verify(ctx context.Context, text string) (Pass, PassEpoch, error) {
 	parts := strings.SplitN(text, "_", 3)
 	if len(parts) != 3 || parts[0] != passPrefix {
-		return Pass{}, errDenied
+		return Pass{}, 0, errDenied
 	}
 	p, err := s.load(parts[1])
 	if err != nil {
-		return Pass{}, err
+		return Pass{}, 0, err
 	}
 	if subtle.ConstantTimeCompare([]byte(digest(parts[2])), []byte(p.Digest)) != 1 || !s.now().Before(p.ExpiresAt) {
-		return Pass{}, errDenied
+		return Pass{}, 0, errDenied
 	}
-	return p.Pass, nil
+	return p.Pass, p.Epoch, nil
+}
+
+type filePassSnapshot struct {
+	modTime   time.Time
+	size      int64
+	epoch     PassEpoch
+	digest    string
+	expiresAt time.Time
+	expired   bool
+}
+
+func (s *FilePassStore) snapshot() map[string]filePassSnapshot {
+	snap := map[string]filePassSnapshot{}
+	entries, err := os.ReadDir(s.dir)
+	if err != nil {
+		return snap
+	}
+	now := s.now()
+	for _, entry := range entries {
+		id, ok := strings.CutSuffix(entry.Name(), ".json")
+		if !ok || !validPassID(id) {
+			continue
+		}
+		info, err := entry.Info()
+		if err != nil {
+			continue
+		}
+		p, err := s.load(id)
+		if err != nil {
+			continue
+		}
+		snap[id] = filePassSnapshot{
+			modTime:   info.ModTime(),
+			size:      info.Size(),
+			epoch:     p.Epoch,
+			digest:    p.Digest,
+			expiresAt: p.ExpiresAt,
+			expired:   !now.Before(p.ExpiresAt),
+		}
+	}
+	return snap
+}
+
+// Watch emits RevocationEvents for in-process and cross-process revocations,
+// renewals, and expirations until ctx is canceled.
+func (s *FilePassStore) Watch(ctx context.Context) (<-chan RevocationEvent, error) {
+	ch := make(chan RevocationEvent, 64)
+	s.mu.Lock()
+	s.watchers[ch] = struct{}{}
+	s.mu.Unlock()
+
+	prev := s.snapshot()
+	interval := s.watchInterval
+	if interval <= 0 {
+		interval = defaultFileWatchInterval
+	}
+
+	go func() {
+		tick := time.NewTicker(interval)
+		defer tick.Stop()
+		defer func() {
+			s.mu.Lock()
+			delete(s.watchers, ch)
+			s.mu.Unlock()
+			close(ch)
+		}()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-tick.C:
+			}
+			cur := s.snapshot()
+			for id, old := range prev {
+				next, exists := cur[id]
+				if !exists {
+					select {
+					case ch <- RevocationEvent{PassID: id, Epoch: old.epoch + 1, Reason: "revoked"}:
+					default:
+					}
+					continue
+				}
+				if next.epoch > old.epoch || next.digest != old.digest {
+					epoch := next.epoch
+					if epoch == old.epoch {
+						epoch = old.epoch + 1
+					}
+					select {
+					case ch <- RevocationEvent{PassID: id, Epoch: epoch, Reason: "renewed"}:
+					default:
+					}
+					continue
+				}
+				if !old.expired && next.expired {
+					select {
+					case ch <- RevocationEvent{PassID: id, Epoch: next.epoch + 1, Reason: "expired"}:
+					default:
+					}
+				}
+			}
+			prev = cur
+		}
+	}()
+	return ch, nil
 }

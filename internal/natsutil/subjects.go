@@ -198,6 +198,25 @@ func ReactionBucket(namespace string) (string, error) {
 	return "ABREACT_" + ns, nil
 }
 
+// LiveBucketNames holds JetStream KV bucket names for distributed live gateway state.
+type LiveBucketNames struct {
+	Passes    string `json:"passes"`
+	Positions string `json:"positions"`
+}
+
+// LiveBuckets computes canonical JetStream KV bucket names
+// (`ABLIVE_PASSES_<ns>` and `ABLIVE_POS_<ns>`) for the live gateway.
+func LiveBuckets(namespace string) (LiveBucketNames, error) {
+	ns, err := ValidateNamespace(namespace)
+	if err != nil {
+		return LiveBucketNames{}, err
+	}
+	return LiveBucketNames{
+		Passes:    "ABLIVE_PASSES_" + ns,
+		Positions: "ABLIVE_POS_" + ns,
+	}, nil
+}
+
 // ExtensionControlSubject returns the Control Bus Request-Reply subject `<ns>.ext.ctrl.<name>.<op>`.
 func ExtensionControlSubject(namespace, name, op string) (string, error) {
 	ns, err := ValidateNamespace(namespace)

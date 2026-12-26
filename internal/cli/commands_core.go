@@ -60,9 +60,10 @@ Protocol, Enrollment & Backbone:
     Broker grants and room membership require separate approval.
 
 Live connections for agents:
-  live allow --agent ID --room ROOM[,ROOM] [--direct] [--ttl 24h]
-  live serve [--listen HOST:PORT] [--tls-cert PEM --tls-key PEM | --behind-proxy] [--allow-origin HOST]
-  live list | live renew PASS_ID [--ttl 24h] | live revoke PASS_ID
+  live allow --agent ID --room ROOM[,ROOM] [--direct] [--ttl 24h] [--store auto|local|nats]
+  live serve [--listen HOST:PORT] [--tls-cert PEM --tls-key PEM | --behind-proxy] [--allow-origin HOST] [--store auto|local|nats]
+  live list [--store auto|local|nats] | live renew PASS_ID [--ttl 24h] [--store auto|local|nats] | live revoke PASS_ID [--store auto|local|nats]
+  live migrate --to nats
 
 Operations & Runtime:
   mcp | setup | init | doctor | config explain | status | pause | resume | compact | spi <exec|serve|watch-events|register|unregister|status>

@@ -434,6 +434,28 @@ func (c *JSClient) ProvisionReactionBucket(namespace string) (string, error) {
 	return bucket, nil
 }
 
+// ProvisionLiveBuckets idempotently ensures `ABLIVE_PASSES_<ns>` and `ABLIVE_POS_<ns>` exist.
+func (c *JSClient) ProvisionLiveBuckets(namespace string) (LiveBucketNames, error) {
+	b, err := LiveBuckets(namespace)
+	if err != nil {
+		return LiveBucketNames{}, err
+	}
+	if _, err := c.JS.KeyValue(b.Passes); err != nil {
+		if _, err := c.JS.CreateKeyValue(&nats.KeyValueConfig{
+			Bucket:       b.Passes,
+			History:      1,
+			Storage:      nats.FileStorage,
+			MaxValueSize: 4096,
+		}); err != nil {
+			return LiveBucketNames{}, classifyNatsErr(err, "create KV bucket "+b.Passes)
+		}
+	}
+	if _, err := c.KV(b.Positions, true); err != nil {
+		return LiveBucketNames{}, err
+	}
+	return b, nil
+}
+
 // ObjectStore opens or provisions a JetStream Object Store bucket cleanly.
 func (c *JSClient) ObjectStore(bucket string, create bool) (nats.ObjectStore, error) {
 	obj, err := c.JS.ObjectStore(bucket)
