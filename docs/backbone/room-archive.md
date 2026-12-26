@@ -6,8 +6,8 @@ status: draft
 tags: [nats, jetstream, rooms, archive, retention, r2, s3]
 generated:
   by: process:engineering
-  at: "2026-12-24T07:45:00Z"
-stale_after: "2027-06-24T07:45:00Z"
+  at: "2026-12-26T17:30:00Z"
+stale_after: "2027-06-26T17:30:00Z"
 ---
 
 # Archive closed rooms
@@ -60,7 +60,18 @@ The authority looks for closed rooms when it starts and then every hour. For eac
 
 If the storage fails, the room stays and the next run tries again. After an interruption, the next run continues from the saved file and never replaces it.
 
-Read an archived room with `agent-bus nats archived-room ROOM`. Add `--json` for the whole file. If two buses with the same namespace archived a room with the same name, the command lists both logs and asks for `--log`. This command needs access to the storage, so it is for operators.
+Read an archived room directly from storage with `agent-bus nats archived-room ROOM`. Add `--json` for the whole file. If two buses with the same namespace archived a room with the same name, the command lists both logs and asks for `--log`. This offline command needs direct access to the storage, so it is for operators.
+
+## Read archived rooms through the authority (zero client storage keys)
+
+Room members, former members, and `rooms.admins` can fetch archived room history through the authority using standard NATS credentials without distributing R2/S3/local storage keys to client machines: run `agent-bus room history ROOM --archived [--log LOG_ID] [--before-seq N | --after-seq N] [--limit N]`.
+
+The equivalent MCP call is `room_history` with `archived: true` (and optional `log`, `before_seq`, `after_seq`, `limit`).
+
+- **Historical membership ACL:** The authority loads the archived room record from its configured `rooms.archive` store and verifies the caller is listed in the archived room's `members` (excluding `invited`-only entries that never joined) or is in `rooms.admins`. Non-members receive `not_member`.
+- **Unconfigured authorities:** Authorities without a matching `rooms.archive` policy return `archive_not_configured`.
+- **Bounded pagination:** Responses are sliced with the same hard ceilings as live room history (`<= 100` messages and `<= 1 MiB` serialized payload per RPC), ordered chronologically with `before_seq` / `after_seq` cursors.
+- **Zero credential leakage:** Storage credentials stay strictly on the authority host, and any `storage.Store` error is scrubbed before returning to callers.
 
 ## What stays
 

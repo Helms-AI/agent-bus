@@ -6,8 +6,8 @@ status: stable
 tags: [wire, protobuf, vtprotobuf, security, codec, nats, v2.2]
 generated:
   by: antigravity/2.3.0
-  at: "2026-12-26T16:20:00Z"
-stale_after: "2027-06-26T16:20:00Z"
+  at: "2026-12-26T17:30:00Z"
+stale_after: "2027-06-26T17:30:00Z"
 ---
 
 # Typed Protobuf v2 Wire Protocol
@@ -23,7 +23,7 @@ Canonical Protobuf v3 definitions live under `proto/agentbus/v2/` and are linted
 | `proto/agentbus/v2/envelope.proto` | `Envelope`, `Needs`, `RoomState`, `WireCodecKind`, `FieldValue`, `ProtocolRef`, `SessionAuth`, `SignedFrame`, `SealedFrame` |
 | `proto/agentbus/v2/backbone.proto` | `BackboneEvent` (`PostEvent`, `CreateRoomEvent`, `UpdateRoomEvent`, `MembersEvent`, `ArchiveRoomEvent`, `ProtocolBarrierEvent`, `BindingEvent`, `RuntimeEvent`), `Room`, `RoomMember`, `RoomUpdateChanges` |
 | `proto/agentbus/v2/protocol.proto` | Signed protocol bundle and activation structures |
-| `proto/agentbus/v2/rpc.proto` | `AuthorityRPCRequest` (`SendRequest`, `HistoryRequest`, `CreateRoomRequest`, `UpdateRoomRequest`, `InviteRequest`, `JoinRoomRequest`, `LeaveRoomRequest`, `ArchiveRoomRequest`, `MembersRequest`, `LookupRequest`, `ListRoomsRequest`, `ProtocolBarrierRequest`, `HealthRequest`, `TailRequest`) and `AuthorityRPCResponse` |
+| `proto/agentbus/v2/rpc.proto` | `AuthorityRPCRequest` (`SendRequest`, `HistoryRequest`, `ArchivedRoomHistoryRequest`, `CreateRoomRequest`, `UpdateRoomRequest`, `InviteRequest`, `JoinRoomRequest`, `LeaveRoomRequest`, `ArchiveRoomRequest`, `MembersRequest`, `LookupRequest`, `ListRoomsRequest`, `ProtocolBarrierRequest`, `HealthRequest`, `TailRequest`) and `AuthorityRPCResponse` |
 
 Go code under `internal/gen/agentbus/v2/` uses **`vtprotobuf`** (`SizeVT`, `MarshalToSizedBufferVT`, `UnmarshalVT`) for zero-reflection marshaling/unmarshaling, and TypeScript types are kept synchronized via `node scripts/generate-ts-proto.mjs --check`.
 
@@ -49,6 +49,7 @@ MagicV2 = 0x41 0x42 0x32 0x00   ("AB2\x00")
   - `HistoryRequest` adds optional `uint64 before_seq = 8` and `uint64 after_seq = 9` (paired with `box: "room"` for room-scoped cursor pagination), and `HistoryResponse` adds `uint64 archived_before_seq = 4`.
   - `RoomActionRequest` (`join_room`) adds optional `uint32 replay_last = 4`, and `RoomActionResponse` adds `repeated HistoryRow replayed = 3`.
   - `Room` (`replay_on_join = 12`), `CreateRoomRequest` (`replay_on_join = 7`), `UpdateRoomRequest` (`replay_on_join = 8`), and `RoomUpdateChanges` (`replay_on_join = 6`) carry the per-room pre-join replay ceiling (`0` default on private rooms, `25` default on public rooms, hard cap `100`).
+  - `AuthorityRPCRequest` adds `ArchivedRoomHistoryRequest archived_history = 24` (`room`, `log`, `before_seq`, `after_seq`, `limit`) returning `HistoryResponse` for authority-gated read-only archived room fetches without client-side storage credentials.
   - All fields are optional with zero-value defaults, preserving full wire compatibility with `v1.4.0` JSON peers.
 
 ## 3. Verify-Before-Parse `SignedFrame` & Binary `SealedFrame`

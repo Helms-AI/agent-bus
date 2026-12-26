@@ -277,6 +277,15 @@ export interface HistoryResponse {
   archived_before_seq: Int64Like;
 }
 
+/** ArchivedRoomHistoryRequest fetches a bounded page of messages from a closed room's archive via the authority. */
+export interface ArchivedRoomHistoryRequest {
+  room: string;
+  log: string;
+  before_seq: Int64Like;
+  after_seq: Int64Like;
+  limit: number;
+}
+
 /** SendRequest submits a canonical message envelope to the authority. */
 export interface SendRequest {
   envelope?: Envelope;
@@ -420,7 +429,8 @@ export type AuthorityRPCRequestPayload =
   | { kind: 'members'; members: MembersRequest }
   | { kind: 'lookup'; lookup: LookupRequest }
   | { kind: 'list_rooms'; list_rooms: ListRoomsRequest }
-  | { kind: 'protocol_barrier'; protocol_barrier: ProtocolBarrierRequest };
+  | { kind: 'protocol_barrier'; protocol_barrier: ProtocolBarrierRequest }
+  | { kind: 'archived_history'; archived_history: ArchivedRoomHistoryRequest };
 
 /** AuthorityRPCRequest is the typed Protobuf v2 request sent over <ns>.rpc.<token>. */
 export interface AuthorityRPCRequest {

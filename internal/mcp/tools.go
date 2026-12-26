@@ -1461,9 +1461,11 @@ func RegisterDefaultTools(reg *ToolRegistry, opts ServerOptions) {
 	})
 	reg.Register(ToolDef{
 		Name:        "room_history",
-		Description: "Read a bounded cursor page of a room's message history (requires room membership; hard cap 100 messages and 1 MiB payload).",
+		Description: "Read a bounded cursor page of a room's message history, or a closed room's archive when archived=true (requires room membership or admin role; hard cap 100 messages and 1 MiB payload).",
 		InputSchema: objSchema(map[string]any{
-			"room": strProp("Room name to read history from."),
+			"room":     strProp("Room name to read history from."),
+			"archived": boolProp("Read from the authority-gated closed-room archive instead of the live room log."),
+			"log":      strProp("Optional archive log identifier when archived=true and multiple archives exist for the room."),
 			"before_seq": map[string]any{
 				"type":        "integer",
 				"minimum":     0,
@@ -1496,6 +1498,21 @@ func RegisterDefaultTools(reg *ToolRegistry, opts ServerOptions) {
 			}
 			if limit < 0 || limit > adapters.MaxRoomHistoryLimit {
 				return nil, false, buserr.New("bad_limit", "limit must be between 1 and 100")
+			}
+			archived := boolArg(args["archived"])
+			logID := strings.TrimSpace(strVal(args["log"]))
+			if logID != "" && !archived {
+				return nil, false, buserr.New("usage", "log requires archived=true")
+			}
+			if archived {
+				res, err := bc.Router.Rooms.ArchivedHistory(ctx, adapters.ArchivedRoomHistoryQuery{
+					Room:      strVal(args["room"]),
+					Log:       logID,
+					BeforeSeq: uint64(beforeSeq),
+					AfterSeq:  uint64(afterSeq),
+					Limit:     limit,
+				})
+				return res, false, err
 			}
 			res, err := bc.Router.Rooms.History(ctx, adapters.RoomHistoryQuery{
 				Room:      strVal(args["room"]),

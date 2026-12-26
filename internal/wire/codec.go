@@ -542,6 +542,27 @@ func (c *JSONv1Codec) MarshalRPCRequest(req *agentbusv2.AuthorityRPCRequest) ([]
 		if op == "" {
 			op = "protocol_barrier"
 		}
+	case *agentbusv2.AuthorityRPCRequest_ArchivedHistory:
+		if op == "" {
+			op = "archived_history"
+		}
+		if p.ArchivedHistory != nil {
+			if p.ArchivedHistory.Room != "" {
+				input["room"] = p.ArchivedHistory.Room
+			}
+			if p.ArchivedHistory.Log != "" {
+				input["log"] = p.ArchivedHistory.Log
+			}
+			if p.ArchivedHistory.BeforeSeq > 0 {
+				input["before_seq"] = p.ArchivedHistory.BeforeSeq
+			}
+			if p.ArchivedHistory.AfterSeq > 0 {
+				input["after_seq"] = p.ArchivedHistory.AfterSeq
+			}
+			if p.ArchivedHistory.Limit > 0 {
+				input["limit"] = p.ArchivedHistory.Limit
+			}
+		}
 	}
 
 	wire := map[string]any{
@@ -772,6 +793,27 @@ func (c *JSONv1Codec) UnmarshalRPCRequest(data []byte) (*agentbusv2.AuthorityRPC
 	case "protocol_barrier":
 		req.Payload = &agentbusv2.AuthorityRPCRequest_ProtocolBarrier{
 			ProtocolBarrier: &agentbusv2.ProtocolBarrierRequest{},
+		}
+	case "archived_history":
+		room, _ := inputMap["room"].(string)
+		if room == "" {
+			room, _ = inputMap["name"].(string)
+		}
+		logID, _ := inputMap["log"].(string)
+		beforeSeq, _ := toUint64(inputMap["before_seq"])
+		afterSeq, _ := toUint64(inputMap["after_seq"])
+		var limit uint32
+		if lim, ok := toUint64(inputMap["limit"]); ok && lim <= math.MaxUint32 {
+			limit = uint32(lim)
+		}
+		req.Payload = &agentbusv2.AuthorityRPCRequest_ArchivedHistory{
+			ArchivedHistory: &agentbusv2.ArchivedRoomHistoryRequest{
+				Room:      room,
+				Log:       logID,
+				BeforeSeq: beforeSeq,
+				AfterSeq:  afterSeq,
+				Limit:     limit,
+			},
 		}
 	case "":
 		// Allow empty op only if caller checks later; leave payload nil.

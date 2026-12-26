@@ -1119,6 +1119,34 @@ func (n *NatsAdapter) RoomHistory(ctx context.Context, q RoomHistoryQuery) (*Roo
 	if err != nil {
 		return nil, err
 	}
+	return decodeRoomHistoryPage(q.Room, raw)
+}
+
+func (n *NatsAdapter) ArchivedRoomHistory(ctx context.Context, q ArchivedRoomHistoryQuery) (*RoomHistoryPage, error) {
+	if strings.TrimSpace(q.Room) == "" {
+		return nil, errors.New("bad_room_name", "room name is required")
+	}
+	req := map[string]any{
+		"room":  q.Room,
+		"limit": ClampRoomHistoryLimit(q.Limit),
+	}
+	if strings.TrimSpace(q.Log) != "" {
+		req["log"] = strings.TrimSpace(q.Log)
+	}
+	if q.BeforeSeq > 0 {
+		req["before_seq"] = q.BeforeSeq
+	}
+	if q.AfterSeq > 0 {
+		req["after_seq"] = q.AfterSeq
+	}
+	raw, err := n.RPC(ctx, "archived_history", req)
+	if err != nil {
+		return nil, err
+	}
+	return decodeRoomHistoryPage(q.Room, raw)
+}
+
+func decodeRoomHistoryPage(room string, raw json.RawMessage) (*RoomHistoryPage, error) {
 	var resp struct {
 		Messages []struct {
 			Seq      uint64             `json:"seq"`
@@ -1154,7 +1182,7 @@ func (n *NatsAdapter) RoomHistory(ctx context.Context, q RoomHistoryQuery) (*Roo
 		})
 	}
 	page := &RoomHistoryPage{
-		Room:           q.Room,
+		Room:           room,
 		Rows:           rows,
 		HasMore:        resp.More,
 		ArchivedBefore: resp.ArchivedBeforeSeq,
@@ -1602,6 +1630,29 @@ func buildProtoRPCRequest(op string, input any, protoRef *envelope.ProtocolRef) 
 		req.Payload = &agentbusv2.AuthorityRPCRequest_ProtocolBarrier{
 			ProtocolBarrier: &agentbusv2.ProtocolBarrierRequest{},
 		}
+
+	case "archived_history":
+		m := natsInputAsMap(input)
+		room, _ := m["room"].(string)
+		if room == "" {
+			room, _ = m["name"].(string)
+		}
+		logID, _ := m["log"].(string)
+		beforeSeq, _ := natsToUint64(m["before_seq"])
+		afterSeq, _ := natsToUint64(m["after_seq"])
+		var limit uint32
+		if lim, ok := natsToUint64(m["limit"]); ok && lim <= math.MaxUint32 {
+			limit = uint32(lim)
+		}
+		req.Payload = &agentbusv2.AuthorityRPCRequest_ArchivedHistory{
+			ArchivedHistory: &agentbusv2.ArchivedRoomHistoryRequest{
+				Room:      room,
+				Log:       logID,
+				BeforeSeq: beforeSeq,
+				AfterSeq:  afterSeq,
+				Limit:     limit,
+			},
+		}
 	}
 
 	return req, canonicalInputFromProtoRPC(req), nil
@@ -1771,6 +1822,24 @@ func canonicalInputFromProtoRPC(req *agentbusv2.AuthorityRPCRequest) map[string]
 	case *agentbusv2.AuthorityRPCRequest_ListRooms:
 		if p.ListRooms != nil && p.ListRooms.State != "" {
 			input["state"] = p.ListRooms.State
+		}
+	case *agentbusv2.AuthorityRPCRequest_ArchivedHistory:
+		if p.ArchivedHistory != nil {
+			if p.ArchivedHistory.Room != "" {
+				input["room"] = p.ArchivedHistory.Room
+			}
+			if p.ArchivedHistory.Log != "" {
+				input["log"] = p.ArchivedHistory.Log
+			}
+			if p.ArchivedHistory.BeforeSeq > 0 {
+				input["before_seq"] = p.ArchivedHistory.BeforeSeq
+			}
+			if p.ArchivedHistory.AfterSeq > 0 {
+				input["after_seq"] = p.ArchivedHistory.AfterSeq
+			}
+			if p.ArchivedHistory.Limit > 0 {
+				input["limit"] = p.ArchivedHistory.Limit
+			}
 		}
 	}
 	return input

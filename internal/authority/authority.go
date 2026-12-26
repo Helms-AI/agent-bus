@@ -709,7 +709,7 @@ func (a *Authority) handleJSONRPC(ctx context.Context, msg *nats.Msg, actor stri
 }
 
 func isMutatingRPCOp(op string) bool {
-	return op != "health" && op != "history" && op != "tail" && op != "lookup" && op != "list" && op != "members"
+	return op != "health" && op != "history" && op != "archived_history" && op != "tail" && op != "lookup" && op != "list" && op != "members"
 }
 
 func classifyRPCError(err error) (string, string) {
@@ -1201,6 +1201,53 @@ func (a *Authority) dispatchProto(ctx context.Context, actor, op string, req *ag
 			},
 		}, nil
 
+	case "archived_history":
+		ah := req.GetArchivedHistory()
+		var roomName, logID string
+		var beforeSeq, afterSeq uint64
+		var limit int
+		if ah != nil {
+			roomName = ah.Room
+			logID = ah.Log
+			beforeSeq = ah.BeforeSeq
+			afterSeq = ah.AfterSeq
+			limit = int(ah.Limit)
+		}
+		page, err := a.execArchivedHistory(ctx, actor, adapters.ArchivedRoomHistoryQuery{
+			Room:      roomName,
+			Log:       logID,
+			BeforeSeq: beforeSeq,
+			AfterSeq:  afterSeq,
+			Limit:     limit,
+		})
+		if err != nil {
+			return nil, err
+		}
+		pbRows := make([]*agentbusv2.HistoryRow, 0, len(page.Rows))
+		for _, r := range page.Rows {
+			pbRows = append(pbRows, &agentbusv2.HistoryRow{
+				Seq:      r.Seq,
+				Cursor:   r.Cursor,
+				Envelope: wire.EnvelopeToProto(r.Envelope),
+			})
+		}
+		nextCursor := ""
+		if afterSeq > 0 && beforeSeq == 0 && page.NextAfter > 0 {
+			nextCursor = natsutil.CursorFor(page.NextAfter)
+		} else if page.NextBefore > 0 {
+			nextCursor = natsutil.CursorFor(page.NextBefore)
+		}
+		return &agentbusv2.AuthorityRPCResponse{
+			WireVersion: 2,
+			Result: &agentbusv2.AuthorityRPCResponse_History{
+				History: &agentbusv2.HistoryResponse{
+					Rows:       pbRows,
+					NextCursor: nextCursor,
+					HasMore:    page.HasMore,
+				},
+			},
+		}, nil
+
 	case "protocol_barrier":
 		rev, seq, activeCodec, err := a.execProtocolBarrier(ctx)
 		if err != nil {
@@ -1242,6 +1289,8 @@ func (a *Authority) dispatch(ctx context.Context, actor, op string, input map[st
 		return cur, nil
 	case "history":
 		return a.opHistory(actor, input)
+	case "archived_history":
+		return a.opArchivedHistory(ctx, actor, input)
 	case "send":
 		return a.opSend(ctx, actor, input)
 	case "create":
@@ -1437,6 +1486,123 @@ func (a *Authority) execRoomHistory(actor string, q adapters.RoomHistoryQuery) (
 	a.mu.RUnlock()
 
 	return adapters.SliceRoomHistory(q.Room, rows, q, archivedBefore), nil
+}
+
+func scrubArchiveError(err error) error {
+	if err == nil {
+		return nil
+	}
+	if be, ok := errors.AsBusError(err); ok {
+		return errors.New(be.Code, secrets.ScrubText(be.Message))
+	}
+	return errors.New("storage_unavailable", secrets.ScrubText(err.Error()))
+}
+
+func (a *Authority) execArchivedHistory(ctx context.Context, actor string, q adapters.ArchivedRoomHistoryQuery) (adapters.RoomHistoryPage, error) {
+	room := strings.TrimSpace(q.Room)
+	if room == "" {
+		return adapters.RoomHistoryPage{}, errors.New("bad_room_name", "room name is required")
+	}
+	if a.opts.RoomArchive == nil {
+		return adapters.RoomHistoryPage{}, errors.New("archive_not_configured", "room archiving is not configured on this authority")
+	}
+	_, store, ok := a.opts.RoomArchive.For(room)
+	if !ok || store == nil {
+		return adapters.RoomHistoryPage{}, errors.New("archive_not_configured", "no rooms.archive rule matches "+room)
+	}
+	rec, err := roomarchive.Load(ctx, store, a.paths.Namespace, room, strings.TrimSpace(q.Log))
+	if err != nil {
+		return adapters.RoomHistoryPage{}, scrubArchiveError(err)
+	}
+
+	a.mu.RLock()
+	principal := a.bindings[actor]
+	isAdmin := a.isAdmin(actor) || (principal != "" && a.isAdmin(principal))
+	a.mu.RUnlock()
+
+	authorized := isAdmin
+	if !authorized {
+		for _, m := range rec.Members {
+			if m.Status == "invited" {
+				continue
+			}
+			if m.Address == actor || (principal != "" && m.Address == principal) {
+				authorized = true
+				break
+			}
+		}
+	}
+	if !authorized {
+		return adapters.RoomHistoryPage{}, errors.New("not_member", actor+" is not a member of "+room)
+	}
+
+	rows := make([]adapters.HistoryRow, 0, len(rec.Messages))
+	for _, m := range rec.Messages {
+		if m.Envelope == nil {
+			continue
+		}
+		rows = append(rows, adapters.HistoryRow{
+			Seq:      m.Seq,
+			Cursor:   natsutil.CursorFor(m.Seq),
+			Envelope: m.Envelope,
+		})
+	}
+	slices.SortFunc(rows, func(x, y adapters.HistoryRow) int {
+		if x.Seq < y.Seq {
+			return -1
+		}
+		if x.Seq > y.Seq {
+			return 1
+		}
+		return 0
+	})
+	return adapters.SliceRoomHistory(room, rows, adapters.RoomHistoryQuery{
+		Room:      room,
+		BeforeSeq: q.BeforeSeq,
+		AfterSeq:  q.AfterSeq,
+		Limit:     q.Limit,
+	}, 0), nil
+}
+
+func (a *Authority) opArchivedHistory(ctx context.Context, actor string, input map[string]any) (any, error) {
+	room, _ := input["room"].(string)
+	if room == "" {
+		room, _ = input["name"].(string)
+	}
+	logID, _ := input["log"].(string)
+	var beforeSeq, afterSeq uint64
+	if v, ok := input["before_seq"].(float64); ok && v > 0 {
+		beforeSeq = uint64(v)
+	}
+	if v, ok := input["after_seq"].(float64); ok && v > 0 {
+		afterSeq = uint64(v)
+	}
+	limit := 0
+	if lv, ok := input["limit"].(float64); ok && int(lv) > 0 {
+		limit = int(lv)
+	}
+	page, err := a.execArchivedHistory(ctx, actor, adapters.ArchivedRoomHistoryQuery{
+		Room:      room,
+		Log:       logID,
+		BeforeSeq: beforeSeq,
+		AfterSeq:  afterSeq,
+		Limit:     limit,
+	})
+	if err != nil {
+		return nil, err
+	}
+	chosen := make([]map[string]any, 0, len(page.Rows))
+	for _, r := range page.Rows {
+		chosen = append(chosen, map[string]any{
+			"seq":      r.Seq,
+			"cursor":   r.Cursor,
+			"envelope": r.Envelope,
+		})
+	}
+	return map[string]any{
+		"messages": chosen,
+		"more":     page.HasMore,
+	}, nil
 }
 
 func (a *Authority) opHistory(actor string, input map[string]any) (any, error) {
@@ -2186,6 +2352,8 @@ func resolveProtoRPCOp(req *agentbusv2.AuthorityRPCRequest) string {
 		return "list"
 	case *agentbusv2.AuthorityRPCRequest_ProtocolBarrier:
 		return "protocol_barrier"
+	case *agentbusv2.AuthorityRPCRequest_ArchivedHistory:
+		return "archived_history"
 	default:
 		return ""
 	}
@@ -2372,6 +2540,24 @@ func canonicalInputFromProtoRequest(req *agentbusv2.AuthorityRPCRequest) map[str
 	case *agentbusv2.AuthorityRPCRequest_ListRooms:
 		if p.ListRooms != nil && p.ListRooms.State != "" {
 			input["state"] = p.ListRooms.State
+		}
+	case *agentbusv2.AuthorityRPCRequest_ArchivedHistory:
+		if p.ArchivedHistory != nil {
+			if p.ArchivedHistory.Room != "" {
+				input["room"] = p.ArchivedHistory.Room
+			}
+			if p.ArchivedHistory.Log != "" {
+				input["log"] = p.ArchivedHistory.Log
+			}
+			if p.ArchivedHistory.BeforeSeq > 0 {
+				input["before_seq"] = p.ArchivedHistory.BeforeSeq
+			}
+			if p.ArchivedHistory.AfterSeq > 0 {
+				input["after_seq"] = p.ArchivedHistory.AfterSeq
+			}
+			if p.ArchivedHistory.Limit > 0 {
+				input["limit"] = p.ArchivedHistory.Limit
+			}
 		}
 	}
 	return input

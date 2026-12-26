@@ -506,6 +506,26 @@ func (rm *RoomManager) History(ctx context.Context, q adapters.RoomHistoryQuery)
 	return nil, errors.New("rooms_unsupported", "no room-history-capable adapters configured")
 }
 
+// ArchivedHistory returns one bounded, chronologically ordered cursor page of a closed room's
+// archived messages via the authority without requiring storage credentials on the client.
+func (rm *RoomManager) ArchivedHistory(ctx context.Context, q adapters.ArchivedRoomHistoryQuery) (*adapters.RoomHistoryPage, error) {
+	if strings.TrimSpace(q.Room) == "" {
+		return nil, errors.New("bad_room_name", "room name is required")
+	}
+	if q.Limit < 0 {
+		return nil, errors.New("bad_limit", "limit must be positive")
+	}
+	q.Limit = adapters.ClampRoomHistoryLimit(q.Limit)
+	c := rm.cfg()
+	ads := rm.roomAdapters(c)
+	for _, ad := range ads {
+		if ahc, ok := ad.(adapters.ArchivedRoomHistoryCapable); ok && ad.Capabilities().Rooms {
+			return ahc.ArchivedRoomHistory(ctx, q)
+		}
+	}
+	return nil, errors.New("archive_not_configured", "no archived-room-history-capable adapters configured")
+}
+
 // Leave leaves a room on all room-capable adapters.
 func (rm *RoomManager) Leave(ctx context.Context, roomName string) (*adapters.Room, error) {
 	c := rm.cfg()

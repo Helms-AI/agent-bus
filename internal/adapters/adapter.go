@@ -247,3 +247,18 @@ type RoomHistoryCapable interface {
 	RoomHistory(ctx context.Context, q RoomHistoryQuery) (*RoomHistoryPage, error)
 	JoinWithOptions(ctx context.Context, room string, opts JoinRoomOptions) (*JoinRoomResult, error)
 }
+
+// ArchivedRoomHistoryQuery specifies a bounded cursor query over an archived room's record via the authority.
+type ArchivedRoomHistoryQuery struct {
+	Room      string `json:"room"`
+	Log       string `json:"log,omitempty"`
+	BeforeSeq uint64 `json:"before_seq,omitempty"` // exclusive upper bound (backward pagination)
+	AfterSeq  uint64 `json:"after_seq,omitempty"`  // exclusive lower bound (forward catch-up)
+	Limit     int    `json:"limit,omitempty"`      // clamped to [1, MaxRoomHistoryLimit]
+}
+
+// ArchivedRoomHistoryCapable is optionally implemented by adapters supporting authority-gated
+// read-only archived room history fetch without client-side storage credentials.
+type ArchivedRoomHistoryCapable interface {
+	ArchivedRoomHistory(ctx context.Context, q ArchivedRoomHistoryQuery) (*RoomHistoryPage, error)
+}

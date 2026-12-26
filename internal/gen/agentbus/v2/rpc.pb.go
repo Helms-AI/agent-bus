@@ -626,6 +626,83 @@ func (x *HistoryResponse) GetArchivedBeforeSeq() uint64 {
 	return 0
 }
 
+// ArchivedRoomHistoryRequest fetches a bounded page of messages from a closed room's archive via the authority.
+type ArchivedRoomHistoryRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Room          string                 `protobuf:"bytes,1,opt,name=room,proto3" json:"room,omitempty"`
+	Log           string                 `protobuf:"bytes,2,opt,name=log,proto3" json:"log,omitempty"`
+	BeforeSeq     uint64                 `protobuf:"varint,3,opt,name=before_seq,json=beforeSeq,proto3" json:"before_seq,omitempty"`
+	AfterSeq      uint64                 `protobuf:"varint,4,opt,name=after_seq,json=afterSeq,proto3" json:"after_seq,omitempty"`
+	Limit         uint32                 `protobuf:"varint,5,opt,name=limit,proto3" json:"limit,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ArchivedRoomHistoryRequest) Reset() {
+	*x = ArchivedRoomHistoryRequest{}
+	mi := &file_agentbus_v2_rpc_proto_msgTypes[9]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ArchivedRoomHistoryRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ArchivedRoomHistoryRequest) ProtoMessage() {}
+
+func (x *ArchivedRoomHistoryRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_agentbus_v2_rpc_proto_msgTypes[9]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ArchivedRoomHistoryRequest.ProtoReflect.Descriptor instead.
+func (*ArchivedRoomHistoryRequest) Descriptor() ([]byte, []int) {
+	return file_agentbus_v2_rpc_proto_rawDescGZIP(), []int{9}
+}
+
+func (x *ArchivedRoomHistoryRequest) GetRoom() string {
+	if x != nil {
+		return x.Room
+	}
+	return ""
+}
+
+func (x *ArchivedRoomHistoryRequest) GetLog() string {
+	if x != nil {
+		return x.Log
+	}
+	return ""
+}
+
+func (x *ArchivedRoomHistoryRequest) GetBeforeSeq() uint64 {
+	if x != nil {
+		return x.BeforeSeq
+	}
+	return 0
+}
+
+func (x *ArchivedRoomHistoryRequest) GetAfterSeq() uint64 {
+	if x != nil {
+		return x.AfterSeq
+	}
+	return 0
+}
+
+func (x *ArchivedRoomHistoryRequest) GetLimit() uint32 {
+	if x != nil {
+		return x.Limit
+	}
+	return 0
+}
+
 // SendRequest submits a canonical message envelope to the authority.
 type SendRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
@@ -639,7 +716,7 @@ type SendRequest struct {
 
 func (x *SendRequest) Reset() {
 	*x = SendRequest{}
-	mi := &file_agentbus_v2_rpc_proto_msgTypes[9]
+	mi := &file_agentbus_v2_rpc_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -651,7 +728,7 @@ func (x *SendRequest) String() string {
 func (*SendRequest) ProtoMessage() {}
 
 func (x *SendRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_agentbus_v2_rpc_proto_msgTypes[9]
+	mi := &file_agentbus_v2_rpc_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -664,7 +741,7 @@ func (x *SendRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SendRequest.ProtoReflect.Descriptor instead.
 func (*SendRequest) Descriptor() ([]byte, []int) {
-	return file_agentbus_v2_rpc_proto_rawDescGZIP(), []int{9}
+	return file_agentbus_v2_rpc_proto_rawDescGZIP(), []int{10}
 }
 
 func (x *SendRequest) GetEnvelope() *Envelope {
@@ -710,7 +787,7 @@ type SendResponse struct {
 
 func (x *SendResponse) Reset() {
 	*x = SendResponse{}
-	mi := &file_agentbus_v2_rpc_proto_msgTypes[10]
+	mi := &file_agentbus_v2_rpc_proto_msgTypes[11]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -722,7 +799,7 @@ func (x *SendResponse) String() string {
 func (*SendResponse) ProtoMessage() {}
 
 func (x *SendResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_agentbus_v2_rpc_proto_msgTypes[10]
+	mi := &file_agentbus_v2_rpc_proto_msgTypes[11]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -735,7 +812,7 @@ func (x *SendResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SendResponse.ProtoReflect.Descriptor instead.
 func (*SendResponse) Descriptor() ([]byte, []int) {
-	return file_agentbus_v2_rpc_proto_rawDescGZIP(), []int{10}
+	return file_agentbus_v2_rpc_proto_rawDescGZIP(), []int{11}
 }
 
 func (x *SendResponse) GetId() string {
@@ -796,7 +873,7 @@ type CreateRoomRequest struct {
 
 func (x *CreateRoomRequest) Reset() {
 	*x = CreateRoomRequest{}
-	mi := &file_agentbus_v2_rpc_proto_msgTypes[11]
+	mi := &file_agentbus_v2_rpc_proto_msgTypes[12]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -808,7 +885,7 @@ func (x *CreateRoomRequest) String() string {
 func (*CreateRoomRequest) ProtoMessage() {}
 
 func (x *CreateRoomRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_agentbus_v2_rpc_proto_msgTypes[11]
+	mi := &file_agentbus_v2_rpc_proto_msgTypes[12]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -821,7 +898,7 @@ func (x *CreateRoomRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreateRoomRequest.ProtoReflect.Descriptor instead.
 func (*CreateRoomRequest) Descriptor() ([]byte, []int) {
-	return file_agentbus_v2_rpc_proto_rawDescGZIP(), []int{11}
+	return file_agentbus_v2_rpc_proto_rawDescGZIP(), []int{12}
 }
 
 func (x *CreateRoomRequest) GetName() string {
@@ -884,7 +961,7 @@ type CreateRoomResponse struct {
 
 func (x *CreateRoomResponse) Reset() {
 	*x = CreateRoomResponse{}
-	mi := &file_agentbus_v2_rpc_proto_msgTypes[12]
+	mi := &file_agentbus_v2_rpc_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -896,7 +973,7 @@ func (x *CreateRoomResponse) String() string {
 func (*CreateRoomResponse) ProtoMessage() {}
 
 func (x *CreateRoomResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_agentbus_v2_rpc_proto_msgTypes[12]
+	mi := &file_agentbus_v2_rpc_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -909,7 +986,7 @@ func (x *CreateRoomResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreateRoomResponse.ProtoReflect.Descriptor instead.
 func (*CreateRoomResponse) Descriptor() ([]byte, []int) {
-	return file_agentbus_v2_rpc_proto_rawDescGZIP(), []int{12}
+	return file_agentbus_v2_rpc_proto_rawDescGZIP(), []int{13}
 }
 
 func (x *CreateRoomResponse) GetRoom() *Room {
@@ -943,7 +1020,7 @@ type UpdateRoomRequest struct {
 
 func (x *UpdateRoomRequest) Reset() {
 	*x = UpdateRoomRequest{}
-	mi := &file_agentbus_v2_rpc_proto_msgTypes[13]
+	mi := &file_agentbus_v2_rpc_proto_msgTypes[14]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -955,7 +1032,7 @@ func (x *UpdateRoomRequest) String() string {
 func (*UpdateRoomRequest) ProtoMessage() {}
 
 func (x *UpdateRoomRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_agentbus_v2_rpc_proto_msgTypes[13]
+	mi := &file_agentbus_v2_rpc_proto_msgTypes[14]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -968,7 +1045,7 @@ func (x *UpdateRoomRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UpdateRoomRequest.ProtoReflect.Descriptor instead.
 func (*UpdateRoomRequest) Descriptor() ([]byte, []int) {
-	return file_agentbus_v2_rpc_proto_rawDescGZIP(), []int{13}
+	return file_agentbus_v2_rpc_proto_rawDescGZIP(), []int{14}
 }
 
 func (x *UpdateRoomRequest) GetName() string {
@@ -1037,7 +1114,7 @@ type UpdateRoomResponse struct {
 
 func (x *UpdateRoomResponse) Reset() {
 	*x = UpdateRoomResponse{}
-	mi := &file_agentbus_v2_rpc_proto_msgTypes[14]
+	mi := &file_agentbus_v2_rpc_proto_msgTypes[15]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1049,7 +1126,7 @@ func (x *UpdateRoomResponse) String() string {
 func (*UpdateRoomResponse) ProtoMessage() {}
 
 func (x *UpdateRoomResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_agentbus_v2_rpc_proto_msgTypes[14]
+	mi := &file_agentbus_v2_rpc_proto_msgTypes[15]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1062,7 +1139,7 @@ func (x *UpdateRoomResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UpdateRoomResponse.ProtoReflect.Descriptor instead.
 func (*UpdateRoomResponse) Descriptor() ([]byte, []int) {
-	return file_agentbus_v2_rpc_proto_rawDescGZIP(), []int{14}
+	return file_agentbus_v2_rpc_proto_rawDescGZIP(), []int{15}
 }
 
 func (x *UpdateRoomResponse) GetRoom() *Room {
@@ -1084,7 +1161,7 @@ type InviteRequest struct {
 
 func (x *InviteRequest) Reset() {
 	*x = InviteRequest{}
-	mi := &file_agentbus_v2_rpc_proto_msgTypes[15]
+	mi := &file_agentbus_v2_rpc_proto_msgTypes[16]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1096,7 +1173,7 @@ func (x *InviteRequest) String() string {
 func (*InviteRequest) ProtoMessage() {}
 
 func (x *InviteRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_agentbus_v2_rpc_proto_msgTypes[15]
+	mi := &file_agentbus_v2_rpc_proto_msgTypes[16]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1109,7 +1186,7 @@ func (x *InviteRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use InviteRequest.ProtoReflect.Descriptor instead.
 func (*InviteRequest) Descriptor() ([]byte, []int) {
-	return file_agentbus_v2_rpc_proto_rawDescGZIP(), []int{15}
+	return file_agentbus_v2_rpc_proto_rawDescGZIP(), []int{16}
 }
 
 func (x *InviteRequest) GetRoom() string {
@@ -1144,7 +1221,7 @@ type InviteFailure struct {
 
 func (x *InviteFailure) Reset() {
 	*x = InviteFailure{}
-	mi := &file_agentbus_v2_rpc_proto_msgTypes[16]
+	mi := &file_agentbus_v2_rpc_proto_msgTypes[17]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1156,7 +1233,7 @@ func (x *InviteFailure) String() string {
 func (*InviteFailure) ProtoMessage() {}
 
 func (x *InviteFailure) ProtoReflect() protoreflect.Message {
-	mi := &file_agentbus_v2_rpc_proto_msgTypes[16]
+	mi := &file_agentbus_v2_rpc_proto_msgTypes[17]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1169,7 +1246,7 @@ func (x *InviteFailure) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use InviteFailure.ProtoReflect.Descriptor instead.
 func (*InviteFailure) Descriptor() ([]byte, []int) {
-	return file_agentbus_v2_rpc_proto_rawDescGZIP(), []int{16}
+	return file_agentbus_v2_rpc_proto_rawDescGZIP(), []int{17}
 }
 
 func (x *InviteFailure) GetTarget() string {
@@ -1198,7 +1275,7 @@ type InviteResponse struct {
 
 func (x *InviteResponse) Reset() {
 	*x = InviteResponse{}
-	mi := &file_agentbus_v2_rpc_proto_msgTypes[17]
+	mi := &file_agentbus_v2_rpc_proto_msgTypes[18]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1210,7 +1287,7 @@ func (x *InviteResponse) String() string {
 func (*InviteResponse) ProtoMessage() {}
 
 func (x *InviteResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_agentbus_v2_rpc_proto_msgTypes[17]
+	mi := &file_agentbus_v2_rpc_proto_msgTypes[18]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1223,7 +1300,7 @@ func (x *InviteResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use InviteResponse.ProtoReflect.Descriptor instead.
 func (*InviteResponse) Descriptor() ([]byte, []int) {
-	return file_agentbus_v2_rpc_proto_rawDescGZIP(), []int{17}
+	return file_agentbus_v2_rpc_proto_rawDescGZIP(), []int{18}
 }
 
 func (x *InviteResponse) GetRoom() string {
@@ -1259,7 +1336,7 @@ type RoomActionRequest struct {
 
 func (x *RoomActionRequest) Reset() {
 	*x = RoomActionRequest{}
-	mi := &file_agentbus_v2_rpc_proto_msgTypes[18]
+	mi := &file_agentbus_v2_rpc_proto_msgTypes[19]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1271,7 +1348,7 @@ func (x *RoomActionRequest) String() string {
 func (*RoomActionRequest) ProtoMessage() {}
 
 func (x *RoomActionRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_agentbus_v2_rpc_proto_msgTypes[18]
+	mi := &file_agentbus_v2_rpc_proto_msgTypes[19]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1284,7 +1361,7 @@ func (x *RoomActionRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RoomActionRequest.ProtoReflect.Descriptor instead.
 func (*RoomActionRequest) Descriptor() ([]byte, []int) {
-	return file_agentbus_v2_rpc_proto_rawDescGZIP(), []int{18}
+	return file_agentbus_v2_rpc_proto_rawDescGZIP(), []int{19}
 }
 
 func (x *RoomActionRequest) GetRoom() string {
@@ -1320,7 +1397,7 @@ type RoomActionResponse struct {
 
 func (x *RoomActionResponse) Reset() {
 	*x = RoomActionResponse{}
-	mi := &file_agentbus_v2_rpc_proto_msgTypes[19]
+	mi := &file_agentbus_v2_rpc_proto_msgTypes[20]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1332,7 +1409,7 @@ func (x *RoomActionResponse) String() string {
 func (*RoomActionResponse) ProtoMessage() {}
 
 func (x *RoomActionResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_agentbus_v2_rpc_proto_msgTypes[19]
+	mi := &file_agentbus_v2_rpc_proto_msgTypes[20]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1345,7 +1422,7 @@ func (x *RoomActionResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RoomActionResponse.ProtoReflect.Descriptor instead.
 func (*RoomActionResponse) Descriptor() ([]byte, []int) {
-	return file_agentbus_v2_rpc_proto_rawDescGZIP(), []int{19}
+	return file_agentbus_v2_rpc_proto_rawDescGZIP(), []int{20}
 }
 
 func (x *RoomActionResponse) GetRoom() *Room {
@@ -1379,7 +1456,7 @@ type MembersRequest struct {
 
 func (x *MembersRequest) Reset() {
 	*x = MembersRequest{}
-	mi := &file_agentbus_v2_rpc_proto_msgTypes[20]
+	mi := &file_agentbus_v2_rpc_proto_msgTypes[21]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1391,7 +1468,7 @@ func (x *MembersRequest) String() string {
 func (*MembersRequest) ProtoMessage() {}
 
 func (x *MembersRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_agentbus_v2_rpc_proto_msgTypes[20]
+	mi := &file_agentbus_v2_rpc_proto_msgTypes[21]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1404,7 +1481,7 @@ func (x *MembersRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use MembersRequest.ProtoReflect.Descriptor instead.
 func (*MembersRequest) Descriptor() ([]byte, []int) {
-	return file_agentbus_v2_rpc_proto_rawDescGZIP(), []int{20}
+	return file_agentbus_v2_rpc_proto_rawDescGZIP(), []int{21}
 }
 
 func (x *MembersRequest) GetRoom() string {
@@ -1425,7 +1502,7 @@ type MembersResponse struct {
 
 func (x *MembersResponse) Reset() {
 	*x = MembersResponse{}
-	mi := &file_agentbus_v2_rpc_proto_msgTypes[21]
+	mi := &file_agentbus_v2_rpc_proto_msgTypes[22]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1437,7 +1514,7 @@ func (x *MembersResponse) String() string {
 func (*MembersResponse) ProtoMessage() {}
 
 func (x *MembersResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_agentbus_v2_rpc_proto_msgTypes[21]
+	mi := &file_agentbus_v2_rpc_proto_msgTypes[22]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1450,7 +1527,7 @@ func (x *MembersResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use MembersResponse.ProtoReflect.Descriptor instead.
 func (*MembersResponse) Descriptor() ([]byte, []int) {
-	return file_agentbus_v2_rpc_proto_rawDescGZIP(), []int{21}
+	return file_agentbus_v2_rpc_proto_rawDescGZIP(), []int{22}
 }
 
 func (x *MembersResponse) GetRoom() string {
@@ -1477,7 +1554,7 @@ type LookupRequest struct {
 
 func (x *LookupRequest) Reset() {
 	*x = LookupRequest{}
-	mi := &file_agentbus_v2_rpc_proto_msgTypes[22]
+	mi := &file_agentbus_v2_rpc_proto_msgTypes[23]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1489,7 +1566,7 @@ func (x *LookupRequest) String() string {
 func (*LookupRequest) ProtoMessage() {}
 
 func (x *LookupRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_agentbus_v2_rpc_proto_msgTypes[22]
+	mi := &file_agentbus_v2_rpc_proto_msgTypes[23]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1502,7 +1579,7 @@ func (x *LookupRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use LookupRequest.ProtoReflect.Descriptor instead.
 func (*LookupRequest) Descriptor() ([]byte, []int) {
-	return file_agentbus_v2_rpc_proto_rawDescGZIP(), []int{22}
+	return file_agentbus_v2_rpc_proto_rawDescGZIP(), []int{23}
 }
 
 func (x *LookupRequest) GetName() string {
@@ -1523,7 +1600,7 @@ type LookupResponse struct {
 
 func (x *LookupResponse) Reset() {
 	*x = LookupResponse{}
-	mi := &file_agentbus_v2_rpc_proto_msgTypes[23]
+	mi := &file_agentbus_v2_rpc_proto_msgTypes[24]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1535,7 +1612,7 @@ func (x *LookupResponse) String() string {
 func (*LookupResponse) ProtoMessage() {}
 
 func (x *LookupResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_agentbus_v2_rpc_proto_msgTypes[23]
+	mi := &file_agentbus_v2_rpc_proto_msgTypes[24]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1548,7 +1625,7 @@ func (x *LookupResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use LookupResponse.ProtoReflect.Descriptor instead.
 func (*LookupResponse) Descriptor() ([]byte, []int) {
-	return file_agentbus_v2_rpc_proto_rawDescGZIP(), []int{23}
+	return file_agentbus_v2_rpc_proto_rawDescGZIP(), []int{24}
 }
 
 func (x *LookupResponse) GetRoom() *Room {
@@ -1575,7 +1652,7 @@ type ListRoomsRequest struct {
 
 func (x *ListRoomsRequest) Reset() {
 	*x = ListRoomsRequest{}
-	mi := &file_agentbus_v2_rpc_proto_msgTypes[24]
+	mi := &file_agentbus_v2_rpc_proto_msgTypes[25]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1587,7 +1664,7 @@ func (x *ListRoomsRequest) String() string {
 func (*ListRoomsRequest) ProtoMessage() {}
 
 func (x *ListRoomsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_agentbus_v2_rpc_proto_msgTypes[24]
+	mi := &file_agentbus_v2_rpc_proto_msgTypes[25]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1600,7 +1677,7 @@ func (x *ListRoomsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListRoomsRequest.ProtoReflect.Descriptor instead.
 func (*ListRoomsRequest) Descriptor() ([]byte, []int) {
-	return file_agentbus_v2_rpc_proto_rawDescGZIP(), []int{24}
+	return file_agentbus_v2_rpc_proto_rawDescGZIP(), []int{25}
 }
 
 func (x *ListRoomsRequest) GetState() string {
@@ -1620,7 +1697,7 @@ type ListRoomsResponse struct {
 
 func (x *ListRoomsResponse) Reset() {
 	*x = ListRoomsResponse{}
-	mi := &file_agentbus_v2_rpc_proto_msgTypes[25]
+	mi := &file_agentbus_v2_rpc_proto_msgTypes[26]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1632,7 +1709,7 @@ func (x *ListRoomsResponse) String() string {
 func (*ListRoomsResponse) ProtoMessage() {}
 
 func (x *ListRoomsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_agentbus_v2_rpc_proto_msgTypes[25]
+	mi := &file_agentbus_v2_rpc_proto_msgTypes[26]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1645,7 +1722,7 @@ func (x *ListRoomsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListRoomsResponse.ProtoReflect.Descriptor instead.
 func (*ListRoomsResponse) Descriptor() ([]byte, []int) {
-	return file_agentbus_v2_rpc_proto_rawDescGZIP(), []int{25}
+	return file_agentbus_v2_rpc_proto_rawDescGZIP(), []int{26}
 }
 
 func (x *ListRoomsResponse) GetRooms() []*Room {
@@ -1664,7 +1741,7 @@ type ProtocolBarrierRequest struct {
 
 func (x *ProtocolBarrierRequest) Reset() {
 	*x = ProtocolBarrierRequest{}
-	mi := &file_agentbus_v2_rpc_proto_msgTypes[26]
+	mi := &file_agentbus_v2_rpc_proto_msgTypes[27]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1676,7 +1753,7 @@ func (x *ProtocolBarrierRequest) String() string {
 func (*ProtocolBarrierRequest) ProtoMessage() {}
 
 func (x *ProtocolBarrierRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_agentbus_v2_rpc_proto_msgTypes[26]
+	mi := &file_agentbus_v2_rpc_proto_msgTypes[27]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1689,7 +1766,7 @@ func (x *ProtocolBarrierRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ProtocolBarrierRequest.ProtoReflect.Descriptor instead.
 func (*ProtocolBarrierRequest) Descriptor() ([]byte, []int) {
-	return file_agentbus_v2_rpc_proto_rawDescGZIP(), []int{26}
+	return file_agentbus_v2_rpc_proto_rawDescGZIP(), []int{27}
 }
 
 // ProtocolBarrierResponse confirms the installed protocol cutover barrier.
@@ -1705,7 +1782,7 @@ type ProtocolBarrierResponse struct {
 
 func (x *ProtocolBarrierResponse) Reset() {
 	*x = ProtocolBarrierResponse{}
-	mi := &file_agentbus_v2_rpc_proto_msgTypes[27]
+	mi := &file_agentbus_v2_rpc_proto_msgTypes[28]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1717,7 +1794,7 @@ func (x *ProtocolBarrierResponse) String() string {
 func (*ProtocolBarrierResponse) ProtoMessage() {}
 
 func (x *ProtocolBarrierResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_agentbus_v2_rpc_proto_msgTypes[27]
+	mi := &file_agentbus_v2_rpc_proto_msgTypes[28]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1730,7 +1807,7 @@ func (x *ProtocolBarrierResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ProtocolBarrierResponse.ProtoReflect.Descriptor instead.
 func (*ProtocolBarrierResponse) Descriptor() ([]byte, []int) {
-	return file_agentbus_v2_rpc_proto_rawDescGZIP(), []int{27}
+	return file_agentbus_v2_rpc_proto_rawDescGZIP(), []int{28}
 }
 
 func (x *ProtocolBarrierResponse) GetOk() bool {
@@ -1786,6 +1863,7 @@ type AuthorityRPCRequest struct {
 	//	*AuthorityRPCRequest_Lookup
 	//	*AuthorityRPCRequest_ListRooms
 	//	*AuthorityRPCRequest_ProtocolBarrier
+	//	*AuthorityRPCRequest_ArchivedHistory
 	Payload       isAuthorityRPCRequest_Payload `protobuf_oneof:"payload"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -1793,7 +1871,7 @@ type AuthorityRPCRequest struct {
 
 func (x *AuthorityRPCRequest) Reset() {
 	*x = AuthorityRPCRequest{}
-	mi := &file_agentbus_v2_rpc_proto_msgTypes[28]
+	mi := &file_agentbus_v2_rpc_proto_msgTypes[29]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1805,7 +1883,7 @@ func (x *AuthorityRPCRequest) String() string {
 func (*AuthorityRPCRequest) ProtoMessage() {}
 
 func (x *AuthorityRPCRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_agentbus_v2_rpc_proto_msgTypes[28]
+	mi := &file_agentbus_v2_rpc_proto_msgTypes[29]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1818,7 +1896,7 @@ func (x *AuthorityRPCRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AuthorityRPCRequest.ProtoReflect.Descriptor instead.
 func (*AuthorityRPCRequest) Descriptor() ([]byte, []int) {
-	return file_agentbus_v2_rpc_proto_rawDescGZIP(), []int{28}
+	return file_agentbus_v2_rpc_proto_rawDescGZIP(), []int{29}
 }
 
 func (x *AuthorityRPCRequest) GetWireVersion() uint32 {
@@ -1996,6 +2074,15 @@ func (x *AuthorityRPCRequest) GetProtocolBarrier() *ProtocolBarrierRequest {
 	return nil
 }
 
+func (x *AuthorityRPCRequest) GetArchivedHistory() *ArchivedRoomHistoryRequest {
+	if x != nil {
+		if x, ok := x.Payload.(*AuthorityRPCRequest_ArchivedHistory); ok {
+			return x.ArchivedHistory
+		}
+	}
+	return nil
+}
+
 type isAuthorityRPCRequest_Payload interface {
 	isAuthorityRPCRequest_Payload()
 }
@@ -2056,6 +2143,10 @@ type AuthorityRPCRequest_ProtocolBarrier struct {
 	ProtocolBarrier *ProtocolBarrierRequest `protobuf:"bytes,23,opt,name=protocol_barrier,json=protocolBarrier,proto3,oneof"`
 }
 
+type AuthorityRPCRequest_ArchivedHistory struct {
+	ArchivedHistory *ArchivedRoomHistoryRequest `protobuf:"bytes,24,opt,name=archived_history,json=archivedHistory,proto3,oneof"`
+}
+
 func (*AuthorityRPCRequest_Health) isAuthorityRPCRequest_Payload() {}
 
 func (*AuthorityRPCRequest_Tail) isAuthorityRPCRequest_Payload() {}
@@ -2083,6 +2174,8 @@ func (*AuthorityRPCRequest_Lookup) isAuthorityRPCRequest_Payload() {}
 func (*AuthorityRPCRequest_ListRooms) isAuthorityRPCRequest_Payload() {}
 
 func (*AuthorityRPCRequest_ProtocolBarrier) isAuthorityRPCRequest_Payload() {}
+
+func (*AuthorityRPCRequest_ArchivedHistory) isAuthorityRPCRequest_Payload() {}
 
 // AuthorityRPCResponse is the typed Protobuf v2 reply sent over <ns>.reply.<token>.<id>.
 type AuthorityRPCResponse struct {
@@ -2113,7 +2206,7 @@ type AuthorityRPCResponse struct {
 
 func (x *AuthorityRPCResponse) Reset() {
 	*x = AuthorityRPCResponse{}
-	mi := &file_agentbus_v2_rpc_proto_msgTypes[29]
+	mi := &file_agentbus_v2_rpc_proto_msgTypes[30]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2125,7 +2218,7 @@ func (x *AuthorityRPCResponse) String() string {
 func (*AuthorityRPCResponse) ProtoMessage() {}
 
 func (x *AuthorityRPCResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_agentbus_v2_rpc_proto_msgTypes[29]
+	mi := &file_agentbus_v2_rpc_proto_msgTypes[30]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2138,7 +2231,7 @@ func (x *AuthorityRPCResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AuthorityRPCResponse.ProtoReflect.Descriptor instead.
 func (*AuthorityRPCResponse) Descriptor() ([]byte, []int) {
-	return file_agentbus_v2_rpc_proto_rawDescGZIP(), []int{29}
+	return file_agentbus_v2_rpc_proto_rawDescGZIP(), []int{30}
 }
 
 func (x *AuthorityRPCResponse) GetWireVersion() uint32 {
@@ -2436,7 +2529,14 @@ const file_agentbus_v2_rpc_proto_rawDesc = "" +
 	"\vnext_cursor\x18\x02 \x01(\tR\n" +
 	"nextCursor\x12\x19\n" +
 	"\bhas_more\x18\x03 \x01(\bR\ahasMore\x12.\n" +
-	"\x13archived_before_seq\x18\x04 \x01(\x04R\x11archivedBeforeSeq\"\x9f\x01\n" +
+	"\x13archived_before_seq\x18\x04 \x01(\x04R\x11archivedBeforeSeq\"\x94\x01\n" +
+	"\x1aArchivedRoomHistoryRequest\x12\x12\n" +
+	"\x04room\x18\x01 \x01(\tR\x04room\x12\x10\n" +
+	"\x03log\x18\x02 \x01(\tR\x03log\x12\x1d\n" +
+	"\n" +
+	"before_seq\x18\x03 \x01(\x04R\tbeforeSeq\x12\x1b\n" +
+	"\tafter_seq\x18\x04 \x01(\x04R\bafterSeq\x12\x14\n" +
+	"\x05limit\x18\x05 \x01(\rR\x05limit\"\x9f\x01\n" +
 	"\vSendRequest\x121\n" +
 	"\benvelope\x18\x01 \x01(\v2\x15.agentbus.v2.EnvelopeR\benvelope\x12\x1e\n" +
 	"\n" +
@@ -2524,7 +2624,7 @@ const file_agentbus_v2_rpc_proto_rawDesc = "" +
 	"\x02ok\x18\x01 \x01(\bR\x02ok\x12\x1a\n" +
 	"\brevision\x18\x02 \x01(\tR\brevision\x12\x1a\n" +
 	"\bsequence\x18\x03 \x01(\x04R\bsequence\x12*\n" +
-	"\x11active_wire_codec\x18\x04 \x01(\tR\x0factiveWireCodec\"\xb9\b\n" +
+	"\x11active_wire_codec\x18\x04 \x01(\tR\x0factiveWireCodec\"\x8f\t\n" +
 	"\x13AuthorityRPCRequest\x12!\n" +
 	"\fwire_version\x18\x01 \x01(\rR\vwireVersion\x12\x0e\n" +
 	"\x02op\x18\x02 \x01(\tR\x02op\x12\x14\n" +
@@ -2550,7 +2650,8 @@ const file_agentbus_v2_rpc_proto_rawDesc = "" +
 	"\x06lookup\x18\x15 \x01(\v2\x1a.agentbus.v2.LookupRequestH\x00R\x06lookup\x12>\n" +
 	"\n" +
 	"list_rooms\x18\x16 \x01(\v2\x1d.agentbus.v2.ListRoomsRequestH\x00R\tlistRooms\x12P\n" +
-	"\x10protocol_barrier\x18\x17 \x01(\v2#.agentbus.v2.ProtocolBarrierRequestH\x00R\x0fprotocolBarrierB\t\n" +
+	"\x10protocol_barrier\x18\x17 \x01(\v2#.agentbus.v2.ProtocolBarrierRequestH\x00R\x0fprotocolBarrier\x12T\n" +
+	"\x10archived_history\x18\x18 \x01(\v2'.agentbus.v2.ArchivedRoomHistoryRequestH\x00R\x0farchivedHistoryB\t\n" +
 	"\apayloadB\b\n" +
 	"\x06_proof\"\xa0\b\n" +
 	"\x14AuthorityRPCResponse\x12!\n" +
@@ -2593,96 +2694,98 @@ func file_agentbus_v2_rpc_proto_rawDescGZIP() []byte {
 	return file_agentbus_v2_rpc_proto_rawDescData
 }
 
-var file_agentbus_v2_rpc_proto_msgTypes = make([]protoimpl.MessageInfo, 30)
+var file_agentbus_v2_rpc_proto_msgTypes = make([]protoimpl.MessageInfo, 31)
 var file_agentbus_v2_rpc_proto_goTypes = []any{
-	(*BusError)(nil),                // 0: agentbus.v2.BusError
-	(*SessionProof)(nil),            // 1: agentbus.v2.SessionProof
-	(*HealthRequest)(nil),           // 2: agentbus.v2.HealthRequest
-	(*HealthResponse)(nil),          // 3: agentbus.v2.HealthResponse
-	(*TailRequest)(nil),             // 4: agentbus.v2.TailRequest
-	(*TailResponse)(nil),            // 5: agentbus.v2.TailResponse
-	(*HistoryRequest)(nil),          // 6: agentbus.v2.HistoryRequest
-	(*HistoryRow)(nil),              // 7: agentbus.v2.HistoryRow
-	(*HistoryResponse)(nil),         // 8: agentbus.v2.HistoryResponse
-	(*SendRequest)(nil),             // 9: agentbus.v2.SendRequest
-	(*SendResponse)(nil),            // 10: agentbus.v2.SendResponse
-	(*CreateRoomRequest)(nil),       // 11: agentbus.v2.CreateRoomRequest
-	(*CreateRoomResponse)(nil),      // 12: agentbus.v2.CreateRoomResponse
-	(*UpdateRoomRequest)(nil),       // 13: agentbus.v2.UpdateRoomRequest
-	(*UpdateRoomResponse)(nil),      // 14: agentbus.v2.UpdateRoomResponse
-	(*InviteRequest)(nil),           // 15: agentbus.v2.InviteRequest
-	(*InviteFailure)(nil),           // 16: agentbus.v2.InviteFailure
-	(*InviteResponse)(nil),          // 17: agentbus.v2.InviteResponse
-	(*RoomActionRequest)(nil),       // 18: agentbus.v2.RoomActionRequest
-	(*RoomActionResponse)(nil),      // 19: agentbus.v2.RoomActionResponse
-	(*MembersRequest)(nil),          // 20: agentbus.v2.MembersRequest
-	(*MembersResponse)(nil),         // 21: agentbus.v2.MembersResponse
-	(*LookupRequest)(nil),           // 22: agentbus.v2.LookupRequest
-	(*LookupResponse)(nil),          // 23: agentbus.v2.LookupResponse
-	(*ListRoomsRequest)(nil),        // 24: agentbus.v2.ListRoomsRequest
-	(*ListRoomsResponse)(nil),       // 25: agentbus.v2.ListRoomsResponse
-	(*ProtocolBarrierRequest)(nil),  // 26: agentbus.v2.ProtocolBarrierRequest
-	(*ProtocolBarrierResponse)(nil), // 27: agentbus.v2.ProtocolBarrierResponse
-	(*AuthorityRPCRequest)(nil),     // 28: agentbus.v2.AuthorityRPCRequest
-	(*AuthorityRPCResponse)(nil),    // 29: agentbus.v2.AuthorityRPCResponse
-	(*Envelope)(nil),                // 30: agentbus.v2.Envelope
-	(*ProtocolRef)(nil),             // 31: agentbus.v2.ProtocolRef
-	(*Room)(nil),                    // 32: agentbus.v2.Room
-	(*RoomMember)(nil),              // 33: agentbus.v2.RoomMember
-	(*SealedFrame)(nil),             // 34: agentbus.v2.SealedFrame
+	(*BusError)(nil),                   // 0: agentbus.v2.BusError
+	(*SessionProof)(nil),               // 1: agentbus.v2.SessionProof
+	(*HealthRequest)(nil),              // 2: agentbus.v2.HealthRequest
+	(*HealthResponse)(nil),             // 3: agentbus.v2.HealthResponse
+	(*TailRequest)(nil),                // 4: agentbus.v2.TailRequest
+	(*TailResponse)(nil),               // 5: agentbus.v2.TailResponse
+	(*HistoryRequest)(nil),             // 6: agentbus.v2.HistoryRequest
+	(*HistoryRow)(nil),                 // 7: agentbus.v2.HistoryRow
+	(*HistoryResponse)(nil),            // 8: agentbus.v2.HistoryResponse
+	(*ArchivedRoomHistoryRequest)(nil), // 9: agentbus.v2.ArchivedRoomHistoryRequest
+	(*SendRequest)(nil),                // 10: agentbus.v2.SendRequest
+	(*SendResponse)(nil),               // 11: agentbus.v2.SendResponse
+	(*CreateRoomRequest)(nil),          // 12: agentbus.v2.CreateRoomRequest
+	(*CreateRoomResponse)(nil),         // 13: agentbus.v2.CreateRoomResponse
+	(*UpdateRoomRequest)(nil),          // 14: agentbus.v2.UpdateRoomRequest
+	(*UpdateRoomResponse)(nil),         // 15: agentbus.v2.UpdateRoomResponse
+	(*InviteRequest)(nil),              // 16: agentbus.v2.InviteRequest
+	(*InviteFailure)(nil),              // 17: agentbus.v2.InviteFailure
+	(*InviteResponse)(nil),             // 18: agentbus.v2.InviteResponse
+	(*RoomActionRequest)(nil),          // 19: agentbus.v2.RoomActionRequest
+	(*RoomActionResponse)(nil),         // 20: agentbus.v2.RoomActionResponse
+	(*MembersRequest)(nil),             // 21: agentbus.v2.MembersRequest
+	(*MembersResponse)(nil),            // 22: agentbus.v2.MembersResponse
+	(*LookupRequest)(nil),              // 23: agentbus.v2.LookupRequest
+	(*LookupResponse)(nil),             // 24: agentbus.v2.LookupResponse
+	(*ListRoomsRequest)(nil),           // 25: agentbus.v2.ListRoomsRequest
+	(*ListRoomsResponse)(nil),          // 26: agentbus.v2.ListRoomsResponse
+	(*ProtocolBarrierRequest)(nil),     // 27: agentbus.v2.ProtocolBarrierRequest
+	(*ProtocolBarrierResponse)(nil),    // 28: agentbus.v2.ProtocolBarrierResponse
+	(*AuthorityRPCRequest)(nil),        // 29: agentbus.v2.AuthorityRPCRequest
+	(*AuthorityRPCResponse)(nil),       // 30: agentbus.v2.AuthorityRPCResponse
+	(*Envelope)(nil),                   // 31: agentbus.v2.Envelope
+	(*ProtocolRef)(nil),                // 32: agentbus.v2.ProtocolRef
+	(*Room)(nil),                       // 33: agentbus.v2.Room
+	(*RoomMember)(nil),                 // 34: agentbus.v2.RoomMember
+	(*SealedFrame)(nil),                // 35: agentbus.v2.SealedFrame
 }
 var file_agentbus_v2_rpc_proto_depIdxs = []int32{
-	30, // 0: agentbus.v2.HistoryRow.envelope:type_name -> agentbus.v2.Envelope
+	31, // 0: agentbus.v2.HistoryRow.envelope:type_name -> agentbus.v2.Envelope
 	7,  // 1: agentbus.v2.HistoryResponse.rows:type_name -> agentbus.v2.HistoryRow
-	30, // 2: agentbus.v2.SendRequest.envelope:type_name -> agentbus.v2.Envelope
-	31, // 3: agentbus.v2.CreateRoomRequest.protocol:type_name -> agentbus.v2.ProtocolRef
-	32, // 4: agentbus.v2.CreateRoomResponse.room:type_name -> agentbus.v2.Room
-	31, // 5: agentbus.v2.UpdateRoomRequest.protocol:type_name -> agentbus.v2.ProtocolRef
-	32, // 6: agentbus.v2.UpdateRoomResponse.room:type_name -> agentbus.v2.Room
-	31, // 7: agentbus.v2.InviteRequest.protocol:type_name -> agentbus.v2.ProtocolRef
-	16, // 8: agentbus.v2.InviteResponse.failed:type_name -> agentbus.v2.InviteFailure
-	31, // 9: agentbus.v2.RoomActionRequest.protocol:type_name -> agentbus.v2.ProtocolRef
-	32, // 10: agentbus.v2.RoomActionResponse.room:type_name -> agentbus.v2.Room
+	31, // 2: agentbus.v2.SendRequest.envelope:type_name -> agentbus.v2.Envelope
+	32, // 3: agentbus.v2.CreateRoomRequest.protocol:type_name -> agentbus.v2.ProtocolRef
+	33, // 4: agentbus.v2.CreateRoomResponse.room:type_name -> agentbus.v2.Room
+	32, // 5: agentbus.v2.UpdateRoomRequest.protocol:type_name -> agentbus.v2.ProtocolRef
+	33, // 6: agentbus.v2.UpdateRoomResponse.room:type_name -> agentbus.v2.Room
+	32, // 7: agentbus.v2.InviteRequest.protocol:type_name -> agentbus.v2.ProtocolRef
+	17, // 8: agentbus.v2.InviteResponse.failed:type_name -> agentbus.v2.InviteFailure
+	32, // 9: agentbus.v2.RoomActionRequest.protocol:type_name -> agentbus.v2.ProtocolRef
+	33, // 10: agentbus.v2.RoomActionResponse.room:type_name -> agentbus.v2.Room
 	7,  // 11: agentbus.v2.RoomActionResponse.replayed:type_name -> agentbus.v2.HistoryRow
-	33, // 12: agentbus.v2.MembersResponse.members:type_name -> agentbus.v2.RoomMember
-	32, // 13: agentbus.v2.LookupResponse.room:type_name -> agentbus.v2.Room
-	32, // 14: agentbus.v2.ListRoomsResponse.rooms:type_name -> agentbus.v2.Room
+	34, // 12: agentbus.v2.MembersResponse.members:type_name -> agentbus.v2.RoomMember
+	33, // 13: agentbus.v2.LookupResponse.room:type_name -> agentbus.v2.Room
+	33, // 14: agentbus.v2.ListRoomsResponse.rooms:type_name -> agentbus.v2.Room
 	1,  // 15: agentbus.v2.AuthorityRPCRequest.proof:type_name -> agentbus.v2.SessionProof
 	2,  // 16: agentbus.v2.AuthorityRPCRequest.health:type_name -> agentbus.v2.HealthRequest
 	4,  // 17: agentbus.v2.AuthorityRPCRequest.tail:type_name -> agentbus.v2.TailRequest
 	6,  // 18: agentbus.v2.AuthorityRPCRequest.history:type_name -> agentbus.v2.HistoryRequest
-	9,  // 19: agentbus.v2.AuthorityRPCRequest.send:type_name -> agentbus.v2.SendRequest
-	11, // 20: agentbus.v2.AuthorityRPCRequest.create_room:type_name -> agentbus.v2.CreateRoomRequest
-	13, // 21: agentbus.v2.AuthorityRPCRequest.update_room:type_name -> agentbus.v2.UpdateRoomRequest
-	15, // 22: agentbus.v2.AuthorityRPCRequest.invite:type_name -> agentbus.v2.InviteRequest
-	18, // 23: agentbus.v2.AuthorityRPCRequest.join_room:type_name -> agentbus.v2.RoomActionRequest
-	18, // 24: agentbus.v2.AuthorityRPCRequest.leave_room:type_name -> agentbus.v2.RoomActionRequest
-	18, // 25: agentbus.v2.AuthorityRPCRequest.archive_room:type_name -> agentbus.v2.RoomActionRequest
-	20, // 26: agentbus.v2.AuthorityRPCRequest.members:type_name -> agentbus.v2.MembersRequest
-	22, // 27: agentbus.v2.AuthorityRPCRequest.lookup:type_name -> agentbus.v2.LookupRequest
-	24, // 28: agentbus.v2.AuthorityRPCRequest.list_rooms:type_name -> agentbus.v2.ListRoomsRequest
-	26, // 29: agentbus.v2.AuthorityRPCRequest.protocol_barrier:type_name -> agentbus.v2.ProtocolBarrierRequest
-	34, // 30: agentbus.v2.AuthorityRPCResponse.sealed:type_name -> agentbus.v2.SealedFrame
-	0,  // 31: agentbus.v2.AuthorityRPCResponse.error:type_name -> agentbus.v2.BusError
-	3,  // 32: agentbus.v2.AuthorityRPCResponse.health:type_name -> agentbus.v2.HealthResponse
-	5,  // 33: agentbus.v2.AuthorityRPCResponse.tail:type_name -> agentbus.v2.TailResponse
-	8,  // 34: agentbus.v2.AuthorityRPCResponse.history:type_name -> agentbus.v2.HistoryResponse
-	10, // 35: agentbus.v2.AuthorityRPCResponse.send:type_name -> agentbus.v2.SendResponse
-	12, // 36: agentbus.v2.AuthorityRPCResponse.create_room:type_name -> agentbus.v2.CreateRoomResponse
-	14, // 37: agentbus.v2.AuthorityRPCResponse.update_room:type_name -> agentbus.v2.UpdateRoomResponse
-	17, // 38: agentbus.v2.AuthorityRPCResponse.invite:type_name -> agentbus.v2.InviteResponse
-	19, // 39: agentbus.v2.AuthorityRPCResponse.join_room:type_name -> agentbus.v2.RoomActionResponse
-	19, // 40: agentbus.v2.AuthorityRPCResponse.leave_room:type_name -> agentbus.v2.RoomActionResponse
-	19, // 41: agentbus.v2.AuthorityRPCResponse.archive_room:type_name -> agentbus.v2.RoomActionResponse
-	21, // 42: agentbus.v2.AuthorityRPCResponse.members:type_name -> agentbus.v2.MembersResponse
-	23, // 43: agentbus.v2.AuthorityRPCResponse.lookup:type_name -> agentbus.v2.LookupResponse
-	25, // 44: agentbus.v2.AuthorityRPCResponse.list_rooms:type_name -> agentbus.v2.ListRoomsResponse
-	27, // 45: agentbus.v2.AuthorityRPCResponse.protocol_barrier:type_name -> agentbus.v2.ProtocolBarrierResponse
-	46, // [46:46] is the sub-list for method output_type
-	46, // [46:46] is the sub-list for method input_type
-	46, // [46:46] is the sub-list for extension type_name
-	46, // [46:46] is the sub-list for extension extendee
-	0,  // [0:46] is the sub-list for field type_name
+	10, // 19: agentbus.v2.AuthorityRPCRequest.send:type_name -> agentbus.v2.SendRequest
+	12, // 20: agentbus.v2.AuthorityRPCRequest.create_room:type_name -> agentbus.v2.CreateRoomRequest
+	14, // 21: agentbus.v2.AuthorityRPCRequest.update_room:type_name -> agentbus.v2.UpdateRoomRequest
+	16, // 22: agentbus.v2.AuthorityRPCRequest.invite:type_name -> agentbus.v2.InviteRequest
+	19, // 23: agentbus.v2.AuthorityRPCRequest.join_room:type_name -> agentbus.v2.RoomActionRequest
+	19, // 24: agentbus.v2.AuthorityRPCRequest.leave_room:type_name -> agentbus.v2.RoomActionRequest
+	19, // 25: agentbus.v2.AuthorityRPCRequest.archive_room:type_name -> agentbus.v2.RoomActionRequest
+	21, // 26: agentbus.v2.AuthorityRPCRequest.members:type_name -> agentbus.v2.MembersRequest
+	23, // 27: agentbus.v2.AuthorityRPCRequest.lookup:type_name -> agentbus.v2.LookupRequest
+	25, // 28: agentbus.v2.AuthorityRPCRequest.list_rooms:type_name -> agentbus.v2.ListRoomsRequest
+	27, // 29: agentbus.v2.AuthorityRPCRequest.protocol_barrier:type_name -> agentbus.v2.ProtocolBarrierRequest
+	9,  // 30: agentbus.v2.AuthorityRPCRequest.archived_history:type_name -> agentbus.v2.ArchivedRoomHistoryRequest
+	35, // 31: agentbus.v2.AuthorityRPCResponse.sealed:type_name -> agentbus.v2.SealedFrame
+	0,  // 32: agentbus.v2.AuthorityRPCResponse.error:type_name -> agentbus.v2.BusError
+	3,  // 33: agentbus.v2.AuthorityRPCResponse.health:type_name -> agentbus.v2.HealthResponse
+	5,  // 34: agentbus.v2.AuthorityRPCResponse.tail:type_name -> agentbus.v2.TailResponse
+	8,  // 35: agentbus.v2.AuthorityRPCResponse.history:type_name -> agentbus.v2.HistoryResponse
+	11, // 36: agentbus.v2.AuthorityRPCResponse.send:type_name -> agentbus.v2.SendResponse
+	13, // 37: agentbus.v2.AuthorityRPCResponse.create_room:type_name -> agentbus.v2.CreateRoomResponse
+	15, // 38: agentbus.v2.AuthorityRPCResponse.update_room:type_name -> agentbus.v2.UpdateRoomResponse
+	18, // 39: agentbus.v2.AuthorityRPCResponse.invite:type_name -> agentbus.v2.InviteResponse
+	20, // 40: agentbus.v2.AuthorityRPCResponse.join_room:type_name -> agentbus.v2.RoomActionResponse
+	20, // 41: agentbus.v2.AuthorityRPCResponse.leave_room:type_name -> agentbus.v2.RoomActionResponse
+	20, // 42: agentbus.v2.AuthorityRPCResponse.archive_room:type_name -> agentbus.v2.RoomActionResponse
+	22, // 43: agentbus.v2.AuthorityRPCResponse.members:type_name -> agentbus.v2.MembersResponse
+	24, // 44: agentbus.v2.AuthorityRPCResponse.lookup:type_name -> agentbus.v2.LookupResponse
+	26, // 45: agentbus.v2.AuthorityRPCResponse.list_rooms:type_name -> agentbus.v2.ListRoomsResponse
+	28, // 46: agentbus.v2.AuthorityRPCResponse.protocol_barrier:type_name -> agentbus.v2.ProtocolBarrierResponse
+	47, // [47:47] is the sub-list for method output_type
+	47, // [47:47] is the sub-list for method input_type
+	47, // [47:47] is the sub-list for extension type_name
+	47, // [47:47] is the sub-list for extension extendee
+	0,  // [0:47] is the sub-list for field type_name
 }
 
 func init() { file_agentbus_v2_rpc_proto_init() }
@@ -2693,11 +2796,11 @@ func file_agentbus_v2_rpc_proto_init() {
 	file_agentbus_v2_backbone_proto_init()
 	file_agentbus_v2_envelope_proto_init()
 	file_agentbus_v2_rpc_proto_msgTypes[6].OneofWrappers = []any{}
-	file_agentbus_v2_rpc_proto_msgTypes[11].OneofWrappers = []any{}
-	file_agentbus_v2_rpc_proto_msgTypes[13].OneofWrappers = []any{}
-	file_agentbus_v2_rpc_proto_msgTypes[15].OneofWrappers = []any{}
-	file_agentbus_v2_rpc_proto_msgTypes[18].OneofWrappers = []any{}
-	file_agentbus_v2_rpc_proto_msgTypes[28].OneofWrappers = []any{
+	file_agentbus_v2_rpc_proto_msgTypes[12].OneofWrappers = []any{}
+	file_agentbus_v2_rpc_proto_msgTypes[14].OneofWrappers = []any{}
+	file_agentbus_v2_rpc_proto_msgTypes[16].OneofWrappers = []any{}
+	file_agentbus_v2_rpc_proto_msgTypes[19].OneofWrappers = []any{}
+	file_agentbus_v2_rpc_proto_msgTypes[29].OneofWrappers = []any{
 		(*AuthorityRPCRequest_Health)(nil),
 		(*AuthorityRPCRequest_Tail)(nil),
 		(*AuthorityRPCRequest_History)(nil),
@@ -2712,8 +2815,9 @@ func file_agentbus_v2_rpc_proto_init() {
 		(*AuthorityRPCRequest_Lookup)(nil),
 		(*AuthorityRPCRequest_ListRooms)(nil),
 		(*AuthorityRPCRequest_ProtocolBarrier)(nil),
+		(*AuthorityRPCRequest_ArchivedHistory)(nil),
 	}
-	file_agentbus_v2_rpc_proto_msgTypes[29].OneofWrappers = []any{
+	file_agentbus_v2_rpc_proto_msgTypes[30].OneofWrappers = []any{
 		(*AuthorityRPCResponse_Health)(nil),
 		(*AuthorityRPCResponse_Tail)(nil),
 		(*AuthorityRPCResponse_History)(nil),
@@ -2735,7 +2839,7 @@ func file_agentbus_v2_rpc_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_agentbus_v2_rpc_proto_rawDesc), len(file_agentbus_v2_rpc_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   30,
+			NumMessages:   31,
 			NumExtensions: 0,
 			NumServices:   0,
 		},
