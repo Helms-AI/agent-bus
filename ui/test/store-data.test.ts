@@ -1,8 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { busApi } from '../src/api/client';
-import type { DoctorReport, EnvelopeRecord, ExtensionLogsPayload, NatsTopology, RoomRecord } from '../src/domain/types';
+import type { DoctorReport, EnvelopeRecord, ExtensionLogsPayload, IdentityRecord, NatsTopology, RoomRecord, UiDeltaEvent } from '../src/domain/types';
 import { EMPTY_DRAFT } from '../src/organisms/Composer';
 import {
+  applyUiDelta,
   busyKeysSignal,
   clearDraft,
   composerNoticesSignal,
@@ -303,5 +304,65 @@ describe('Console data requests', () => {
     expect(doctorStateSignal.value).toEqual({ status: 'ready', data: report, error: null });
     await loadDoctor();
     expect(doctorStateSignal.value).toEqual({ status: 'error', data: report, error: 'Probe failed' });
+  });
+
+  it('applyUiDelta merges envelope_upsert, reaction_set, presence_delta, room_upsert, and status_patch identically to full snapshot', () => {
+    const base = operatorSnapshot({
+      rooms: [room('ops', 'open')],
+      envelopes: [],
+      identities: [],
+    });
+
+    const env: EnvelopeRecord = {
+      id: 'm1', seq: 1, ts: fixtureTime, from: 'worker', fromAlias: 'worker',
+      actorKind: 'agent', operator: null, signatureState: 'verified',
+      to: 'ops', room: 'ops', thread: null, marker: 'PROGRESS', subject: 'Build', body: 'Green',
+      needs: 'none', replyTo: null, refs: [], ttl: null, expiresAt: null,
+      via: [], protocol: null, fields: {}, handled: false, held: false, timedOut: false,
+    };
+
+    let state = applyUiDelta(base, { kind: 'envelope_upsert', envelope: env });
+    expect(state.envelopes).toEqual([env]);
+
+    const reactionDelta: UiDeltaEvent = {
+      kind: 'reaction_set',
+      envelopeId: 'm1',
+      reactions: [{ emoji: 'eyes', actors: [{ address: 'reviewer', at: fixtureTime }] }],
+    };
+    state = applyUiDelta(state, reactionDelta);
+    expect(state.envelopes[0]?.seenBy).toEqual([{ address: 'reviewer', at: fixtureTime }]);
+
+    const identity: IdentityRecord = {
+      address: 'reviewer', agentName: 'reviewer', alias: 'reviewer', host: 'laptop',
+      actorKind: 'operator', operator: { handle: 'reviewer', name: 'Reviewer' },
+      repository: null, active: true, leaseUntil: fixtureTime, presence: 'viewing',
+      viewingRoom: 'ops', collisionPolicy: null, sessionFingerprint: null, metadata: {},
+    };
+    state = applyUiDelta(state, { kind: 'presence_delta', identity });
+    expect(state.identities).toEqual([identity]);
+    expect(state.rooms[0]?.viewers).toEqual([
+      {
+        address: 'reviewer',
+        alias: 'reviewer',
+        actorKind: 'operator',
+        operator: { handle: 'reviewer', name: 'Reviewer' },
+        presence: 'viewing',
+        since: fixtureTime,
+      },
+    ]);
+
+    const newRoom = room('alpha', 'archived');
+    state = applyUiDelta(state, { kind: 'room_upsert', room: newRoom });
+    expect(state.rooms.map((r) => r.name)).toEqual(['alpha', 'ops']);
+    expect(state.archivedRoomsCount).toBe(1);
+
+    state = applyUiDelta(state, {
+      kind: 'status_patch',
+      connected: false,
+      status: { ...state.status, busMode: 'nats', namespace: 'prod' },
+    });
+    expect(state.connected).toBe(false);
+    expect(state.status.busMode).toBe('nats');
+    expect(state.status.namespace).toBe('prod');
   });
 });

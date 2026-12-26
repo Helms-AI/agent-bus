@@ -80,3 +80,130 @@ describe('complete snapshot streams', () => {
     expect(hub.clientCount).toBe(0);
   });
 });
+
+describe('typed incremental delta streams', () => {
+  interface TestSnap {
+    readonly items: readonly string[];
+    readonly privateNote?: string;
+  }
+  type TestDelta =
+    | { readonly kind: 'add'; readonly item: string; readonly isPrivate?: boolean }
+    | { readonly kind: 'status'; readonly ok: boolean };
+
+  it('emits typed delta frame on single update instead of full snapshot', () => {
+    const hub = new SseEventHub<TestSnap, TestDelta>();
+    const frames: string[] = [];
+    hub.emitSnapshot({ items: ['a'] });
+    hub.subscribe({ write(text) { frames.push(text); return true; } }, 0, () => ({ items: ['a'] }));
+    expect(frames).toHaveLength(1);
+    expect(frames[0]).toContain('event: snapshot\n');
+
+    hub.emitDelta({ kind: 'add', item: 'b' }, { items: ['a', 'b'] });
+    expect(frames).toHaveLength(2);
+    expect(frames[1]).toBe('id: 2\nevent: delta\ndata: {"kind":"add","item":"b"}\n\n');
+    expect(hub.seq).toBe(2);
+  });
+
+  it('replays missed deltas from ring buffer when Last-Event-ID is in range', () => {
+    const hub = new SseEventHub<TestSnap, TestDelta>({ ringSize: 4, collapseThreshold: 4 });
+    hub.emitSnapshot({ items: ['0'] }); // seq 1
+    hub.emitDelta({ kind: 'add', item: '1' }, { items: ['0', '1'] }); // seq 2
+    hub.emitDelta({ kind: 'add', item: '2' }, { items: ['0', '1', '2'] }); // seq 3
+    hub.emitDelta({ kind: 'add', item: '3' }, { items: ['0', '1', '2', '3'] }); // seq 4
+
+    const frames: string[] = [];
+    hub.subscribe({ write(text) { frames.push(text); return true; } }, 2, () => ({ items: [] }));
+    expect(frames).toHaveLength(2);
+    expect(frames[0]).toBe('id: 3\nevent: delta\ndata: {"kind":"add","item":"2"}\n\n');
+    expect(frames[1]).toBe('id: 4\nevent: delta\ndata: {"kind":"add","item":"3"}\n\n');
+  });
+
+  it('collapses to snapshot when Last-Event-ID is older than ringSize', () => {
+    const hub = new SseEventHub<TestSnap, TestDelta>({ ringSize: 3, collapseThreshold: 10 });
+    hub.emitSnapshot({ items: ['0'] }); // seq 1
+    for (let i = 1; i <= 5; i++) {
+      hub.emitDelta({ kind: 'add', item: String(i) }, { items: ['0', String(i)] });
+    }
+    // seq is 6, ring holds [4, 5, 6]; lastId=2 is older than ring
+    const frames: string[] = [];
+    hub.subscribe({ write(text) { frames.push(text); return true; } }, 2, () => ({ items: [] }));
+    expect(frames).toHaveLength(1);
+    expect(frames[0]).toContain('id: 6\nevent: snapshot\n');
+    expect(frames[0]).toContain('"5"');
+  });
+
+  it('collapses slow draining client to single snapshot after collapseThreshold', () => {
+    const hub = new SseEventHub<TestSnap, TestDelta>({ ringSize: 32, collapseThreshold: 3 });
+    const frames: string[] = [];
+    let drain: () => void = () => { throw new Error('Missing drain handler'); };
+    hub.emitSnapshot({ items: ['0'] });
+    hub.subscribe({
+      write(frame) { frames.push(frame); return false; },
+      once(_, cb) { drain = cb; },
+    }, 0, () => ({ items: ['0'] }));
+    expect(frames).toHaveLength(1);
+
+    // Queue 4 deltas (> collapseThreshold 3) while client is blocked
+    for (let i = 1; i <= 4; i++) {
+      hub.emitDelta({ kind: 'add', item: String(i) }, { items: ['0', String(i)] });
+    }
+    expect(frames).toHaveLength(1);
+    drain();
+    // Folded into a single snapshot frame instead of 4 deltas
+    expect(frames).toHaveLength(2);
+    expect(frames[1]).toContain('id: 5\nevent: snapshot\n');
+    expect(frames[1]).toContain('"4"');
+  });
+
+  it('preserves snapshot-only mode and enforces per-connection projectDelta', () => {
+    const hub = new SseEventHub<TestSnap, TestDelta>();
+    const snapshotOnlyFrames: string[] = [];
+    const projectedFrames: string[] = [];
+    hub.emitSnapshot({ items: ['a'], privateNote: 'secret' });
+
+    hub.subscribe(
+      { write(t) { snapshotOnlyFrames.push(t); return true; } },
+      0,
+      () => ({ items: ['a'], privateNote: 'secret' }),
+      undefined,
+      undefined,
+      'snapshot',
+    );
+    hub.subscribe(
+      { write(t) { projectedFrames.push(t); return true; } },
+      0,
+      () => ({ items: ['a'], privateNote: 'secret' }),
+      (snap) => ({ items: snap.items }),
+      (delta) => (delta.kind === 'add' && delta.isPrivate ? null : delta),
+    );
+
+    hub.emitDelta({ kind: 'add', item: 'dm', isPrivate: true }, { items: ['a'], privateNote: 'dm-secret' });
+    expect(snapshotOnlyFrames[1]).toContain('event: snapshot\n');
+    // Filtered delta must never leak privateNote or dm
+    expect(projectedFrames[1]).not.toContain('dm-secret');
+    expect(projectedFrames[1]).not.toContain('"dm"');
+    expect(projectedFrames[1]).toContain('id: 2\nevent: snapshot\n');
+
+    hub.emitDelta({ kind: 'add', item: 'public' }, { items: ['a', 'public'], privateNote: 'dm-secret' });
+    expect(projectedFrames[2]).toBe('id: 3\nevent: delta\ndata: {"kind":"add","item":"public"}\n\n');
+  });
+
+  it('replays missed deltas up to collapseThreshold and folds to snapshot when missed count exceeds threshold', () => {
+    const hub = new SseEventHub<TestSnap, TestDelta>({ ringSize: 16, collapseThreshold: 2 });
+    hub.emitSnapshot({ items: ['0'] }); // seq 1
+    hub.emitDelta({ kind: 'add', item: '1' }, { items: ['0', '1'] }); // seq 2
+    hub.emitDelta({ kind: 'add', item: '2' }, { items: ['0', '1', '2'] }); // seq 3
+    hub.emitDelta({ kind: 'add', item: '3' }, { items: ['0', '1', '2', '3'] }); // seq 4
+
+    const exactFrames: string[] = [];
+    hub.subscribe({ write(t) { exactFrames.push(t); return true; } }, 2, () => ({ items: [] }));
+    expect(exactFrames).toHaveLength(2);
+    expect(exactFrames[0]).toContain('id: 3\nevent: delta\n');
+    expect(exactFrames[1]).toContain('id: 4\nevent: delta\n');
+
+    const foldedFrames: string[] = [];
+    hub.subscribe({ write(t) { foldedFrames.push(t); return true; } }, 1, () => ({ items: [] }));
+    expect(foldedFrames).toHaveLength(1);
+    expect(foldedFrames[0]).toContain('id: 4\nevent: snapshot\n');
+  });
+});
