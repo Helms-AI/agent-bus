@@ -71,7 +71,18 @@ func cmdLive(ctx context.Context, rt *Runtime, args []string, flags ParsedFlags)
 		if err != nil {
 			return err
 		}
-		pass, secret, err := passes.Create(ctx, live.PassRequest{Agent: flags.Str("agent"), Rooms: flags.CSV("room"), Direct: flags.Bool("direct"), Lifetime: lifetime})
+		role, err := live.NormalizePassRole(flags.Str("role"))
+		if err != nil {
+			return err
+		}
+		pass, secret, err := passes.Create(ctx, live.PassRequest{
+			Role:         role,
+			Agent:        flags.Str("agent"),
+			Rooms:        flags.CSV("room"),
+			Direct:       flags.Bool("direct"),
+			ProxySubject: flags.Str("proxy-subject"),
+			Lifetime:     lifetime,
+		})
 		if err != nil {
 			return err
 		}
@@ -93,7 +104,11 @@ func cmdLive(ctx context.Context, rt *Runtime, args []string, flags ParsedFlags)
 		}
 		lines := make([]string, 0, len(all))
 		for _, p := range all {
-			lines = append(lines, fmt.Sprintf("%s  %s  rooms=%s direct=%t expires=%s", p.ID, p.Agent, strings.Join(p.Rooms, ","), p.Direct, p.ExpiresAt.Format(time.RFC3339)))
+			line := fmt.Sprintf("%s  %s  role=%s rooms=%s direct=%t expires=%s", p.ID, p.Agent, p.EffectiveRole(), strings.Join(p.Rooms, ","), p.Direct, p.ExpiresAt.Format(time.RFC3339))
+			if p.ProxySubject != "" {
+				line += " proxy_subject=" + p.ProxySubject
+			}
+			lines = append(lines, line)
 		}
 		if len(lines) == 0 {
 			lines = []string{"No live passes."}
@@ -259,6 +274,17 @@ func serveLive(ctx context.Context, rt *Runtime, cfg *config.Config, env map[str
 	if slices.Contains(origins, "*") {
 		return buserr.New("usage", "--allow-origin needs exact host names")
 	}
+	behindProxy := flags.Bool("behind-proxy")
+	trustCIDRs := flags.CSV("trust-proxy-cidr")
+	proxyHeader := strings.TrimSpace(flags.Str("proxy-user-header"))
+	if proxyHeader != "" && (!behindProxy || len(trustCIDRs) == 0) {
+		return buserr.New("usage", "--proxy-user-header requires both --behind-proxy and --trust-proxy-cidr")
+	}
+	if len(trustCIDRs) > 0 {
+		if _, err := live.NewProxyChannelBinder(trustCIDRs, proxyHeader); err != nil {
+			return err
+		}
+	}
 	listener, err := net.Listen("tcp", listen)
 	if err != nil {
 		return buserr.New("network", err.Error())
@@ -267,12 +293,15 @@ func serveLive(ctx context.Context, rt *Runtime, cfg *config.Config, env map[str
 	defer stop()
 	server := &http.Server{
 		Handler: live.NewGateway(live.Options{
-			Root:     cfg.Root(),
-			Open:     bus.OpenOptions{CWD: rt.CWD, Env: env, Profile: flags.Str("profile"), Scope: flags.Str("scope")},
-			Passes:   passes,
-			Journals: journals,
-			Origins:  origins,
-			Log:      rt.errOut,
+			Root:            cfg.Root(),
+			Open:            bus.OpenOptions{CWD: rt.CWD, Env: env, Profile: flags.Str("profile"), Scope: flags.Str("scope")},
+			Passes:          passes,
+			Journals:        journals,
+			Origins:         origins,
+			BehindProxy:     behindProxy,
+			TrustProxyCIDRs: trustCIDRs,
+			ProxyUserHeader: proxyHeader,
+			Log:             rt.errOut,
 		}),
 		ReadHeaderTimeout: 5 * time.Second,
 		// Shutdown doesn't track WebSockets. The shared context closes them.

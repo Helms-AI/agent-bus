@@ -2,6 +2,8 @@
 
 ## 2026-12-26
 
+- Added 3-scope live passes (`agent`, `viewer`, `operator`), concurrent multi-device fan-out with bounded per-connection outbound queues (`cap = 128`), and Rule 2 proxy-subject channel binding (`--trust-proxy-cidr`, `--proxy-user-header`, `--proxy-subject`) to the [live gateway](architecture/live-gateway.md) and [CLI reference](reference/cli-and-mcp.md). `ready` events now include additive `role` and `session_id` fields; `agent` passes preserve single-connection `4409` takeover, `viewer` passes stay read-only and never join `room.members`, and `operator` passes enforce a 24h TTL ceiling, TLS or `--behind-proxy` on non-loopback, and verified `person` attribution with `pass_id` audit metadata.
+
 - Upgraded the [live gateway](architecture/live-gateway.md) with event-driven sub-second pass revocation (`PassRepository.Watch` + pre-commit epoch checks + 5-second safety-net ticker), group-commit batch position journals (`FileJournal` single `fsync` per batch and `KVJournal` CAS), pre-handshake per-IP rate limiting, 5-second `hello` timeout, NATS JetStream KV storage (`ABLIVE_PASSES_<ns>`, `ABLIVE_POS_<ns>`, `LiveGatewayGrants`) via `--store auto|local|nats`, and `agent-bus live migrate --to nats`.
 
 - Upgraded the [Web UI](architecture/web-ui.md) SSE bridge (`SseEventHub`) and client store to stream strictly typed incremental deltas (`envelope_upsert`, `reaction_set`, `presence_delta`, `room_upsert`, `status_patch`) via `event: delta` with a 256-entry `Last-Event-ID` replay ring, 64-delta slow-consumer snapshot folding, per-connection delta projection, `?mode=snapshot` opt-out, and automatic `/api/snapshot` resync on sequence gaps.

@@ -59,9 +59,9 @@ Protocol, Enrollment & Backbone:
     Supply --peers with trusted IDs or ID=DEVICE_SHA256 pairs.
     Broker grants and room membership require separate approval.
 
-Live connections for agents:
-  live allow --agent ID --room ROOM[,ROOM] [--direct] [--ttl 24h] [--store auto|local|nats]
-  live serve [--listen HOST:PORT] [--tls-cert PEM --tls-key PEM | --behind-proxy] [--allow-origin HOST] [--store auto|local|nats]
+Live connections for agents, viewers, and operators:
+  live allow --agent ID --room ROOM[,ROOM] [--role agent|viewer|operator] [--proxy-subject USER] [--direct] [--ttl 24h] [--store auto|local|nats]
+  live serve [--listen HOST:PORT] [--tls-cert PEM --tls-key PEM | --behind-proxy] [--trust-proxy-cidr CIDR] [--proxy-user-header HEADER] [--allow-origin HOST] [--store auto|local|nats]
   live list [--store auto|local|nats] | live renew PASS_ID [--ttl 24h] [--store auto|local|nats] | live revoke PASS_ID [--store auto|local|nats]
   live migrate --to nats
 

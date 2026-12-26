@@ -37,11 +37,13 @@ type RoomState struct {
 }
 
 type readyEvent struct {
-	Event    string      `json:"event"`
-	Agent    string      `json:"agent"`
-	Address  string      `json:"address"`
-	Rooms    []RoomState `json:"rooms"`
-	Position uint64      `json:"position"`
+	Event     string      `json:"event"`
+	Agent     string      `json:"agent"`
+	Address   string      `json:"address"`
+	Role      PassRole    `json:"role"`
+	SessionID string      `json:"session_id"`
+	Rooms     []RoomState `json:"rooms"`
+	Position  uint64      `json:"position"`
 }
 
 type messageEvent struct {
