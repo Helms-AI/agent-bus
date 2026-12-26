@@ -1943,12 +1943,12 @@
           "room",
           "history"
         ],
-        "summary": "Read a bounded cursor page of a room's message history (requires room membership; hard cap 100 messages and 1 MiB payload)."
+        "summary": "Read a bounded cursor page of a room's message history, or a closed room's archive when archived=true (requires room membership or admin role; hard cap 100 messages and 1 MiB payload)."
       },
       "mcp": {
         "name": "room_history",
         "title": "Room History",
-        "description": "Read a bounded cursor page of a room's message history (requires room membership; hard cap 100 messages and 1 MiB payload)."
+        "description": "Read a bounded cursor page of a room's message history, or a closed room's archive when archived=true (requires room membership or admin role; hard cap 100 messages and 1 MiB payload)."
       },
       "policy": {
         "access": "read",
@@ -1963,6 +1963,10 @@
             "minimum": 0,
             "type": "integer"
           },
+          "archived": {
+            "description": "Read from the authority-gated closed-room archive instead of the live room log.",
+            "type": "boolean"
+          },
           "before_seq": {
             "description": "Exclusive upper sequence cursor for backward pagination.",
             "minimum": 0,
@@ -1973,6 +1977,10 @@
             "maximum": 100,
             "minimum": 1,
             "type": "integer"
+          },
+          "log": {
+            "description": "Optional archive log identifier when archived=true and multiple archives exist for the room.",
+            "type": "string"
           },
           "room": {
             "description": "Room name to read history from.",

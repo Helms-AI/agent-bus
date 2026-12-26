@@ -201,7 +201,7 @@ func cmdRoom(ctx context.Context, rt *Runtime, rest []string, flags ParsedFlags)
 			name = args[0]
 		}
 		if name == "" {
-			return buserr.New("usage", "usage: agent-bus room history <room> [--before-seq N | --after-seq N] [--limit N]")
+			return buserr.New("usage", "usage: agent-bus room history <room> [--archived] [--log ID] [--before-seq N | --after-seq N] [--limit N]")
 		}
 		var beforeSeq, afterSeq uint64
 		if flags.Has("before-seq") {
@@ -226,12 +226,28 @@ func cmdRoom(ctx context.Context, rt *Runtime, rest []string, flags ParsedFlags)
 			}
 			limit = v
 		}
-		page, err := bc.Router.Rooms.History(ctx, adapters.RoomHistoryQuery{
-			Room:      name,
-			BeforeSeq: beforeSeq,
-			AfterSeq:  afterSeq,
-			Limit:     limit,
-		})
+		archived := flags.Bool("archived")
+		logID := strings.TrimSpace(flags.Str("log"))
+		if logID != "" && !archived {
+			return buserr.New("usage", "--log requires --archived")
+		}
+		var page *adapters.RoomHistoryPage
+		if archived {
+			page, err = bc.Router.Rooms.ArchivedHistory(ctx, adapters.ArchivedRoomHistoryQuery{
+				Room:      name,
+				Log:       logID,
+				BeforeSeq: beforeSeq,
+				AfterSeq:  afterSeq,
+				Limit:     limit,
+			})
+		} else {
+			page, err = bc.Router.Rooms.History(ctx, adapters.RoomHistoryQuery{
+				Room:      name,
+				BeforeSeq: beforeSeq,
+				AfterSeq:  afterSeq,
+				Limit:     limit,
+			})
+		}
 		if err != nil {
 			return err
 		}

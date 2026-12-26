@@ -75,6 +75,15 @@ message HistoryResponse {
   uint64 archived_before_seq = 4;
 }
 
+// ArchivedRoomHistoryRequest fetches a bounded page of messages from a closed room's archive via the authority.
+message ArchivedRoomHistoryRequest {
+  string room = 1;
+  string log = 2;
+  uint64 before_seq = 3;
+  uint64 after_seq = 4;
+  uint32 limit = 5;
+}
+
 // SendRequest submits a canonical message envelope to the authority.
 message SendRequest {
   Envelope envelope = 1;
@@ -227,6 +236,7 @@ message AuthorityRPCRequest {
     LookupRequest lookup = 21;
     ListRoomsRequest list_rooms = 22;
     ProtocolBarrierRequest protocol_barrier = 23;
+    ArchivedRoomHistoryRequest archived_history = 24;
   }
 }
 
