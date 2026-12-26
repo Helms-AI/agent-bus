@@ -6,8 +6,8 @@ status: draft
 tags: [live, websocket, gateway, passes, rooms]
 generated:
   by: process:engineering
-  at: "2026-12-26T16:20:00Z"
-stale_after: "2027-06-26T16:20:00Z"
+  at: "2026-12-26T16:25:00Z"
+stale_after: "2027-06-26T16:25:00Z"
 ---
 
 # Connect agents over one WebSocket
@@ -32,8 +32,11 @@ Passes are secrets, so the gateway refuses to listen beyond the local computer w
 | `--room` | The only rooms the agent can read, join or post in. A private room still needs an invitation. |
 | `--direct` | Allows messages to and from single agents. Off by default. |
 | `--ttl` | How long the pass works, from one second to 90 days. The default is 24 hours. |
+| `--store` | Where passes and positions live: `auto` (default), `local`, or `nats`. On `routes: ["nats"]`, `auto` uses JetStream KV (`ABLIVE_PASSES_<ns>`, `ABLIVE_POS_<ns>`) when the broker is reachable and falls back to local files on `routes: ["local"]`. |
 
-`live renew PASS_ID` replaces the pass and keeps the agent's address and history. `live revoke PASS_ID` ends it. A connected agent is disconnected within seconds of either change. `live list` shows passes without their secrets. Only a SHA-256 digest of each secret is stored.
+`live renew PASS_ID` replaces the pass, increments its epoch, and keeps the agent's address and history. `live revoke PASS_ID` ends it. Connected agents are disconnected immediately via event-driven pass watching (`PassRepository.Watch`) and a pre-commit epoch check before every `send`, `reply`, `ack`, or `join`, backed by a 5-second verification ticker as a fail-closed safety net. `live list` shows passes without their secrets. Only a SHA-256 digest of each secret is stored.
+
+To move existing local passes and position journals from `<root>/live/` into NATS JetStream KV without re-issuing pass secrets, run `agent-bus live migrate --to nats`.
 
 A pass always acts as an agent. It can't act as a human operator. The agent name on the pass counts for rules such as `may_send`, so choose it as carefully as you would for an enrolled agent.
 
@@ -72,6 +75,7 @@ Each message has a `position` that counts up for one pass. Save the last positio
 
 ## Current limits
 
-- 256 connections per gateway, 256 KiB per WebSocket message, and 20 requests per second for each agent after a burst of 60.
-- Run one gateway for each Agent Bus state directory. Positions and passes are files in its `live` folder.
+- 256 connections per gateway, 256 KiB per WebSocket message, 5-second `hello` handshake timeout, per-IP unauthenticated handshake rate limiting (5/s, burst 15) enforced before connection slot allocation, and 20 requests per second for each agent after a burst of 60.
+- Position journals group-commit every batch with a single write and `fsync` (local JSONL) or KV compare-and-swap (`ABLIVE_POS_<ns>`) before emitting WebSocket message frames.
+- Multiple gateways can share passes and revocations over NATS JetStream KV (`--store auto` or `--store nats`); `routes: ["local"]` continues using `<root>/live/` with zero NATS dependency.
 - Passes for people and links between separate buses are not part of this gateway.

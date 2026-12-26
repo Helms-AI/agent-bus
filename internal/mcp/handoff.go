@@ -68,6 +68,10 @@ var operatorGuides = map[string]handoffGuide{
 		Prerequisite: "Confirm the pass ID with live list. The agent is disconnected within seconds.",
 		MCP:          "Use identity_lookup to check the intended agent.",
 	},
+	"live migrate": {
+		Usage:        "agent-bus live migrate --to nats",
+		Prerequisite: "Run on the bus host with NATS reachable. Copies local live pass metadata into ABLIVE_PASSES_<ns> idempotently.",
+	},
 	"enroll approve": {
 		Usage:        "agent-bus enroll approve <fingerprint words> [--in <request file>] [--out <grant file>]",
 		Prerequisite: "A configured approver must verify the requester and fingerprint independently, then type the words in a trusted terminal. Keep grant files private.",

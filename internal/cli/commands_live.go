@@ -15,6 +15,7 @@ import (
 	"github.com/Helms-AI/agent-bus/internal/config"
 	buserr "github.com/Helms-AI/agent-bus/internal/errors"
 	"github.com/Helms-AI/agent-bus/internal/live"
+	"github.com/Helms-AI/agent-bus/internal/natsutil"
 )
 
 const (
@@ -28,15 +29,18 @@ type issuedPass struct {
 	Secret string `json:"pass"`
 }
 
+type liveRevokeResult struct {
+	Revoked string `json:"revoked"`
+}
+
 func cmdLive(ctx context.Context, rt *Runtime, args []string, flags ParsedFlags) error {
 	if len(args) == 0 {
-		return buserr.New("usage", "use live serve, allow, list, renew or revoke (see --help)")
+		return buserr.New("usage", "use live serve, allow, list, renew, revoke or migrate (see --help)")
 	}
 	cfg, err := rt.liveConfig(flags)
 	if err != nil {
 		return err
 	}
-	passes := live.NewPassStore(cfg.Root(), nil)
 	verb, operands := args[0], args[1:]
 	want := 0
 	if verb == "renew" || verb == "revoke" {
@@ -45,15 +49,29 @@ func cmdLive(ctx context.Context, rt *Runtime, args []string, flags ParsedFlags)
 	if len(operands) != want {
 		return buserr.New("usage", "unexpected live arguments (see --help)")
 	}
+	if verb == "migrate" {
+		return migrateLive(ctx, rt, cfg, flags)
+	}
+
+	env := copyEnv(rt.Env)
+	if path := flags.Str("config"); path != "" {
+		env["AGENT_BUS_CONFIG"] = path
+	}
+	passes, journals, cleanup, err := openLiveStores(ctx, cfg, env, flags.Str("store"))
+	if err != nil {
+		return err
+	}
+	defer cleanup()
+
 	switch verb {
 	case "serve":
-		return serveLive(ctx, rt, cfg, flags)
+		return serveLive(ctx, rt, cfg, env, flags, passes, journals)
 	case "allow":
 		lifetime, err := passLifetime(flags)
 		if err != nil {
 			return err
 		}
-		pass, secret, err := passes.Create(live.PassRequest{Agent: flags.Str("agent"), Rooms: flags.CSV("room"), Direct: flags.Bool("direct"), Lifetime: lifetime})
+		pass, secret, err := passes.Create(ctx, live.PassRequest{Agent: flags.Str("agent"), Rooms: flags.CSV("room"), Direct: flags.Bool("direct"), Lifetime: lifetime})
 		if err != nil {
 			return err
 		}
@@ -63,13 +81,13 @@ func cmdLive(ctx context.Context, rt *Runtime, args []string, flags ParsedFlags)
 		if err != nil {
 			return err
 		}
-		pass, secret, err := passes.Renew(operands[0], lifetime)
+		pass, secret, err := passes.Renew(ctx, operands[0], lifetime)
 		if err != nil {
 			return err
 		}
 		return rt.printPass(flags, pass, secret)
 	case "list":
-		all, err := passes.List()
+		all, err := passes.List(ctx)
 		if err != nil {
 			return err
 		}
@@ -83,14 +101,103 @@ func cmdLive(ctx context.Context, rt *Runtime, args []string, flags ParsedFlags)
 		rt.print(flags, all, strings.Join(lines, "\n"))
 		return nil
 	case "revoke":
-		if err := passes.Revoke(operands[0]); err != nil {
+		if err := passes.Revoke(ctx, operands[0]); err != nil {
 			return err
 		}
-		rt.print(flags, map[string]string{"revoked": operands[0]}, "Revoked "+operands[0]+".")
+		rt.print(flags, liveRevokeResult{Revoked: operands[0]}, "Revoked "+operands[0]+".")
 		return nil
 	default:
-		return buserr.New("usage", "use live serve, allow, list, renew or revoke (see --help)")
+		return buserr.New("usage", "use live serve, allow, list, renew, revoke or migrate (see --help)")
 	}
+}
+
+func openLiveStores(ctx context.Context, cfg *config.Config, env map[string]string, mode string) (live.PassRepository, live.JournalOpener, func(), error) {
+	mode = strings.ToLower(strings.TrimSpace(mode))
+	if mode == "" {
+		mode = "auto"
+	}
+	switch mode {
+	case "local":
+		return live.NewFilePassStore(cfg.Root(), nil), live.NewFileJournalOpener(cfg.Root()), func() {}, nil
+	case "auto", "nats":
+	default:
+		return nil, nil, nil, buserr.New("usage", "--store must be auto, local, or nats")
+	}
+
+	cc, hasNats := natsClientConfig(cfg)
+	usesNats := slices.Contains(cfg.Routes(), "nats")
+	if mode == "auto" && (!hasNats || !usesNats) {
+		return live.NewFilePassStore(cfg.Root(), nil), live.NewFileJournalOpener(cfg.Root()), func() {}, nil
+	}
+	if mode == "nats" && !hasNats {
+		return nil, nil, nil, buserr.New("bad_config", "NATS adapter is not configured for --store nats")
+	}
+
+	dialCtx := ctx
+	var cancel context.CancelFunc
+	if mode == "auto" {
+		dialCtx, cancel = context.WithTimeout(ctx, 3*time.Second)
+		defer cancel()
+	}
+	js, err := natsutil.OpenJetStream(dialCtx, cc, env)
+	if err != nil {
+		if mode == "auto" {
+			return live.NewFilePassStore(cfg.Root(), nil), live.NewFileJournalOpener(cfg.Root()), func() {}, nil
+		}
+		return nil, nil, nil, err
+	}
+	kvPasses, err := live.OpenKVPassStore(dialCtx, js, cc.Namespace, cc.Provision, nil)
+	if err != nil {
+		js.Close()
+		if mode == "auto" {
+			return live.NewFilePassStore(cfg.Root(), nil), live.NewFileJournalOpener(cfg.Root()), func() {}, nil
+		}
+		return nil, nil, nil, err
+	}
+	kvJournals, err := live.OpenKVJournalOpener(dialCtx, js, cc.Namespace, cc.Provision)
+	if err != nil {
+		js.Close()
+		if mode == "auto" {
+			return live.NewFilePassStore(cfg.Root(), nil), live.NewFileJournalOpener(cfg.Root()), func() {}, nil
+		}
+		return nil, nil, nil, err
+	}
+	return kvPasses, kvJournals, js.Close, nil
+}
+
+func migrateLive(ctx context.Context, rt *Runtime, cfg *config.Config, flags ParsedFlags) error {
+	target := strings.ToLower(strings.TrimSpace(flags.Str("to")))
+	if target != "nats" {
+		return buserr.New("usage", "use live migrate --to nats")
+	}
+	cc, ok := natsClientConfig(cfg)
+	if !ok {
+		return buserr.New("bad_config", "NATS adapter is not configured for live migrate --to nats")
+	}
+	env := copyEnv(rt.Env)
+	if path := flags.Str("config"); path != "" {
+		env["AGENT_BUS_CONFIG"] = path
+	}
+	js, err := natsutil.OpenJetStream(ctx, cc, env)
+	if err != nil {
+		return err
+	}
+	defer js.Close()
+
+	kvPasses, err := live.OpenKVPassStore(ctx, js, cc.Namespace, true, nil)
+	if err != nil {
+		return err
+	}
+	kvJournals, err := live.OpenKVJournalOpener(ctx, js, cc.Namespace, true)
+	if err != nil {
+		return err
+	}
+	res, err := live.MigrateLocalToKV(ctx, cfg.Root(), kvPasses, kvJournals)
+	if err != nil {
+		return err
+	}
+	rt.print(flags, res, fmt.Sprintf("Migrated %d passes (%d skipped) and %d journals (%d skipped) to NATS KV.", res.PassesMigrated, res.PassesSkipped, res.JournalsMigrated, res.JournalsSkipped))
+	return nil
 }
 
 func (rt *Runtime) liveConfig(flags ParsedFlags) (*config.Config, error) {
@@ -132,7 +239,7 @@ func isLoopback(host string) bool {
 	return host == "localhost" || (ip != nil && ip.IsLoopback())
 }
 
-func serveLive(ctx context.Context, rt *Runtime, cfg *config.Config, flags ParsedFlags) error {
+func serveLive(ctx context.Context, rt *Runtime, cfg *config.Config, env map[string]string, flags ParsedFlags, passes live.PassRepository, journals live.JournalOpener) error {
 	listen := flags.Str("listen")
 	if listen == "" {
 		listen = defaultLiveListen
@@ -152,10 +259,6 @@ func serveLive(ctx context.Context, rt *Runtime, cfg *config.Config, flags Parse
 	if slices.Contains(origins, "*") {
 		return buserr.New("usage", "--allow-origin needs exact host names")
 	}
-	env := copyEnv(rt.Env)
-	if path := flags.Str("config"); path != "" {
-		env["AGENT_BUS_CONFIG"] = path
-	}
 	listener, err := net.Listen("tcp", listen)
 	if err != nil {
 		return buserr.New("network", err.Error())
@@ -164,10 +267,12 @@ func serveLive(ctx context.Context, rt *Runtime, cfg *config.Config, flags Parse
 	defer stop()
 	server := &http.Server{
 		Handler: live.NewGateway(live.Options{
-			Root:    cfg.Root(),
-			Open:    bus.OpenOptions{CWD: rt.CWD, Env: env, Profile: flags.Str("profile"), Scope: flags.Str("scope")},
-			Origins: origins,
-			Log:     rt.errOut,
+			Root:     cfg.Root(),
+			Open:     bus.OpenOptions{CWD: rt.CWD, Env: env, Profile: flags.Str("profile"), Scope: flags.Str("scope")},
+			Passes:   passes,
+			Journals: journals,
+			Origins:  origins,
+			Log:      rt.errOut,
 		}),
 		ReadHeaderTimeout: 5 * time.Second,
 		// Shutdown doesn't track WebSockets. The shared context closes them.

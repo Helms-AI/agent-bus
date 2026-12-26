@@ -5,9 +5,9 @@ description: Run Agent Bus on embedded or shared TLS NATS JetStream with scoped 
 status: stable
 tags: [nats, jetstream, backbone, grants, extensions, v2.3]
 generated:
-  by: antigravity/2.8.2
-  at: "2026-12-14T10:28:27Z"
-stale_after: "2027-06-14T10:28:27Z"
+  by: process:engineering
+  at: "2026-12-26T16:15:00Z"
+stale_after: "2027-06-26T16:15:00Z"
 ---
 
 # Agent Bus with NATS JetStream
@@ -98,6 +98,7 @@ Use separate broker identities for the messaging authority and each agent. For t
 | **Extension (`bridge`)** | Tap grants + messaging RPC + identity directory + protocol reader grants | Tap grants + messaging reply/wake + `$KV.<proto-bucket>.versions.*` |
 | **Reactions (`ABREACT_<ns>`)** | `$JS.API.STREAM.INFO.KV_ABREACT_<ns>`, `$JS.API.STREAM.MSG.GET.KV_ABREACT_<ns>`, `$JS.API.DIRECT.GET.KV_ABREACT_<ns>.>`, plus `$KV.ABREACT_<ns>.>` when write-enabled | `<own-inbox-prefix>.>`, `$KV.ABREACT_<ns>.>` |
 | **Extension Supervisor (`ABEXT_*`)** | `ABUS_<ns>` read + 5 `ABEXT_*` KV buckets (`REGISTRY`, `STATE`, `LEASES`, `CHECKPOINT`, `DLQ`) + `OBJ_ABEXT_BLOBS_<ns>` Object Store + `<ns>.ext.ctrl.*.*` (plus `$KV.*`, `$O.*`, and `_INBOX.>` when write-enabled) | `<own-inbox-prefix>.>`, `<ns>.events`, `$KV.ABEXT_REGISTRY_<ns>.>`, plus `<ns>.ext.ctrl.*.*` when write-enabled |
+| **Live Gateway (`ABLIVE_PASSES_<ns>`, `ABLIVE_POS_<ns>`)** | `$JS.API.STREAM.INFO.KV_ABLIVE_PASSES_<ns>`, `$JS.API.STREAM.MSG.GET.KV_ABLIVE_PASSES_<ns>`, `$JS.API.DIRECT.GET.KV_ABLIVE_PASSES_<ns>.>`, `$JS.API.CONSUMER.CREATE.KV_ABLIVE_PASSES_<ns>.>`, `$JS.API.CONSUMER.DELETE.KV_ABLIVE_PASSES_<ns>.>`, plus matching `KV_ABLIVE_POS_<ns>` grants (and `$KV.ABLIVE_PASSES_<ns>.>`, `$KV.ABLIVE_POS_<ns>.>` when write-enabled) via `LiveGatewayGrants` | `<own-inbox-prefix>.>`, `$KV.ABLIVE_PASSES_<ns>.>` |
 
 ### Room reaction permissions
 

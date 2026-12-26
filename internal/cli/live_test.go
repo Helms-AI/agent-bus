@@ -13,6 +13,9 @@ import (
 	"time"
 
 	"github.com/coder/websocket"
+	natsserver "github.com/nats-io/nats-server/v2/server"
+
+	"github.com/Helms-AI/agent-bus/internal/live"
 )
 
 func TestLiveCommands(t *testing.T) {
@@ -107,5 +110,105 @@ func TestLiveCommands(t *testing.T) {
 	}
 	if code, _ := run(t.Context(), io.Discard, "live", "revoke", first.ID); code == ExitOK {
 		t.Fatal("a pass was revoked twice")
+	}
+	if code, _ := run(t.Context(), io.Discard, "live", "list", "--store", "invalid"); code != ExitUsage {
+		t.Fatalf("invalid --store returned %d, want usage error", code)
+	}
+	if code, _ := run(t.Context(), io.Discard, "live", "migrate", "--to", "invalid"); code != ExitUsage {
+		t.Fatalf("invalid live migrate --to returned %d, want usage error", code)
+	}
+}
+
+func TestLiveStoreAutoAndMigrateToNats(t *testing.T) {
+	ns, err := natsserver.NewServer(&natsserver.Options{Host: "127.0.0.1", Port: -1, JetStream: true, StoreDir: t.TempDir()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	go ns.Start()
+	t.Cleanup(ns.Shutdown)
+	if !ns.ReadyForConnections(5 * time.Second) {
+		t.Fatal("nats-server not ready")
+	}
+
+	home := t.TempDir()
+	root := filepath.Join(home, "state")
+	cfgMap := map[string]any{
+		"root":   root,
+		"routes": []string{"nats"},
+		"adapters": map[string]any{
+			"nats": map[string]any{
+				"type":      "nats",
+				"servers":   []string{ns.ClientURL()},
+				"namespace": "livemig",
+				"provision": true,
+			},
+		},
+	}
+	rawCfg, _ := json.Marshal(cfgMap)
+	cfgPath := filepath.Join(home, "config.json")
+	if err := os.WriteFile(cfgPath, rawCfg, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	env := map[string]string{"HOME": home, "AGENT_BUS_ROOT": root, "AGENT_BUS_CONFIG": cfgPath}
+	run := func(out io.Writer, args ...string) (int, string) {
+		var errs bytes.Buffer
+		return Run(t.Context(), args, Runtime{CWD: home, Env: env, Stdout: out, Stderr: &errs, Stdin: strings.NewReader("")}), errs.String()
+	}
+
+	// 1. Create a local pass and local journal entry explicitly using --store local.
+	var localOut bytes.Buffer
+	if code, errs := run(&localOut, "live", "allow", "--store", "local", "--agent", "codex", "--room", "ops", "--json"); code != ExitOK {
+		t.Fatalf("local allow: %d %s", code, errs)
+	}
+	var localPass issuedPass
+	if err := json.Unmarshal(localOut.Bytes(), &localPass); err != nil {
+		t.Fatalf("unmarshal local pass: %v", err)
+	}
+	fj, err := live.OpenFileJournal(root, localPass.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := fj.RecordBatch(t.Context(), []string{"m-1", "m-2"}); err != nil {
+		t.Fatal(err)
+	}
+	_ = fj.Close()
+
+	// 2. Migrate local passes & journals to NATS KV.
+	var migOut bytes.Buffer
+	if code, errs := run(&migOut, "live", "migrate", "--to", "nats", "--json"); code != ExitOK {
+		t.Fatalf("live migrate: %d %s", code, errs)
+	}
+	var migRes live.MigrateResult
+	if err := json.Unmarshal(migOut.Bytes(), &migRes); err != nil {
+		t.Fatalf("unmarshal migrate result: %v (%s)", err, migOut.String())
+	}
+	if migRes.PassesMigrated != 1 || migRes.JournalsMigrated != 1 {
+		t.Fatalf("unexpected migrate result: %+v", migRes)
+	}
+
+	// 3. Re-running migrate is idempotent (skips already migrated entries).
+	var migOut2 bytes.Buffer
+	if code, errs := run(&migOut2, "live", "migrate", "--to", "nats", "--json"); code != ExitOK {
+		t.Fatalf("live migrate 2: %d %s", code, errs)
+	}
+	var migRes2 live.MigrateResult
+	if err := json.Unmarshal(migOut2.Bytes(), &migRes2); err != nil {
+		t.Fatal(err)
+	}
+	if migRes2.PassesMigrated != 0 || migRes2.PassesSkipped != 1 || migRes2.JournalsSkipped != 1 {
+		t.Fatalf("expected idempotent skip on 2nd migrate: %+v", migRes2)
+	}
+
+	// 4. Default --store auto on routes:["nats"] lists the migrated pass from NATS KV.
+	var listOut bytes.Buffer
+	if code, errs := run(&listOut, "live", "list", "--json"); code != ExitOK {
+		t.Fatalf("live list auto: %d %s", code, errs)
+	}
+	var passes []live.Pass
+	if err := json.Unmarshal(listOut.Bytes(), &passes); err != nil {
+		t.Fatal(err)
+	}
+	if len(passes) != 1 || passes[0].ID != localPass.ID {
+		t.Fatalf("expected migrated pass in NATS KV list, got %+v", passes)
 	}
 }

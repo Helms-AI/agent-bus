@@ -4902,6 +4902,7 @@
               "invite gateway",
               "live allow",
               "live list",
+              "live migrate",
               "live renew",
               "live revoke",
               "live serve",
