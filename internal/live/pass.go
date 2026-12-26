@@ -28,24 +28,65 @@ import (
 const (
 	passPrefix  = "abl"
 	passIDBytes = 8
-	// MaxPassLifetime bounds how long a leaked pass can stay useful.
+	// MaxPassLifetime bounds how long a leaked agent pass can stay useful.
 	MaxPassLifetime = 90 * 24 * time.Hour
+	// MaxViewerPassLifetime bounds how long a read-only viewer pass can stay useful.
+	MaxViewerPassLifetime = 30 * 24 * time.Hour
+	// MaxOperatorPassLifetime bounds how long a human operator pass can stay useful.
+	MaxOperatorPassLifetime = 24 * time.Hour
 
 	defaultFileWatchInterval = 50 * time.Millisecond
 )
 
+// PassRole scopes what a live pass may do through the gateway.
+type PassRole string
+
+const (
+	// PassRoleAgent is the default single-connection agent role (max 90d, 4409 takeover).
+	PassRoleAgent PassRole = "agent"
+	// PassRoleViewer is a read-only multi-device observer role (max 30d, never joins room.members).
+	PassRoleViewer PassRole = "viewer"
+	// PassRoleOperator is a verified human operator role (max 24h, multi-device, requires TLS or proxy).
+	PassRoleOperator PassRole = "operator"
+)
+
+// NormalizePassRole validates and canonicalizes a pass role ("agent" | "viewer" | "operator").
+// An empty value defaults to PassRoleAgent for backward compatibility.
+func NormalizePassRole(raw string) (PassRole, error) {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case "", string(PassRoleAgent):
+		return PassRoleAgent, nil
+	case string(PassRoleViewer):
+		return PassRoleViewer, nil
+	case string(PassRoleOperator):
+		return PassRoleOperator, nil
+	default:
+		return "", buserr.New("usage", "pass role must be agent, viewer, or operator")
+	}
+}
+
 var errDenied = buserr.New("unauthorized", "the pass is unknown, expired or revoked")
 
-// Pass describes what one agent may do through the gateway. The secret itself
-// is shown once and only its digest is stored.
+// Pass describes what one agent, viewer, or operator may do through the gateway.
+// The secret itself is shown once and only its digest is stored.
 type Pass struct {
-	ID        string    `json:"id"`
-	Agent     string    `json:"agent"`
-	Rooms     []string  `json:"rooms"`
-	Direct    bool      `json:"direct"`
-	CreatedAt time.Time `json:"created_at"`
-	ExpiresAt time.Time `json:"expires_at"`
-	Epoch     PassEpoch `json:"epoch,omitempty"`
+	ID           string    `json:"id"`
+	Role         PassRole  `json:"role,omitempty"` // empty => PassRoleAgent
+	Agent        string    `json:"agent"`
+	Rooms        []string  `json:"rooms"`
+	Direct       bool      `json:"direct"`
+	ProxySubject string    `json:"proxy_subject,omitempty"` // optional Rule 2 channel-binding
+	CreatedAt    time.Time `json:"created_at"`
+	ExpiresAt    time.Time `json:"expires_at"`
+	Epoch        PassEpoch `json:"epoch,omitempty"`
+}
+
+// EffectiveRole returns the pass's canonical role, defaulting empty to PassRoleAgent.
+func (p Pass) EffectiveRole() PassRole {
+	if p.Role == "" {
+		return PassRoleAgent
+	}
+	return p.Role
 }
 
 type storedPass struct {
@@ -58,10 +99,12 @@ func (p Pass) Allows(room string) bool { return slices.Contains(p.Rooms, room) }
 
 // PassRequest holds the operator's choices for a new pass.
 type PassRequest struct {
-	Agent    string
-	Rooms    []string
-	Direct   bool
-	Lifetime time.Duration
+	Role         PassRole
+	Agent        string
+	Rooms        []string
+	Direct       bool
+	ProxySubject string
+	Lifetime     time.Duration
 }
 
 // FilePassStore keeps one private file per pass, so separate processes can add and
@@ -134,19 +177,36 @@ func validPassID(id string) bool {
 
 func (s *FilePassStore) path(id string) string { return filepath.Join(s.dir, id+".json") }
 
-func checkLifetime(d time.Duration) error {
-	if d <= 0 || d > MaxPassLifetime {
-		return buserr.New("usage", "a pass must last between one second and 90 days")
+func checkLifetimeForRole(role PassRole, d time.Duration) error {
+	maxLife := PolicyForRole(role).MaxLifetime()
+	if d <= 0 || d > maxLife {
+		switch role {
+		case PassRoleOperator:
+			return buserr.New("usage", "an operator pass must last between one second and 24 hours")
+		case PassRoleViewer:
+			return buserr.New("usage", "a viewer pass must last between one second and 30 days")
+		default:
+			return buserr.New("usage", "a pass must last between one second and 90 days")
+		}
 	}
 	return nil
 }
 
 func validatePassRequest(req PassRequest) error {
+	role, err := NormalizePassRole(string(req.Role))
+	if err != nil {
+		return err
+	}
 	if !envelope.AgentRe.MatchString(req.Agent) {
 		return buserr.New("bad_agent", "a pass needs a valid agent name")
 	}
-	if err := checkLifetime(req.Lifetime); err != nil {
+	if err := checkLifetimeForRole(role, req.Lifetime); err != nil {
 		return err
+	}
+	if subject := strings.TrimSpace(req.ProxySubject); subject != "" {
+		if len(subject) > 256 || strings.ContainsAny(subject, "\r\n\x00") {
+			return buserr.New("usage", "invalid proxy subject")
+		}
 	}
 	for _, room := range req.Rooms {
 		if !envelope.RoomRe.MatchString(room) {
@@ -221,11 +281,14 @@ func (s *FilePassStore) load(id string) (storedPass, error) {
 
 // Renew replaces the secret and expiry, incrementing Epoch.
 func (s *FilePassStore) Renew(ctx context.Context, id string, lifetime time.Duration) (Pass, string, error) {
-	if err := checkLifetime(lifetime); err != nil {
-		return Pass{}, "", err
-	}
 	p, err := s.load(id)
 	if err != nil {
+		if lifetime <= 0 || lifetime > MaxPassLifetime {
+			return Pass{}, "", checkLifetimeForRole(PassRoleAgent, lifetime)
+		}
+		return Pass{}, "", err
+	}
+	if err := checkLifetimeForRole(p.EffectiveRole(), lifetime); err != nil {
 		return Pass{}, "", err
 	}
 	p.Epoch++

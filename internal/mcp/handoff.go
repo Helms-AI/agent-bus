@@ -46,13 +46,13 @@ var operatorGuides = map[string]handoffGuide{
 		MCP:          "Use invite_status to check a guest after they join.",
 	},
 	"live serve": {
-		Usage:        "agent-bus live serve [--listen HOST:PORT] [--tls-cert PEM --tls-key PEM | --behind-proxy] [--allow-origin HOST]",
-		Prerequisite: "Run on the bus host in a separate supervised process. Keep the listener on loopback or behind TLS. Create one pass for each agent first.",
+		Usage:        "agent-bus live serve [--listen HOST:PORT] [--tls-cert PEM --tls-key PEM | --behind-proxy] [--trust-proxy-cidr CIDR] [--proxy-user-header HEADER] [--allow-origin HOST]",
+		Prerequisite: "Run on the bus host in a separate supervised process. Keep the listener on loopback or behind TLS. Create one pass for each agent, viewer, or operator first.",
 		MCP:          "Use room_members to check which connected agents joined a room.",
 	},
 	"live allow": {
-		Usage:        "agent-bus live allow --agent ID --room ROOM[,ROOM] [--direct] [--ttl 24h]",
-		Prerequisite: "Choose the fewest rooms the agent needs. The pass is shown once. Give it to the agent through a private channel, never in a chat.",
+		Usage:        "agent-bus live allow --agent ID --room ROOM[,ROOM] [--role agent|viewer|operator] [--proxy-subject USER] [--direct] [--ttl 24h]",
+		Prerequisite: "Choose the narrowest role and fewest rooms needed. The pass is shown once. Give it through a private channel, never in a chat.",
 		MCP:          "Use room_invite to admit the agent to a private room after its first connection.",
 	},
 	"live list": {

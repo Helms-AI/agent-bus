@@ -50,6 +50,11 @@ func TestLiveCommands(t *testing.T) {
 		{"live", "serve", "--listen", "0.0.0.0:0"},
 		{"live", "serve", "--tls-cert", "cert.pem"},
 		{"live", "serve", "--allow-origin", "*"},
+		{"live", "serve", "--proxy-user-header", "X-Forwarded-User"},
+		{"live", "serve", "--behind-proxy", "--proxy-user-header", "X-Forwarded-User"},
+		{"live", "serve", "--behind-proxy", "--trust-proxy-cidr", "not-a-cidr"},
+		{"live", "allow", "--agent", "codex", "--room", "ops", "--role", "superadmin"},
+		{"live", "allow", "--agent", "codex", "--room", "ops", "--role", "operator", "--ttl", "48h"},
 	} {
 		if code, _ := run(t.Context(), io.Discard, args...); code != ExitUsage {
 			t.Errorf("%v returned %d, want a usage error", args, code)
@@ -116,6 +121,23 @@ func TestLiveCommands(t *testing.T) {
 	}
 	if code, _ := run(t.Context(), io.Discard, "live", "migrate", "--to", "invalid"); code != ExitUsage {
 		t.Fatalf("invalid live migrate --to returned %d, want usage error", code)
+	}
+
+	// Scoped roles and Rule 2 --proxy-subject round-trip cleanly through allow and list.
+	opIssued := issue("live", "allow", "--agent", "casey", "--role", "operator", "--room", "ops", "--proxy-subject", "casey@example.com", "--ttl", "12h", "--json")
+	if opIssued.Role != live.PassRoleOperator || opIssued.ProxySubject != "casey@example.com" {
+		t.Fatalf("unexpected operator pass: %+v", opIssued.Pass)
+	}
+	viewerIssued := issue("live", "allow", "--agent", "obs", "--role", "viewer", "--room", "ops", "--ttl", "72h", "--json")
+	if viewerIssued.Role != live.PassRoleViewer {
+		t.Fatalf("unexpected viewer pass: %+v", viewerIssued.Pass)
+	}
+	var roleList bytes.Buffer
+	if code, errs := run(t.Context(), &roleList, "live", "list"); code != ExitOK {
+		t.Fatalf("live list roles: %d %s", code, errs)
+	}
+	if !strings.Contains(roleList.String(), "role=operator") || !strings.Contains(roleList.String(), "proxy_subject=casey@example.com") || !strings.Contains(roleList.String(), "role=viewer") {
+		t.Fatalf("expected role and proxy_subject in plain list output, got:\n%s", roleList.String())
 	}
 }
 

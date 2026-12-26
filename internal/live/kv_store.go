@@ -77,14 +77,17 @@ func (s *KVPassStore) Create(ctx context.Context, req PassRequest) (Pass, string
 }
 
 func (s *KVPassStore) Renew(ctx context.Context, id string, lifetime time.Duration) (Pass, string, error) {
-	if err := checkLifetime(lifetime); err != nil {
-		return Pass{}, "", err
-	}
 	if !validPassID(id) {
+		if lifetime <= 0 || lifetime > MaxPassLifetime {
+			return Pass{}, "", checkLifetimeForRole(PassRoleAgent, lifetime)
+		}
 		return Pass{}, "", errDenied
 	}
 	entry, err := s.kv.Get(id)
 	if errors.Is(err, nats.ErrKeyNotFound) {
+		if lifetime <= 0 || lifetime > MaxPassLifetime {
+			return Pass{}, "", checkLifetimeForRole(PassRoleAgent, lifetime)
+		}
 		return Pass{}, "", errDenied
 	}
 	if err != nil {
@@ -93,6 +96,9 @@ func (s *KVPassStore) Renew(ctx context.Context, id string, lifetime time.Durati
 	var sp storedPass
 	if err := json.Unmarshal(entry.Value(), &sp); err != nil || sp.ID != id {
 		return Pass{}, "", errDenied
+	}
+	if err := checkLifetimeForRole(sp.EffectiveRole(), lifetime); err != nil {
+		return Pass{}, "", err
 	}
 	sp.Epoch++
 	sp.ExpiresAt = s.now().UTC().Add(lifetime)
@@ -246,6 +252,10 @@ func newPassFromRequest(req PassRequest, now time.Time) (Pass, error) {
 	if !validAgentAndRooms(req) {
 		return Pass{}, validatePassRequest(req)
 	}
+	role, err := NormalizePassRole(string(req.Role))
+	if err != nil {
+		return Pass{}, err
+	}
 	rooms := slices.Compact(slices.Sorted(slices.Values(req.Rooms)))
 	if rooms == nil {
 		rooms = []string{}
@@ -255,12 +265,14 @@ func newPassFromRequest(req PassRequest, now time.Time) (Pass, error) {
 		return Pass{}, err
 	}
 	return Pass{
-		ID:        hex.EncodeToString(id),
-		Agent:     req.Agent,
-		Rooms:     rooms,
-		Direct:    req.Direct,
-		CreatedAt: now,
-		ExpiresAt: now.Add(req.Lifetime),
-		Epoch:     0,
+		ID:           hex.EncodeToString(id),
+		Role:         role,
+		Agent:        req.Agent,
+		Rooms:        rooms,
+		Direct:       req.Direct,
+		ProxySubject: strings.TrimSpace(req.ProxySubject),
+		CreatedAt:    now,
+		ExpiresAt:    now.Add(req.Lifetime),
+		Epoch:        0,
 	}, nil
 }
