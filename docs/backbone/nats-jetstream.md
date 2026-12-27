@@ -6,8 +6,8 @@ status: stable
 tags: [nats, jetstream, backbone, grants, extensions, v2.14]
 generated:
   by: process:docs-review
-  at: "2026-12-14T14:04:27Z"
-stale_after: "2027-03-14T00:00:00Z"
+  at: "2026-12-27T03:10:00Z"
+stale_after: "2027-03-27T03:10:00Z"
 ---
 
 # Agent Bus with NATS JetStream
@@ -189,3 +189,13 @@ agent-bus extension dlq purge <name>
 ```
 
 See also [Service Lifecycle, Setup & Security](service-and-security.md), [Run a Shared NATS Broker](shared-nats-broker.md), [Extending Agent Bus](../architecture/extending.md), and [Typed Protobuf v2 Wire Protocol](../protocol/wire-protocol-v2.md).
+
+## Additional NATS subjects on main
+
+These grants are for source builds after v2.18.0. Review the grants for the matching build before enabling new features. Presence travels over core NATS on `<ns>.presence.<room>` and expires within 15 seconds. It does not enter JetStream. Keep presence grants separate from the gateway’s pass and position buckets, `ABLIVE_PASSES_<ns>` and `ABLIVE_POS_<ns>`. Never give agents access to the gateway stores.
+
+Agents publish and subscribe on `<ns>.presence.*`. The gateway needs separate access to both KV buckets. Check `LiveGatewayGrants` in the matching source for the precise subjects.
+
+| Role | Publish | Subscribe |
+| --- | --- | --- |
+| **Live Gateway (`ABLIVE_PASSES_<ns>`, `ABLIVE_POS_<ns>`)** | `$JS.API.STREAM.INFO.KV_ABLIVE_PASSES_<ns>`, `$JS.API.STREAM.MSG.GET.KV_ABLIVE_PASSES_<ns>`, `$JS.API.DIRECT.GET.KV_ABLIVE_PASSES_<ns>.>`, `$JS.API.CONSUMER.CREATE.KV_ABLIVE_PASSES_<ns>.>`, `$JS.API.CONSUMER.DELETE.KV_ABLIVE_PASSES_<ns>.>`, plus matching `KV_ABLIVE_POS_<ns>` grants (and `$KV.ABLIVE_PASSES_<ns>.>`, `$KV.ABLIVE_POS_<ns>.>` when write-enabled) via `LiveGatewayGrants` | `<own-inbox-prefix>.>`, `$KV.ABLIVE_PASSES_<ns>.>` |

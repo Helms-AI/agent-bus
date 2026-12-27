@@ -62,6 +62,29 @@ describe('public interface parity', () => {
   const packageName = sdk.match(/name: '([^']+)'/)?.[1];
   if (!packageName) throw new Error('Missing operator SDK package name');
 
+  const release = process.env.DOCS_RELEASE_TAG;
+  if (release) {
+    it('matches the installed MCP catalog to the signed release tag, excluding source-only tools', () => {
+      expect(release).toMatch(/^v\d+\.\d+\.\d+$/);
+      const raw = execFileSync('git', ['show', release + ':operations.spec.json'], { cwd: '..', encoding: 'utf8' });
+      const manifest: unknown = JSON.parse(raw);
+      if (!manifest || typeof manifest !== 'object' || !('operations' in manifest) || !Array.isArray(manifest.operations)) {
+        throw new Error('Missing tagged operation list');
+      }
+      const names = manifest.operations.map((op: unknown): string => {
+        if (!op || typeof op !== 'object' || !('mcp' in op) || !op.mcp || typeof op.mcp !== 'object' ||
+            !('name' in op.mcp) || typeof op.mcp.name !== 'string') throw new Error('Invalid tagged MCP tool');
+        return op.mcp.name;
+      });
+      const rows = reference.split('| Category |')[1]?.split('\n\n')[0] ?? '';
+      const installed = rows.split('\n').filter(row => row.startsWith('| **') && !row.startsWith('| **Source only'))
+        .flatMap(row => Array.from(row.replace(/\([^()]*\)/g, '').matchAll(/`([^`]+)`/g), match => match[1]));
+      expect(installed.sort()).toEqual(names.sort());
+      expect(reference).toContain(`${release} exposes ${names.length} tools`);
+      expect(reference).toContain(`${names.length} released MCP tools`);
+    });
+  }
+
   it('keeps the Go build and thin plugin distinct from the published release ledger', () => {
     for (const source of [root, pkg, forge, plugin, claude, codex, antigravity, spi, __PLUGIN_META__]) {
       expect(source.version).toBe(site.version);
@@ -128,10 +151,13 @@ describe('public interface parity', () => {
   }, 15000);
 
   it('keeps the homepage catalog in sync with the runtime-checked reference', () => {
-    const totals = reference.match(/(\d+) in-process MCP tools, (\d+) subscribable resources, (\d+) URI templates/);
+    const totals = reference.match(/(\d+) released MCP tools, (\d+) subscribable resources, (\d+) URI templates/);
     if (!totals) throw new Error('Missing MCP catalog counts');
     const [, toolCount, resources, templates] = totals;
     const summary = site.capabilities.find(({ kind }) => kind === 'mcp')?.summary;
+    const source = reference.match(/(\d+) live tools/);
+    if (!source) throw new Error('Missing source catalog count');
+    expect(summary).toContain(`for ${source[1]} tools`);
     expect(summary).toContain(`${toolCount} tools, ${resources} subscribable resources and ${templates} URI templates`);
   });
 

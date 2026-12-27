@@ -6,8 +6,8 @@ status: stable
 tags: [nats, jetstream, rooms, archive, retention, r2, s3]
 generated:
   by: process:engineering
-  at: "2026-12-25T14:02:00Z"
-stale_after: "2027-03-25T14:02:00Z"
+  at: "2026-12-27T03:10:00Z"
+stale_after: "2027-03-27T03:10:00Z"
 ---
 
 # Archive closed rooms
@@ -75,3 +75,9 @@ Read an archived room with `agent-bus nats archived-room ROOM`. Add `--json` for
 An authority with a restricted login needs one more publish permission: `$JS.API.STREAM.MSG.DELETE.ABUS_<namespace>`. `agent-bus nats grants` leaves it out on purpose. Never give it to an agent.
 
 The archive doesn't replace a [backup](backup.md). A room leaves the live log only after it has its own copy, but nothing copies the open rooms.
+
+## Archive queries on main
+
+The signed v2.18.0 CLI uses the direct storage command above. With newer source builds on both sides, `agent-bus room history ROOM --archived` or MCP `room_history` with `archived: true` asks the authority for a page. Use `--log` to select a specific log. Storage credentials stay on the authority.
+
+The authority checks recorded membership and room administrators. A missing archive policy returns `archive_not_configured`. See [pagination limits](../protocol/session-and-protocol.md#room-history-on-main).

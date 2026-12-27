@@ -6,8 +6,8 @@ status: stable
 tags: [service, setup, security, secrets, updater, doctor, hooks, v2.14]
 generated:
   by: antigravity/2.3.0
-  at: "2026-12-25T14:02:00Z"
-stale_after: "2027-03-25T14:02:00Z"
+  at: "2026-12-27T03:10:00Z"
+stale_after: "2027-03-27T03:10:00Z"
 ---
 
 # Service Lifecycle, Setup & Security
@@ -178,3 +178,7 @@ Security and reliability invariants:
 - **Safe atomic swap + rollback:** Extracts into `<root>/updates/`, runs a preflight `--version --json` check, drains active service barriers, atomically swaps the binary, verifies service health for a 15-second grace window (`defaultHealthGrace`), and rolls back automatically if health checks fail.
 
 See also [NATS JetStream Backbone](nats-jetstream.md), [Go v2 Runtime Architecture](../architecture/go-runtime-rfc.md), [Session Names, Operators & Shared Protocol](../protocol/session-and-protocol.md), and [CLI, MCP & Slash Commands Reference](../reference/cli-and-mcp.md).
+
+## Invitation checks on main
+
+After v2.18.0, enrollment grants, standing rules and private room invitations can record their issuer in `issued_by`. Redemption checks the issuer’s authority again. If the issuer’s device key is revoked or the issuer loses the required approver or room administrator role, redemption can fail with `inviter_revoked`. Older records without issuer information retain their legacy behavior. The [two-phase store](../protocol/storage-and-permissions.md) coordinates concurrent claims. A public connection file still grants no access.

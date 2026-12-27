@@ -19,6 +19,7 @@ message Room {
   optional string archived_at = 9;
   int64 created_unix_ns = 10;
   int64 archived_unix_ns = 11;
+  uint32 replay_on_join = 12;
 }
 
 // RoomMember tracks a member or invitee of a room.
@@ -35,6 +36,7 @@ message RoomUpdateChanges {
   optional string subject = 3;
   bool replace_refs = 4;
   repeated string refs = 5;
+  optional uint32 replay_on_join = 6;
 }
 
 // MemberChange records a single room membership state transition.

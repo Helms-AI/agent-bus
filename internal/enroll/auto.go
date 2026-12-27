@@ -1,6 +1,7 @@
 package enroll
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -31,12 +32,75 @@ var (
 		"agent": {}, "identity": {}, "adapters": {}, "role": {},
 		"may_send": {}, "ticket_pattern": {}, "channel": {},
 		"max_age_s": {}, "max_per_day": {}, "max_total_per_day": {}, "expires": {},
+		"issued_by": {},
 	}
 	sourceRe       = regexp.MustCompile(`^[a-z][a-z0-9._-]{0,31}$`)
 	authIDRe       = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9:._@+-]{0,127}$`)
 	agentPatternRe = regexp.MustCompile(`^[A-Za-z0-9*][A-Za-z0-9_.*-]{0,63}$`)
 	hasAlphaNumRe  = regexp.MustCompile(`[A-Za-z0-9]`)
+	deviceKeyFPRe  = regexp.MustCompile(`^[0-9a-f]{64}$`)
 )
+
+// IssuerProof records the issuing actor and their Ed25519 device key SHA-256 hex fingerprint
+// so redemption paths can re-verify issuer authority at redemption time.
+type IssuerProof struct {
+	Actor       string `json:"actor"`
+	DeviceKeyFP string `json:"device_key_fp"` // SHA-256 hex of issuer's Ed25519 device key
+}
+
+// IssuerAuthorityCheck verifies at redemption time that the issuer of a rule, grant,
+// or invite is still authorized and that their device key has not been revoked.
+type IssuerAuthorityCheck interface {
+	VerifyIssuer(ctx context.Context, proof IssuerProof) error
+}
+
+// ParseIssuerProof validates a raw map into an *IssuerProof.
+func ParseIssuerProof(raw any) (*IssuerProof, error) {
+	if raw == nil {
+		return nil, nil
+	}
+	switch v := raw.(type) {
+	case IssuerProof:
+		cp := v
+		if err := ValidateIssuerProof(&cp); err != nil {
+			return nil, err
+		}
+		return &cp, nil
+	case *IssuerProof:
+		if v == nil {
+			return nil, nil
+		}
+		cp := *v
+		if err := ValidateIssuerProof(&cp); err != nil {
+			return nil, err
+		}
+		return &cp, nil
+	case map[string]any:
+		actor, _ := v["actor"].(string)
+		fp, _ := v["device_key_fp"].(string)
+		p := &IssuerProof{Actor: actor, DeviceKeyFP: fp}
+		if err := ValidateIssuerProof(p); err != nil {
+			return nil, err
+		}
+		return p, nil
+	default:
+		return nil, fmt.Errorf("issued_by must be { actor, device_key_fp }")
+	}
+}
+
+// ValidateIssuerProof verifies that actor and device_key_fp are well-formed.
+func ValidateIssuerProof(p *IssuerProof) error {
+	if p == nil {
+		return nil
+	}
+	if !envelope.AgentRe.MatchString(p.Actor) {
+		return fmt.Errorf("issued_by.actor must be a valid agent id")
+	}
+	if !deviceKeyFPRe.MatchString(p.DeviceKeyFP) {
+		return fmt.Errorf("issued_by.device_key_fp must be a 64-character lowercase hex SHA-256 fingerprint")
+	}
+	return nil
+}
 
 // AuthIdentity represents an authenticated external approver identity ({ source, id }).
 type AuthIdentity struct {
@@ -59,6 +123,7 @@ type NormalizedRule struct {
 	MaxPerDay       int            `json:"max_per_day"`
 	MaxTotalPerDay  int            `json:"max_total_per_day"`
 	ExpiresUnixNano *int64         `json:"expires,omitempty"`
+	IssuedBy        *IssuerProof   `json:"issued_by,omitempty"`
 }
 
 // OutstandingGrant tracks a standing-approval single live grant per agent.
@@ -249,6 +314,11 @@ func ValidateRule(rule map[string]any, idx int, now time.Time) error {
 			return badRule(idx, fmt.Sprintf("expires is more than %d days away: a standing approval should be renewed, not forgotten", MaxExpiresDays))
 		}
 	}
+	if ibRaw, exists := rule["issued_by"]; exists && ibRaw != nil {
+		if _, err := ParseIssuerProof(ibRaw); err != nil {
+			return badRule(idx, err.Error())
+		}
+	}
 	return nil
 }
 
@@ -358,6 +428,7 @@ func NormalizeRule(rule map[string]any, index int) NormalizedRule {
 			expNano = &u
 		}
 	}
+	issuedBy, _ := ParseIssuerProof(rule["issued_by"])
 	return NormalizedRule{
 		Index:           index,
 		ID:              ruleID,
@@ -372,6 +443,7 @@ func NormalizeRule(rule map[string]any, index int) NormalizedRule {
 		MaxPerDay:       maxPerDay,
 		MaxTotalPerDay:  maxTotal,
 		ExpiresUnixNano: expNano,
+		IssuedBy:        issuedBy,
 	}
 }
 
@@ -675,6 +747,52 @@ func (a *AutoState) RecentAttempts(n int) []map[string]any {
 		n = 200
 	}
 	return a.tailLines("attempts.jsonl", n)
+}
+
+// RevokeDeviceKey durably marks an issuer's device key fingerprint as revoked so standing
+// rules and unspent grants stamped with that key fail redemption with inviter_revoked.
+func (a *AutoState) RevokeDeviceKey(deviceKeyFP string) error {
+	fp := strings.ToLower(strings.TrimSpace(deviceKeyFP))
+	if !deviceKeyFPRe.MatchString(fp) {
+		return buserr.New("bad_key", "device_key_fp must be a 64-character lowercase hex SHA-256 fingerprint")
+	}
+	dir := filepath.Join(a.Dir, "revoked_keys")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return err
+	}
+	p := filepath.Join(dir, fp)
+	fd, err := os.OpenFile(p, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	if err == nil {
+		_, _ = fd.WriteString(a.Now().UTC().Format(time.RFC3339Nano) + "\n")
+		_ = fd.Close()
+		return nil
+	}
+	if os.IsExist(err) {
+		return nil
+	}
+	return err
+}
+
+// IsDeviceKeyRevoked reports whether deviceKeyFP has been revoked in AutoState.
+func (a *AutoState) IsDeviceKeyRevoked(deviceKeyFP string) bool {
+	fp := strings.ToLower(strings.TrimSpace(deviceKeyFP))
+	if !deviceKeyFPRe.MatchString(fp) {
+		return false
+	}
+	_, err := os.Stat(filepath.Join(a.Dir, "revoked_keys", fp))
+	return err == nil
+}
+
+// StampRuleIssuer attaches an IssuerProof to a raw standing-approval rule map.
+func StampRuleIssuer(rule map[string]any, proof IssuerProof) error {
+	if err := ValidateIssuerProof(&proof); err != nil {
+		return buserr.New("bad_config", err.Error())
+	}
+	rule["issued_by"] = map[string]any{
+		"actor":         proof.Actor,
+		"device_key_fp": proof.DeviceKeyFP,
+	}
+	return nil
 }
 
 // RuleTemplate builds and validates a starter `registry.auto_approve` rule.

@@ -6,8 +6,8 @@ status: stable
 tags: [web-ui, architecture, security, deployment, sse, mcp]
 generated:
   by: process:website
-  at: "2026-12-25T14:02:00Z"
-stale_after: "2027-03-25T14:02:00Z"
+  at: "2026-12-27T03:10:00Z"
+stale_after: "2027-03-27T03:10:00Z"
 ---
 
 # Portable Web UI (`ui/`)
@@ -257,3 +257,9 @@ Keep the console on loopback unless an authenticating reverse proxy controls acc
 - [NATS JetStream Backbone](../backbone/nats-jetstream.md) — Shared broker topology and wiretap configuration
 - [Session Identity & Signed Protocol](../protocol/session-and-protocol.md) — Human operator vs agent identity and viewing presence
 - [CLI & MCP Reference](../reference/cli-and-mcp.md) — Underlying read/write commands and MCP tools
+
+## Console changes on main
+
+The following changes postdate the v2.18.0 image. The browser starts with an SSE `snapshot` and applies incremental `delta` events. Reconnect with `Last-Event-ID`. A client outside the retained event window needs a fresh snapshot. Slow consumers can receive a replacement snapshot instead of every intermediate event.
+
+Each tab remembers its selected profile in `sessionStorage`. A Unix operator can set `AGENT_BUS_UI_PROFILES_FILE` to a JSON file such as `{"profiles":["east","west"],"default":"east"}` and send `SIGHUP` to reload it. Check the active profile before sending. Invalid replacements leave the previous configuration in effect.

@@ -162,6 +162,10 @@ func strictSafeInt(v any) (int, bool) {
 		return x, true
 	case int64:
 		return int(x), true
+	case uint64:
+		if x <= 9007199254740991 {
+			return int(x), true
+		}
 	case float64:
 		if math.Trunc(x) == x && math.Abs(x) <= 9007199254740991 {
 			return int(x), true

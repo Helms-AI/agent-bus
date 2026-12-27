@@ -1,5 +1,6 @@
 import type { WakeView } from '../../server/wake';
 import type { NamespaceDirectory } from '../../server/namespaces';
+import { isUiDeltaEvent } from '../domain/delta';
 import { CONNECTION_ID, isNamespaceDirectory } from '../domain/namespaces';
 import type {
   ConfigExplainRow,
@@ -9,6 +10,7 @@ import type {
   ExtensionLogsPayload,
   NatsTopology,
   RoomRecord,
+  UiDeltaEvent,
   UiSnapshot,
 } from '../domain/types';
 
@@ -19,7 +21,9 @@ import type {
  */
 
 export interface StreamHandlers {
-  readonly onSnapshot: (snapshot: UiSnapshot) => void;
+  readonly onSnapshot: (snapshot: UiSnapshot, seq: number) => void;
+  readonly onDelta?: (delta: UiDeltaEvent, seq: number) => void;
+  readonly onSequenceGap?: (expected: number, received: number) => void;
   readonly onStateChange: (state: ConnectionState['status'], attempt: number, reason: string | null) => void;
 }
 
@@ -246,7 +250,44 @@ export class BusApiClient {
         }
         lastSeenAt = Date.now();
         lastEventId = id;
-        handlers.onSnapshot(snapshot);
+        handlers.onSnapshot(snapshot, id);
+        if (!received && source === es) {
+          received = true;
+          attempt = 0;
+          handlers.onStateChange('connected', 0, null);
+        }
+      });
+
+      es.addEventListener('delta', (evt) => {
+        if (source !== es || !(evt instanceof MessageEvent) || typeof evt.data !== 'string') return;
+        const id = Number(evt.lastEventId);
+        if (!Number.isSafeInteger(id) || id <= 0) return;
+        if (received && id <= lastEventId) return;
+        let parsed: unknown;
+        try {
+          parsed = JSON.parse(evt.data);
+        } catch {
+          scheduleReconnect('invalid delta');
+          return;
+        }
+        if (!isUiDeltaEvent(parsed)) {
+          scheduleReconnect('invalid delta');
+          return;
+        }
+        if (lastEventId <= 0 || id !== lastEventId + 1) {
+          handlers.onSequenceGap?.(lastEventId + 1, id);
+          lastEventId = 0;
+          scheduleReconnect('sequence gap');
+          return;
+        }
+        if (parsed.kind === 'status_patch' && this.connectionId !== undefined
+          && parsed.status.connectionId !== undefined && this.connectionId !== parsed.status.connectionId) {
+          scheduleReconnect('mismatched connection');
+          return;
+        }
+        lastSeenAt = Date.now();
+        lastEventId = id;
+        handlers.onDelta?.(parsed, id);
         if (!received && source === es) {
           received = true;
           attempt = 0;

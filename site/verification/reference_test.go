@@ -195,7 +195,7 @@ func checkCLIHelp(t *testing.T, doc string, rows []referenceRow) {
 	commands := make(map[string]string)
 	for _, row := range rows {
 		for _, name := range code.FindAllStringSubmatch(row.label, -1) {
-			commands[name[1]] = row.details
+			commands[name[1]] += "\n" + row.details
 		}
 	}
 	var help strings.Builder

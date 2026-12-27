@@ -48,6 +48,22 @@ type MintableAdapter interface {
 // AdapterFactory instantiates an adapter on the requester machine before local config exists.
 type AdapterFactory func(name, adapterType, agent string) (adapters.Adapter, error)
 
+// EnrollGrant captures the signed header fields of an enrollment grant,
+// including optional IssuedBy provenance for redemption-time authority checks.
+type EnrollGrant struct {
+	V           int          `json:"v"`
+	GrantID     string       `json:"grant_id"`
+	RequestID   string       `json:"request_id"`
+	Agent       string       `json:"agent"`
+	Approver    string       `json:"approver"`
+	ApproverKey string       `json:"approver_key"`
+	Fingerprint string       `json:"fingerprint"`
+	IssuedAt    string       `json:"issued_at"`
+	ExpiresAt   string       `json:"expires_at"`
+	Adapters    []string     `json:"adapters"`
+	IssuedBy    *IssuerProof `json:"issued_by,omitempty"`
+}
+
 // Options configures an Enroller instance.
 type Options struct {
 	Router         *router.Router
@@ -63,6 +79,8 @@ type Options struct {
 	Ephemeral      func() (*crypto.X25519KeyPair, error)
 	AdapterFactory AdapterFactory
 	ApproverKeys   map[string][]string
+	SpendStore     SpendStore
+	IssuerCheck    IssuerAuthorityCheck
 }
 
 // LastNoticeInfo records metadata from a short out-of-band `grant_posted` notice.
@@ -83,6 +101,8 @@ type Enroller struct {
 	projectFiles   []string
 	dir            string
 	auto           *AutoState
+	spendStore     SpendStore
+	issuerCheck    IssuerAuthorityCheck
 	now            func() time.Time
 	newID          func() string
 	generateKeys   func() (*crypto.X25519KeyPair, error)
@@ -125,6 +145,10 @@ func New(opts Options) (*Enroller, error) {
 		return nil, buserr.New("bad_config", "enroller requires StateDir or FileState")
 	}
 	dir := filepath.Join(stateDir, "enroll")
+	spendStore := opts.SpendStore
+	if spendStore == nil {
+		spendStore = NewFileSpendStore(filepath.Join(dir, "spends"), nowFn)
+	}
 	return &Enroller{
 		router:         opts.Router,
 		store:          opts.Store,
@@ -134,6 +158,8 @@ func New(opts Options) (*Enroller, error) {
 		projectFiles:   slices.Clone(opts.ProjectFiles),
 		dir:            dir,
 		auto:           NewAutoState(filepath.Join(dir, "auto"), nowFn),
+		spendStore:     spendStore,
+		issuerCheck:    opts.IssuerCheck,
 		now:            nowFn,
 		newID:          newIDFn,
 		generateKeys:   genKeysFn,
@@ -141,6 +167,92 @@ func New(opts Options) (*Enroller, error) {
 		adapterFactory: opts.AdapterFactory,
 		approverKeys:   opts.ApproverKeys,
 	}, nil
+}
+
+// SpendStore returns the active two-phase SpendStore used by this Enroller.
+func (e *Enroller) SpendStore() SpendStore {
+	return e.spendStore
+}
+
+// RevokeDeviceKey marks an issuer's Ed25519 device key fingerprint as revoked so
+// standing rules and unspent grants issued by that key fail redemption with inviter_revoked.
+func (e *Enroller) RevokeDeviceKey(deviceKeyFP string) error {
+	return e.auto.RevokeDeviceKey(deviceKeyFP)
+}
+
+func (e *Enroller) issuerProofFor(actor, fallbackKeyHex string) *IssuerProof {
+	if !envelope.AgentRe.MatchString(actor) {
+		return nil
+	}
+	fp := ""
+	if e.router != nil && e.router.Identity != nil && deviceKeyFPRe.MatchString(e.router.Identity.Device) {
+		fp = e.router.Identity.Device
+	} else if fallbackKeyHex != "" {
+		sum := sha256.Sum256([]byte(fallbackKeyHex))
+		fp = hex.EncodeToString(sum[:])
+	}
+	if !deviceKeyFPRe.MatchString(fp) {
+		return nil
+	}
+	return &IssuerProof{
+		Actor:       actor,
+		DeviceKeyFP: fp,
+	}
+}
+
+func (e *Enroller) isDeviceKeyRevoked(fp string) bool {
+	norm := strings.ToLower(strings.TrimSpace(fp))
+	if !deviceKeyFPRe.MatchString(norm) {
+		return false
+	}
+	if e.auto != nil && e.auto.IsDeviceKeyRevoked(norm) {
+		return true
+	}
+	if e.router == nil || e.router.RawConfig == nil {
+		return false
+	}
+	for _, section := range []string{"enroll", "registry"} {
+		if m, _ := e.router.RawConfig[section].(map[string]any); m != nil {
+			for _, candidate := range toAnySliceStrings(m["revoked_device_keys"]) {
+				if strings.EqualFold(strings.TrimSpace(candidate), norm) {
+					return true
+				}
+			}
+		}
+	}
+	return false
+}
+
+// verifyIssuerAuthority double-checks at redemption time whether the issuer of a rule
+// or grant is still authorized and whether their device key has been revoked.
+// Nil proofs pass under legacy mode for backward compatibility.
+func (e *Enroller) verifyIssuerAuthority(ctx context.Context, proof *IssuerProof) error {
+	if proof == nil {
+		return nil
+	}
+	if err := ValidateIssuerProof(proof); err != nil {
+		return buserr.New("inviter_revoked", "issuer proof is invalid: "+err.Error())
+	}
+	if e.isDeviceKeyRevoked(proof.DeviceKeyFP) {
+		return buserr.New("inviter_revoked", fmt.Sprintf("issuer %s device key has been revoked", proof.Actor))
+	}
+	if e.router != nil && e.router.RawConfig != nil {
+		if reg, _ := e.router.RawConfig["registry"].(map[string]any); reg != nil {
+			approvers := toAnySliceStrings(reg["approvers"])
+			if len(approvers) > 0 && !slices.Contains(approvers, proof.Actor) {
+				return buserr.New("inviter_revoked", fmt.Sprintf("issuer %s is no longer an authorized approver", proof.Actor))
+			}
+		}
+	}
+	if e.issuerCheck != nil {
+		if err := e.issuerCheck.VerifyIssuer(ctx, *proof); err != nil {
+			if buserr.HasCode(err, "inviter_revoked") {
+				return err
+			}
+			return buserr.Wrap("inviter_revoked", fmt.Sprintf("issuer %s authority check failed: %v", proof.Actor, err), err)
+		}
+	}
+	return nil
 }
 
 // NoticeOf returns parsed metadata if envelope is an out-of-band `grant_posted` wakeup notice.
@@ -1004,18 +1116,20 @@ func (e *Enroller) approveLocked(ctx context.Context, typed string, preReq *Open
 		return nil, err
 	}
 
-	headerBytes, _ := json.Marshal(map[string]any{
-		"v":            2,
-		"grant_id":     grantID,
-		"request_id":   req.ID,
-		"agent":        agent,
-		"approver":     self,
-		"approver_key": signingKP.PublicHex,
-		"fingerprint":  req.Hash,
-		"issued_at":    issuedISO,
-		"expires_at":   expiresISO,
-		"adapters":     names,
-	})
+	grantHeader := EnrollGrant{
+		V:           2,
+		GrantID:     grantID,
+		RequestID:   req.ID,
+		Agent:       agent,
+		Approver:    self,
+		ApproverKey: signingKP.PublicHex,
+		Fingerprint: req.Hash,
+		IssuedAt:    issuedISO,
+		ExpiresAt:   expiresISO,
+		Adapters:    names,
+		IssuedBy:    e.issuerProofFor(self, signingKP.PublicHex),
+	}
+	headerBytes, _ := json.Marshal(grantHeader)
 	header := string(headerBytes)
 
 	regSelfView := selfEntry
@@ -1390,6 +1504,9 @@ func (e *Enroller) AutoApprove(ctx context.Context, opts AutoApproveOptions) (ma
 	if err != nil {
 		return fail(err)
 	}
+	if err := e.verifyIssuerAuthority(ctx, rule.IssuedBy); err != nil {
+		return fail(err)
+	}
 
 	approvers := []string{}
 	if reg != nil {
@@ -1444,6 +1561,11 @@ func (e *Enroller) AutoApprove(ctx context.Context, opts AutoApproveOptions) (ma
 	if rule.Role != nil {
 		role = *rule.Role
 	}
+	spendReceipt, spendErr := e.spendStore.ClaimOnce(ctx, "request:"+req.Hash, req.Agent)
+	if spendErr != nil {
+		e.auto.Release(handles)
+		return fail(spendErr)
+	}
 	res, err := e.approveLocked(ctx, "", req, &autoApprovalTag{Rule: rule.Index, RuleID: rule.ID, Identity: who}, ApproveOptions{
 		Adapters:     useAdapters,
 		Role:         role,
@@ -1453,6 +1575,11 @@ func (e *Enroller) AutoApprove(ctx context.Context, opts AutoApproveOptions) (ma
 		MaxBlobBytes: opts.MaxBlobBytes,
 	})
 	if err != nil {
+		_ = e.spendStore.Abort(ctx, spendReceipt)
+		e.auto.Release(handles)
+		return fail(err)
+	}
+	if err := e.spendStore.Finalize(ctx, spendReceipt); err != nil {
 		e.auto.Release(handles)
 		return fail(err)
 	}
@@ -1830,6 +1957,10 @@ func (e *Enroller) openGrant(ctx context.Context, env *envelope.Envelope, fromBl
 		hReqID == "" || iErr != nil || eErr != nil || !okAd {
 		return nil, malformed("")
 	}
+	issuedBy, ibErr := ParseIssuerProof(hdr["issued_by"])
+	if ibErr != nil {
+		return nil, malformed("issued_by")
+	}
 
 	txFile := e.p("transactions", self+".json")
 	tx := e.readJSON(txFile)
@@ -1883,6 +2014,9 @@ func (e *Enroller) openGrant(ctx context.Context, env *envelope.Envelope, fromBl
 	if !now.Before(expiresTime) && tx == nil {
 		return nil, buserr.New("grant_expired", "this grant has expired: ask the approver to approve again")
 	}
+	if err := e.verifyIssuerAuthority(ctx, issuedBy); err != nil {
+		return nil, err
+	}
 
 	privPEM, ok, err := e.store.Get("enroll-key/" + self)
 	if err != nil || !ok || privPEM == "" {
@@ -1898,6 +2032,21 @@ func (e *Enroller) openGrant(ctx context.Context, env *envelope.Envelope, fromBl
 	var bundle map[string]any
 	if json.Unmarshal(pt, &bundle) != nil || bundle == nil {
 		return nil, malformed("")
+	}
+	if tx == nil && e.spendStore != nil {
+		receipt, claimErr := e.spendStore.ClaimOnce(ctx, "grant:"+grantID, self)
+		if claimErr != nil {
+			return nil, claimErr
+		}
+		res, applyErr := e.applyGrant(ctx, bundle, hApprover, grantID, hAdapters, env.ID, fromBlob, txFile, digest)
+		if applyErr != nil {
+			_ = e.spendStore.Abort(ctx, receipt)
+			return nil, applyErr
+		}
+		if finErr := e.spendStore.Finalize(ctx, receipt); finErr != nil {
+			return nil, finErr
+		}
+		return res, nil
 	}
 	return e.applyGrant(ctx, bundle, hApprover, grantID, hAdapters, env.ID, fromBlob, txFile, digest)
 }

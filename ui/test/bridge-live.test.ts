@@ -57,7 +57,10 @@ function fixture(path?: string, mode: 'operator' | 'readonly' = 'operator'): Fix
   const facade = new BusBridgeFacade(config, source);
   const frames: string[] = [];
   const watch = (): (() => void) => facade.subscribeEvents({
-    write(frame) { if (frame.includes('event: snapshot')) frames.push(frame); return true; },
+    write(frame) {
+      if (frame.includes('event: snapshot') || frame.includes('event: delta')) frames.push(frame);
+      return true;
+    },
   }, 0);
   return { facade, read, command, frames, watch, notify: (): void => notify('agent-bus://inbox/unread') };
 }
@@ -305,8 +308,9 @@ describe('live console reconciliation', () => {
     try {
       appendFileSync(path, JSON.stringify({ seq: 1, kind: 'post', envelope: message(42) }) + '\n');
       facade.getSnapshot();
+      expect(frames).toHaveLength(1);
       await vi.advanceTimersByTimeAsync(900);
-      expect(frames).toHaveLength(2);
+      expect(frames.filter(f => f.includes('"id":"42"'))).toHaveLength(1);
       expect(frames.at(-1)).toContain('"id":"42"');
     } finally {
       stop();

@@ -2,18 +2,22 @@ package live
 
 import (
 	"strings"
+	"time"
 
+	"github.com/Helms-AI/agent-bus/internal/adapters"
 	buserr "github.com/Helms-AI/agent-bus/internal/errors"
+	"github.com/Helms-AI/agent-bus/internal/presence"
 	"github.com/Helms-AI/agent-bus/internal/router"
 )
 
 // Request is one JSON message from an agent. Op selects which fields apply.
 type Request struct {
-	Op         string   `json:"op"` // hello | join | send | reply | ack
+	Op         string   `json:"op"` // hello | join | send | reply | ack | history | presence
 	ID         string   `json:"id,omitempty"`
 	Pass       string   `json:"pass,omitempty"`
 	After      uint64   `json:"after,omitempty"`
 	Room       string   `json:"room,omitempty"`
+	State      string   `json:"state,omitempty"`
 	To         string   `json:"to,omitempty"`
 	Message    string   `json:"message,omitempty"`
 	Marker     string   `json:"marker,omitempty"`
@@ -23,6 +27,10 @@ type Request struct {
 	Refs       []string `json:"refs,omitempty"`
 	Mentions   []string `json:"mentions,omitempty"`
 	Responders []string `json:"responders,omitempty"`
+	BeforeSeq  uint64   `json:"before_seq,omitempty"`
+	AfterSeq   uint64   `json:"after_seq,omitempty"`
+	Limit      int      `json:"limit,omitempty"`
+	ReplayLast int      `json:"replay_last,omitempty"`
 }
 
 // RoomState tells an agent whether it can already use a room on its pass.
@@ -32,11 +40,13 @@ type RoomState struct {
 }
 
 type readyEvent struct {
-	Event    string      `json:"event"`
-	Agent    string      `json:"agent"`
-	Address  string      `json:"address"`
-	Rooms    []RoomState `json:"rooms"`
-	Position uint64      `json:"position"`
+	Event     string      `json:"event"`
+	Agent     string      `json:"agent"`
+	Address   string      `json:"address"`
+	Role      PassRole    `json:"role"`
+	SessionID string      `json:"session_id"`
+	Rooms     []RoomState `json:"rooms"`
+	Position  uint64      `json:"position"`
 }
 
 type messageEvent struct {
@@ -63,6 +73,93 @@ type doneEvent struct {
 	Event   string `json:"event"`
 	Request string `json:"request"`
 	Message string `json:"message,omitempty"`
+}
+
+type presenceEvent struct {
+	Event     string `json:"event"`
+	Address   string `json:"address"`
+	ActorKind string `json:"actor_kind"`
+	Room      string `json:"room"`
+	State     string `json:"state"`
+	ExpiresAt string `json:"expires_at"`
+}
+
+func newPresenceEvent(ev presence.PresenceEvent) presenceEvent {
+	return presenceEvent{
+		Event:     "presence",
+		Address:   ev.Address,
+		ActorKind: ev.ActorKind,
+		Room:      ev.Room,
+		State:     string(ev.State),
+		ExpiresAt: ev.ExpiresAt.UTC().Format(time.RFC3339Nano),
+	}
+}
+
+type historyMessage struct {
+	Seq     uint64   `json:"seq"`
+	Cursor  string   `json:"cursor"`
+	ID      string   `json:"id"`
+	From    string   `json:"from"`
+	Room    string   `json:"room,omitempty"`
+	Thread  string   `json:"thread"`
+	Marker  string   `json:"marker"`
+	Subject string   `json:"subject"`
+	Body    string   `json:"body"`
+	Needs   string   `json:"needs"`
+	ReplyTo string   `json:"reply_to,omitempty"`
+	Refs    []string `json:"refs,omitempty"`
+	SentAt  string   `json:"sent_at"`
+}
+
+type historyEvent struct {
+	Event          string           `json:"event"`
+	Request        string           `json:"request"`
+	Room           string           `json:"room"`
+	Messages       []historyMessage `json:"messages"`
+	NextBefore     uint64           `json:"next_before,omitempty"`
+	NextAfter      uint64           `json:"next_after,omitempty"`
+	HasMore        bool             `json:"has_more"`
+	ArchivedBefore uint64           `json:"archived_before,omitempty"`
+}
+
+func newHistoryEvent(request string, page *adapters.RoomHistoryPage) historyEvent {
+	msgs := make([]historyMessage, 0, len(page.Rows))
+	for _, row := range page.Rows {
+		if row.Envelope == nil {
+			continue
+		}
+		e := row.Envelope
+		hm := historyMessage{
+			Seq:     row.Seq,
+			Cursor:  row.Cursor,
+			ID:      e.ID,
+			From:    e.From,
+			Thread:  e.Thread,
+			Marker:  e.Marker,
+			Subject: e.Subject,
+			Body:    e.Body,
+			Needs:   e.Needs,
+			Refs:    e.Refs,
+			SentAt:  e.TS,
+		}
+		if e.Room != nil {
+			hm.Room = *e.Room
+		}
+		if e.ReplyTo != nil {
+			hm.ReplyTo = *e.ReplyTo
+		}
+		msgs = append(msgs, hm)
+	}
+	return historyEvent{
+		Event:          "history",
+		Request:        request,
+		Room:           page.Room,
+		Messages:       msgs,
+		NextBefore:     page.NextBefore,
+		NextAfter:      page.NextAfter,
+		HasMore:        page.HasMore,
+		ArchivedBefore: page.ArchivedBefore,
+	}
 }
 
 type errorEvent struct {

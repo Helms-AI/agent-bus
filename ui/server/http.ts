@@ -179,6 +179,7 @@ export function createUiHttpServer(config: UiConfig, bridges: NamespaceBridges):
         const lastHeader = req.headers['last-event-id'];
         const lastRaw = Array.isArray(lastHeader) ? lastHeader[0] : lastHeader;
         const lastId = Number(lastRaw ?? url.searchParams.get('lastEventId') ?? 0) || 0;
+        const streamMode = url.searchParams.get('mode') === 'snapshot' ? 'snapshot' : 'delta';
         res.writeHead(200, {
           'Content-Type': 'text/event-stream; charset=utf-8',
           'Cache-Control': 'no-cache, no-transform',
@@ -186,7 +187,7 @@ export function createUiHttpServer(config: UiConfig, bridges: NamespaceBridges):
           'X-Accel-Buffering': 'no',
         });
         res.write('retry: 1500\n\n');
-        const unsub = facade.subscribeEvents(res, lastId, operator);
+        const unsub = facade.subscribeEvents(res, lastId, operator, streamMode);
         res.once('close', unsub);
         return;
       }

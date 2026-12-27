@@ -152,6 +152,8 @@ func (m *HistoryRequest) CloneVT() *HistoryRequest {
 	r.Address = m.Address
 	r.Box = m.Box
 	r.Thread = m.Thread
+	r.BeforeSeq = m.BeforeSeq
+	r.AfterSeq = m.AfterSeq
 	if rhs := m.Room; rhs != nil {
 		tmpVal := *rhs
 		r.Room = &tmpVal
@@ -193,6 +195,7 @@ func (m *HistoryResponse) CloneVT() *HistoryResponse {
 	r := new(HistoryResponse)
 	r.NextCursor = m.NextCursor
 	r.HasMore = m.HasMore
+	r.ArchivedBeforeSeq = m.ArchivedBeforeSeq
 	if rhs := m.Rows; rhs != nil {
 		tmpContainer := make([]*HistoryRow, len(rhs))
 		for k, v := range rhs {
@@ -208,6 +211,27 @@ func (m *HistoryResponse) CloneVT() *HistoryResponse {
 }
 
 func (m *HistoryResponse) CloneMessageVT() proto.Message {
+	return m.CloneVT()
+}
+
+func (m *ArchivedRoomHistoryRequest) CloneVT() *ArchivedRoomHistoryRequest {
+	if m == nil {
+		return (*ArchivedRoomHistoryRequest)(nil)
+	}
+	r := new(ArchivedRoomHistoryRequest)
+	r.Room = m.Room
+	r.Log = m.Log
+	r.BeforeSeq = m.BeforeSeq
+	r.AfterSeq = m.AfterSeq
+	r.Limit = m.Limit
+	if len(m.unknownFields) > 0 {
+		r.unknownFields = make([]byte, len(m.unknownFields))
+		copy(r.unknownFields, m.unknownFields)
+	}
+	return r
+}
+
+func (m *ArchivedRoomHistoryRequest) CloneMessageVT() proto.Message {
 	return m.CloneVT()
 }
 
@@ -279,6 +303,10 @@ func (m *CreateRoomRequest) CloneVT() *CreateRoomRequest {
 		copy(tmpContainer, rhs)
 		r.Refs = tmpContainer
 	}
+	if rhs := m.ReplayOnJoin; rhs != nil {
+		tmpVal := *rhs
+		r.ReplayOnJoin = &tmpVal
+	}
 	if len(m.unknownFields) > 0 {
 		r.unknownFields = make([]byte, len(m.unknownFields))
 		copy(r.unknownFields, m.unknownFields)
@@ -329,6 +357,10 @@ func (m *UpdateRoomRequest) CloneVT() *UpdateRoomRequest {
 		tmpContainer := make([]string, len(rhs))
 		copy(tmpContainer, rhs)
 		r.Refs = tmpContainer
+	}
+	if rhs := m.ReplayOnJoin; rhs != nil {
+		tmpVal := *rhs
+		r.ReplayOnJoin = &tmpVal
 	}
 	if len(m.unknownFields) > 0 {
 		r.unknownFields = make([]byte, len(m.unknownFields))
@@ -435,6 +467,7 @@ func (m *RoomActionRequest) CloneVT() *RoomActionRequest {
 	r := new(RoomActionRequest)
 	r.Room = m.Room
 	r.Protocol = m.Protocol.CloneVT()
+	r.ReplayLast = m.ReplayLast
 	if len(m.unknownFields) > 0 {
 		r.unknownFields = make([]byte, len(m.unknownFields))
 		copy(r.unknownFields, m.unknownFields)
@@ -453,6 +486,13 @@ func (m *RoomActionResponse) CloneVT() *RoomActionResponse {
 	r := new(RoomActionResponse)
 	r.Room = m.Room.CloneVT()
 	r.Status = m.Status
+	if rhs := m.Replayed; rhs != nil {
+		tmpContainer := make([]*HistoryRow, len(rhs))
+		for k, v := range rhs {
+			tmpContainer[k] = v.CloneVT()
+		}
+		r.Replayed = tmpContainer
+	}
 	if len(m.unknownFields) > 0 {
 		r.unknownFields = make([]byte, len(m.unknownFields))
 		copy(r.unknownFields, m.unknownFields)
@@ -766,6 +806,15 @@ func (m *AuthorityRPCRequest_ProtocolBarrier) CloneVT() isAuthorityRPCRequest_Pa
 	}
 	r := new(AuthorityRPCRequest_ProtocolBarrier)
 	r.ProtocolBarrier = m.ProtocolBarrier.CloneVT()
+	return r
+}
+
+func (m *AuthorityRPCRequest_ArchivedHistory) CloneVT() isAuthorityRPCRequest_Payload {
+	if m == nil {
+		return (*AuthorityRPCRequest_ArchivedHistory)(nil)
+	}
+	r := new(AuthorityRPCRequest_ArchivedHistory)
+	r.ArchivedHistory = m.ArchivedHistory.CloneVT()
 	return r
 }
 
@@ -1286,6 +1335,16 @@ func (m *HistoryRequest) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
 		i -= len(m.unknownFields)
 		copy(dAtA[i:], m.unknownFields)
 	}
+	if m.AfterSeq != 0 {
+		i = protohelpers.EncodeVarint(dAtA, i, uint64(m.AfterSeq))
+		i--
+		dAtA[i] = 0x48
+	}
+	if m.BeforeSeq != 0 {
+		i = protohelpers.EncodeVarint(dAtA, i, uint64(m.BeforeSeq))
+		i--
+		dAtA[i] = 0x40
+	}
 	if m.Room != nil {
 		i -= len(*m.Room)
 		copy(dAtA[i:], *m.Room)
@@ -1414,6 +1473,11 @@ func (m *HistoryResponse) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
 		i -= len(m.unknownFields)
 		copy(dAtA[i:], m.unknownFields)
 	}
+	if m.ArchivedBeforeSeq != 0 {
+		i = protohelpers.EncodeVarint(dAtA, i, uint64(m.ArchivedBeforeSeq))
+		i--
+		dAtA[i] = 0x20
+	}
 	if m.HasMore {
 		i--
 		if m.HasMore {
@@ -1442,6 +1506,68 @@ func (m *HistoryResponse) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
 			i--
 			dAtA[i] = 0xa
 		}
+	}
+	return len(dAtA) - i, nil
+}
+
+func (m *ArchivedRoomHistoryRequest) MarshalVT() (dAtA []byte, err error) {
+	if m == nil {
+		return nil, nil
+	}
+	size := m.SizeVT()
+	dAtA = make([]byte, size)
+	n, err := m.MarshalToSizedBufferVT(dAtA[:size])
+	if err != nil {
+		return nil, err
+	}
+	return dAtA[:n], nil
+}
+
+func (m *ArchivedRoomHistoryRequest) MarshalToVT(dAtA []byte) (int, error) {
+	size := m.SizeVT()
+	return m.MarshalToSizedBufferVT(dAtA[:size])
+}
+
+func (m *ArchivedRoomHistoryRequest) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
+	if m == nil {
+		return 0, nil
+	}
+	i := len(dAtA)
+	_ = i
+	var l int
+	_ = l
+	if m.unknownFields != nil {
+		i -= len(m.unknownFields)
+		copy(dAtA[i:], m.unknownFields)
+	}
+	if m.Limit != 0 {
+		i = protohelpers.EncodeVarint(dAtA, i, uint64(m.Limit))
+		i--
+		dAtA[i] = 0x28
+	}
+	if m.AfterSeq != 0 {
+		i = protohelpers.EncodeVarint(dAtA, i, uint64(m.AfterSeq))
+		i--
+		dAtA[i] = 0x20
+	}
+	if m.BeforeSeq != 0 {
+		i = protohelpers.EncodeVarint(dAtA, i, uint64(m.BeforeSeq))
+		i--
+		dAtA[i] = 0x18
+	}
+	if len(m.Log) > 0 {
+		i -= len(m.Log)
+		copy(dAtA[i:], m.Log)
+		i = protohelpers.EncodeVarint(dAtA, i, uint64(len(m.Log)))
+		i--
+		dAtA[i] = 0x12
+	}
+	if len(m.Room) > 0 {
+		i -= len(m.Room)
+		copy(dAtA[i:], m.Room)
+		i = protohelpers.EncodeVarint(dAtA, i, uint64(len(m.Room)))
+		i--
+		dAtA[i] = 0xa
 	}
 	return len(dAtA) - i, nil
 }
@@ -1626,6 +1752,11 @@ func (m *CreateRoomRequest) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
 		i -= len(m.unknownFields)
 		copy(dAtA[i:], m.unknownFields)
 	}
+	if m.ReplayOnJoin != nil {
+		i = protohelpers.EncodeVarint(dAtA, i, uint64(*m.ReplayOnJoin))
+		i--
+		dAtA[i] = 0x38
+	}
 	if m.Protocol != nil {
 		size, err := m.Protocol.MarshalToSizedBufferVT(dAtA[:i])
 		if err != nil {
@@ -1761,6 +1892,11 @@ func (m *UpdateRoomRequest) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
 	if m.unknownFields != nil {
 		i -= len(m.unknownFields)
 		copy(dAtA[i:], m.unknownFields)
+	}
+	if m.ReplayOnJoin != nil {
+		i = protohelpers.EncodeVarint(dAtA, i, uint64(*m.ReplayOnJoin))
+		i--
+		dAtA[i] = 0x40
 	}
 	if m.Protocol != nil {
 		size, err := m.Protocol.MarshalToSizedBufferVT(dAtA[:i])
@@ -2065,6 +2201,11 @@ func (m *RoomActionRequest) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
 		i -= len(m.unknownFields)
 		copy(dAtA[i:], m.unknownFields)
 	}
+	if m.ReplayLast != 0 {
+		i = protohelpers.EncodeVarint(dAtA, i, uint64(m.ReplayLast))
+		i--
+		dAtA[i] = 0x20
+	}
 	if m.Protocol != nil {
 		size, err := m.Protocol.MarshalToSizedBufferVT(dAtA[:i])
 		if err != nil {
@@ -2114,6 +2255,18 @@ func (m *RoomActionResponse) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
 	if m.unknownFields != nil {
 		i -= len(m.unknownFields)
 		copy(dAtA[i:], m.unknownFields)
+	}
+	if len(m.Replayed) > 0 {
+		for iNdEx := len(m.Replayed) - 1; iNdEx >= 0; iNdEx-- {
+			size, err := m.Replayed[iNdEx].MarshalToSizedBufferVT(dAtA[:i])
+			if err != nil {
+				return 0, err
+			}
+			i -= size
+			i = protohelpers.EncodeVarint(dAtA, i, uint64(size))
+			i--
+			dAtA[i] = 0x1a
+		}
 	}
 	if len(m.Status) > 0 {
 		i -= len(m.Status)
@@ -2867,6 +3020,27 @@ func (m *AuthorityRPCRequest_ProtocolBarrier) MarshalToSizedBufferVT(dAtA []byte
 	}
 	return len(dAtA) - i, nil
 }
+func (m *AuthorityRPCRequest_ArchivedHistory) MarshalToVT(dAtA []byte) (int, error) {
+	size := m.SizeVT()
+	return m.MarshalToSizedBufferVT(dAtA[:size])
+}
+
+func (m *AuthorityRPCRequest_ArchivedHistory) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
+	i := len(dAtA)
+	if m.ArchivedHistory != nil {
+		size, err := m.ArchivedHistory.MarshalToSizedBufferVT(dAtA[:i])
+		if err != nil {
+			return 0, err
+		}
+		i -= size
+		i = protohelpers.EncodeVarint(dAtA, i, uint64(size))
+		i--
+		dAtA[i] = 0x1
+		i--
+		dAtA[i] = 0xc2
+	}
+	return len(dAtA) - i, nil
+}
 func (m *AuthorityRPCResponse) MarshalVT() (dAtA []byte, err error) {
 	if m == nil {
 		return nil, nil
@@ -3380,6 +3554,12 @@ func (m *HistoryRequest) SizeVT() (n int) {
 		l = len(*m.Room)
 		n += 1 + l + protohelpers.SizeOfVarint(uint64(l))
 	}
+	if m.BeforeSeq != 0 {
+		n += 1 + protohelpers.SizeOfVarint(uint64(m.BeforeSeq))
+	}
+	if m.AfterSeq != 0 {
+		n += 1 + protohelpers.SizeOfVarint(uint64(m.AfterSeq))
+	}
 	n += len(m.unknownFields)
 	return n
 }
@@ -3423,6 +3603,36 @@ func (m *HistoryResponse) SizeVT() (n int) {
 	}
 	if m.HasMore {
 		n += 2
+	}
+	if m.ArchivedBeforeSeq != 0 {
+		n += 1 + protohelpers.SizeOfVarint(uint64(m.ArchivedBeforeSeq))
+	}
+	n += len(m.unknownFields)
+	return n
+}
+
+func (m *ArchivedRoomHistoryRequest) SizeVT() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	l = len(m.Room)
+	if l > 0 {
+		n += 1 + l + protohelpers.SizeOfVarint(uint64(l))
+	}
+	l = len(m.Log)
+	if l > 0 {
+		n += 1 + l + protohelpers.SizeOfVarint(uint64(l))
+	}
+	if m.BeforeSeq != 0 {
+		n += 1 + protohelpers.SizeOfVarint(uint64(m.BeforeSeq))
+	}
+	if m.AfterSeq != 0 {
+		n += 1 + protohelpers.SizeOfVarint(uint64(m.AfterSeq))
+	}
+	if m.Limit != 0 {
+		n += 1 + protohelpers.SizeOfVarint(uint64(m.Limit))
 	}
 	n += len(m.unknownFields)
 	return n
@@ -3519,6 +3729,9 @@ func (m *CreateRoomRequest) SizeVT() (n int) {
 		l = m.Protocol.SizeVT()
 		n += 1 + l + protohelpers.SizeOfVarint(uint64(l))
 	}
+	if m.ReplayOnJoin != nil {
+		n += 1 + protohelpers.SizeOfVarint(uint64(*m.ReplayOnJoin))
+	}
 	n += len(m.unknownFields)
 	return n
 }
@@ -3573,6 +3786,9 @@ func (m *UpdateRoomRequest) SizeVT() (n int) {
 	if m.Protocol != nil {
 		l = m.Protocol.SizeVT()
 		n += 1 + l + protohelpers.SizeOfVarint(uint64(l))
+	}
+	if m.ReplayOnJoin != nil {
+		n += 1 + protohelpers.SizeOfVarint(uint64(*m.ReplayOnJoin))
 	}
 	n += len(m.unknownFields)
 	return n
@@ -3674,6 +3890,9 @@ func (m *RoomActionRequest) SizeVT() (n int) {
 		l = m.Protocol.SizeVT()
 		n += 1 + l + protohelpers.SizeOfVarint(uint64(l))
 	}
+	if m.ReplayLast != 0 {
+		n += 1 + protohelpers.SizeOfVarint(uint64(m.ReplayLast))
+	}
 	n += len(m.unknownFields)
 	return n
 }
@@ -3691,6 +3910,12 @@ func (m *RoomActionResponse) SizeVT() (n int) {
 	l = len(m.Status)
 	if l > 0 {
 		n += 1 + l + protohelpers.SizeOfVarint(uint64(l))
+	}
+	if len(m.Replayed) > 0 {
+		for _, e := range m.Replayed {
+			l = e.SizeVT()
+			n += 1 + l + protohelpers.SizeOfVarint(uint64(l))
+		}
 	}
 	n += len(m.unknownFields)
 	return n
@@ -4025,6 +4250,18 @@ func (m *AuthorityRPCRequest_ProtocolBarrier) SizeVT() (n int) {
 	_ = l
 	if m.ProtocolBarrier != nil {
 		l = m.ProtocolBarrier.SizeVT()
+		n += 2 + l + protohelpers.SizeOfVarint(uint64(l))
+	}
+	return n
+}
+func (m *AuthorityRPCRequest_ArchivedHistory) SizeVT() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	if m.ArchivedHistory != nil {
+		l = m.ArchivedHistory.SizeVT()
 		n += 2 + l + protohelpers.SizeOfVarint(uint64(l))
 	}
 	return n
@@ -5309,6 +5546,44 @@ func (m *HistoryRequest) UnmarshalVT(dAtA []byte) error {
 			s := string(dAtA[iNdEx:postIndex])
 			m.Room = &s
 			iNdEx = postIndex
+		case 8:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field BeforeSeq", wireType)
+			}
+			m.BeforeSeq = 0
+			for shift := uint(0); ; shift += 7 {
+				if shift >= 64 {
+					return protohelpers.ErrIntOverflow
+				}
+				if iNdEx >= l {
+					return io.ErrUnexpectedEOF
+				}
+				b := dAtA[iNdEx]
+				iNdEx++
+				m.BeforeSeq |= uint64(b&0x7F) << shift
+				if b < 0x80 {
+					break
+				}
+			}
+		case 9:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field AfterSeq", wireType)
+			}
+			m.AfterSeq = 0
+			for shift := uint(0); ; shift += 7 {
+				if shift >= 64 {
+					return protohelpers.ErrIntOverflow
+				}
+				if iNdEx >= l {
+					return io.ErrUnexpectedEOF
+				}
+				b := dAtA[iNdEx]
+				iNdEx++
+				m.AfterSeq |= uint64(b&0x7F) << shift
+				if b < 0x80 {
+					break
+				}
+			}
 		default:
 			iNdEx = preIndex
 			skippy, err := protohelpers.Skip(dAtA[iNdEx:])
@@ -5584,6 +5859,197 @@ func (m *HistoryResponse) UnmarshalVT(dAtA []byte) error {
 				}
 			}
 			m.HasMore = bool(v != 0)
+		case 4:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field ArchivedBeforeSeq", wireType)
+			}
+			m.ArchivedBeforeSeq = 0
+			for shift := uint(0); ; shift += 7 {
+				if shift >= 64 {
+					return protohelpers.ErrIntOverflow
+				}
+				if iNdEx >= l {
+					return io.ErrUnexpectedEOF
+				}
+				b := dAtA[iNdEx]
+				iNdEx++
+				m.ArchivedBeforeSeq |= uint64(b&0x7F) << shift
+				if b < 0x80 {
+					break
+				}
+			}
+		default:
+			iNdEx = preIndex
+			skippy, err := protohelpers.Skip(dAtA[iNdEx:])
+			if err != nil {
+				return err
+			}
+			if (skippy < 0) || (iNdEx+skippy) < 0 {
+				return protohelpers.ErrInvalidLength
+			}
+			if (iNdEx + skippy) > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.unknownFields = append(m.unknownFields, dAtA[iNdEx:iNdEx+skippy]...)
+			iNdEx += skippy
+		}
+	}
+
+	if iNdEx > l {
+		return io.ErrUnexpectedEOF
+	}
+	return nil
+}
+func (m *ArchivedRoomHistoryRequest) UnmarshalVT(dAtA []byte) error {
+	l := len(dAtA)
+	iNdEx := 0
+	for iNdEx < l {
+		preIndex := iNdEx
+		var wire uint64
+		for shift := uint(0); ; shift += 7 {
+			if shift >= 64 {
+				return protohelpers.ErrIntOverflow
+			}
+			if iNdEx >= l {
+				return io.ErrUnexpectedEOF
+			}
+			b := dAtA[iNdEx]
+			iNdEx++
+			wire |= uint64(b&0x7F) << shift
+			if b < 0x80 {
+				break
+			}
+		}
+		fieldNum := int32(wire >> 3)
+		wireType := int(wire & 0x7)
+		if wireType == 4 {
+			return fmt.Errorf("proto: ArchivedRoomHistoryRequest: wiretype end group for non-group")
+		}
+		if fieldNum <= 0 {
+			return fmt.Errorf("proto: ArchivedRoomHistoryRequest: illegal tag %d (wire type %d)", fieldNum, wire)
+		}
+		switch fieldNum {
+		case 1:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Room", wireType)
+			}
+			var stringLen uint64
+			for shift := uint(0); ; shift += 7 {
+				if shift >= 64 {
+					return protohelpers.ErrIntOverflow
+				}
+				if iNdEx >= l {
+					return io.ErrUnexpectedEOF
+				}
+				b := dAtA[iNdEx]
+				iNdEx++
+				stringLen |= uint64(b&0x7F) << shift
+				if b < 0x80 {
+					break
+				}
+			}
+			intStringLen := int(stringLen)
+			if intStringLen < 0 {
+				return protohelpers.ErrInvalidLength
+			}
+			postIndex := iNdEx + intStringLen
+			if postIndex < 0 {
+				return protohelpers.ErrInvalidLength
+			}
+			if postIndex > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.Room = string(dAtA[iNdEx:postIndex])
+			iNdEx = postIndex
+		case 2:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Log", wireType)
+			}
+			var stringLen uint64
+			for shift := uint(0); ; shift += 7 {
+				if shift >= 64 {
+					return protohelpers.ErrIntOverflow
+				}
+				if iNdEx >= l {
+					return io.ErrUnexpectedEOF
+				}
+				b := dAtA[iNdEx]
+				iNdEx++
+				stringLen |= uint64(b&0x7F) << shift
+				if b < 0x80 {
+					break
+				}
+			}
+			intStringLen := int(stringLen)
+			if intStringLen < 0 {
+				return protohelpers.ErrInvalidLength
+			}
+			postIndex := iNdEx + intStringLen
+			if postIndex < 0 {
+				return protohelpers.ErrInvalidLength
+			}
+			if postIndex > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.Log = string(dAtA[iNdEx:postIndex])
+			iNdEx = postIndex
+		case 3:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field BeforeSeq", wireType)
+			}
+			m.BeforeSeq = 0
+			for shift := uint(0); ; shift += 7 {
+				if shift >= 64 {
+					return protohelpers.ErrIntOverflow
+				}
+				if iNdEx >= l {
+					return io.ErrUnexpectedEOF
+				}
+				b := dAtA[iNdEx]
+				iNdEx++
+				m.BeforeSeq |= uint64(b&0x7F) << shift
+				if b < 0x80 {
+					break
+				}
+			}
+		case 4:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field AfterSeq", wireType)
+			}
+			m.AfterSeq = 0
+			for shift := uint(0); ; shift += 7 {
+				if shift >= 64 {
+					return protohelpers.ErrIntOverflow
+				}
+				if iNdEx >= l {
+					return io.ErrUnexpectedEOF
+				}
+				b := dAtA[iNdEx]
+				iNdEx++
+				m.AfterSeq |= uint64(b&0x7F) << shift
+				if b < 0x80 {
+					break
+				}
+			}
+		case 5:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Limit", wireType)
+			}
+			m.Limit = 0
+			for shift := uint(0); ; shift += 7 {
+				if shift >= 64 {
+					return protohelpers.ErrIntOverflow
+				}
+				if iNdEx >= l {
+					return io.ErrUnexpectedEOF
+				}
+				b := dAtA[iNdEx]
+				iNdEx++
+				m.Limit |= uint32(b&0x7F) << shift
+				if b < 0x80 {
+					break
+				}
+			}
 		default:
 			iNdEx = preIndex
 			skippy, err := protohelpers.Skip(dAtA[iNdEx:])
@@ -6197,6 +6663,26 @@ func (m *CreateRoomRequest) UnmarshalVT(dAtA []byte) error {
 				return err
 			}
 			iNdEx = postIndex
+		case 7:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field ReplayOnJoin", wireType)
+			}
+			var v uint32
+			for shift := uint(0); ; shift += 7 {
+				if shift >= 64 {
+					return protohelpers.ErrIntOverflow
+				}
+				if iNdEx >= l {
+					return io.ErrUnexpectedEOF
+				}
+				b := dAtA[iNdEx]
+				iNdEx++
+				v |= uint32(b&0x7F) << shift
+				if b < 0x80 {
+					break
+				}
+			}
+			m.ReplayOnJoin = &v
 		default:
 			iNdEx = preIndex
 			skippy, err := protohelpers.Skip(dAtA[iNdEx:])
@@ -6561,6 +7047,26 @@ func (m *UpdateRoomRequest) UnmarshalVT(dAtA []byte) error {
 				return err
 			}
 			iNdEx = postIndex
+		case 8:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field ReplayOnJoin", wireType)
+			}
+			var v uint32
+			for shift := uint(0); ; shift += 7 {
+				if shift >= 64 {
+					return protohelpers.ErrIntOverflow
+				}
+				if iNdEx >= l {
+					return io.ErrUnexpectedEOF
+				}
+				b := dAtA[iNdEx]
+				iNdEx++
+				v |= uint32(b&0x7F) << shift
+				if b < 0x80 {
+					break
+				}
+			}
+			m.ReplayOnJoin = &v
 		default:
 			iNdEx = preIndex
 			skippy, err := protohelpers.Skip(dAtA[iNdEx:])
@@ -7182,6 +7688,25 @@ func (m *RoomActionRequest) UnmarshalVT(dAtA []byte) error {
 				return err
 			}
 			iNdEx = postIndex
+		case 4:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field ReplayLast", wireType)
+			}
+			m.ReplayLast = 0
+			for shift := uint(0); ; shift += 7 {
+				if shift >= 64 {
+					return protohelpers.ErrIntOverflow
+				}
+				if iNdEx >= l {
+					return io.ErrUnexpectedEOF
+				}
+				b := dAtA[iNdEx]
+				iNdEx++
+				m.ReplayLast |= uint32(b&0x7F) << shift
+				if b < 0x80 {
+					break
+				}
+			}
 		default:
 			iNdEx = preIndex
 			skippy, err := protohelpers.Skip(dAtA[iNdEx:])
@@ -7300,6 +7825,40 @@ func (m *RoomActionResponse) UnmarshalVT(dAtA []byte) error {
 				return io.ErrUnexpectedEOF
 			}
 			m.Status = string(dAtA[iNdEx:postIndex])
+			iNdEx = postIndex
+		case 3:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Replayed", wireType)
+			}
+			var msglen int
+			for shift := uint(0); ; shift += 7 {
+				if shift >= 64 {
+					return protohelpers.ErrIntOverflow
+				}
+				if iNdEx >= l {
+					return io.ErrUnexpectedEOF
+				}
+				b := dAtA[iNdEx]
+				iNdEx++
+				msglen |= int(b&0x7F) << shift
+				if b < 0x80 {
+					break
+				}
+			}
+			if msglen < 0 {
+				return protohelpers.ErrInvalidLength
+			}
+			postIndex := iNdEx + msglen
+			if postIndex < 0 {
+				return protohelpers.ErrInvalidLength
+			}
+			if postIndex > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.Replayed = append(m.Replayed, &HistoryRow{})
+			if err := m.Replayed[len(m.Replayed)-1].UnmarshalVT(dAtA[iNdEx:postIndex]); err != nil {
+				return err
+			}
 			iNdEx = postIndex
 		default:
 			iNdEx = preIndex
@@ -8870,6 +9429,47 @@ func (m *AuthorityRPCRequest) UnmarshalVT(dAtA []byte) error {
 					return err
 				}
 				m.Payload = &AuthorityRPCRequest_ProtocolBarrier{ProtocolBarrier: v}
+			}
+			iNdEx = postIndex
+		case 24:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field ArchivedHistory", wireType)
+			}
+			var msglen int
+			for shift := uint(0); ; shift += 7 {
+				if shift >= 64 {
+					return protohelpers.ErrIntOverflow
+				}
+				if iNdEx >= l {
+					return io.ErrUnexpectedEOF
+				}
+				b := dAtA[iNdEx]
+				iNdEx++
+				msglen |= int(b&0x7F) << shift
+				if b < 0x80 {
+					break
+				}
+			}
+			if msglen < 0 {
+				return protohelpers.ErrInvalidLength
+			}
+			postIndex := iNdEx + msglen
+			if postIndex < 0 {
+				return protohelpers.ErrInvalidLength
+			}
+			if postIndex > l {
+				return io.ErrUnexpectedEOF
+			}
+			if oneof, ok := m.Payload.(*AuthorityRPCRequest_ArchivedHistory); ok {
+				if err := oneof.ArchivedHistory.UnmarshalVT(dAtA[iNdEx:postIndex]); err != nil {
+					return err
+				}
+			} else {
+				v := &ArchivedRoomHistoryRequest{}
+				if err := v.UnmarshalVT(dAtA[iNdEx:postIndex]); err != nil {
+					return err
+				}
+				m.Payload = &AuthorityRPCRequest_ArchivedHistory{ArchivedHistory: v}
 			}
 			iNdEx = postIndex
 		default:

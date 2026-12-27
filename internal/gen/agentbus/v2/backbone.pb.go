@@ -35,6 +35,7 @@ type Room struct {
 	ArchivedAt     *string                `protobuf:"bytes,9,opt,name=archived_at,json=archivedAt,proto3,oneof" json:"archived_at,omitempty"`
 	CreatedUnixNs  int64                  `protobuf:"varint,10,opt,name=created_unix_ns,json=createdUnixNs,proto3" json:"created_unix_ns,omitempty"`
 	ArchivedUnixNs int64                  `protobuf:"varint,11,opt,name=archived_unix_ns,json=archivedUnixNs,proto3" json:"archived_unix_ns,omitempty"`
+	ReplayOnJoin   uint32                 `protobuf:"varint,12,opt,name=replay_on_join,json=replayOnJoin,proto3" json:"replay_on_join,omitempty"`
 	unknownFields  protoimpl.UnknownFields
 	sizeCache      protoimpl.SizeCache
 }
@@ -146,6 +147,13 @@ func (x *Room) GetArchivedUnixNs() int64 {
 	return 0
 }
 
+func (x *Room) GetReplayOnJoin() uint32 {
+	if x != nil {
+		return x.ReplayOnJoin
+	}
+	return 0
+}
+
 // RoomMember tracks a member or invitee of a room.
 type RoomMember struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
@@ -215,6 +223,7 @@ type RoomUpdateChanges struct {
 	Subject       *string                `protobuf:"bytes,3,opt,name=subject,proto3,oneof" json:"subject,omitempty"`
 	ReplaceRefs   bool                   `protobuf:"varint,4,opt,name=replace_refs,json=replaceRefs,proto3" json:"replace_refs,omitempty"`
 	Refs          []string               `protobuf:"bytes,5,rep,name=refs,proto3" json:"refs,omitempty"`
+	ReplayOnJoin  *uint32                `protobuf:"varint,6,opt,name=replay_on_join,json=replayOnJoin,proto3,oneof" json:"replay_on_join,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -282,6 +291,13 @@ func (x *RoomUpdateChanges) GetRefs() []string {
 		return x.Refs
 	}
 	return nil
+}
+
+func (x *RoomUpdateChanges) GetReplayOnJoin() uint32 {
+	if x != nil && x.ReplayOnJoin != nil {
+		return *x.ReplayOnJoin
+	}
+	return 0
 }
 
 // MemberChange records a single room membership state transition.
@@ -1008,7 +1024,7 @@ var File_agentbus_v2_backbone_proto protoreflect.FileDescriptor
 
 const file_agentbus_v2_backbone_proto_rawDesc = "" +
 	"\n" +
-	"\x1aagentbus/v2/backbone.proto\x12\vagentbus.v2\x1a\x1aagentbus/v2/envelope.proto\"\xf8\x02\n" +
+	"\x1aagentbus/v2/backbone.proto\x12\vagentbus.v2\x1a\x1aagentbus/v2/envelope.proto\"\x9e\x03\n" +
 	"\x04Room\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x14\n" +
 	"\x05owner\x18\x02 \x01(\tR\x05owner\x12\x18\n" +
@@ -1023,7 +1039,8 @@ const file_agentbus_v2_backbone_proto_rawDesc = "" +
 	"archivedAt\x88\x01\x01\x12&\n" +
 	"\x0fcreated_unix_ns\x18\n" +
 	" \x01(\x03R\rcreatedUnixNs\x12(\n" +
-	"\x10archived_unix_ns\x18\v \x01(\x03R\x0earchivedUnixNsB\n" +
+	"\x10archived_unix_ns\x18\v \x01(\x03R\x0earchivedUnixNs\x12$\n" +
+	"\x0ereplay_on_join\x18\f \x01(\rR\freplayOnJoinB\n" +
 	"\n" +
 	"\b_subjectB\x0e\n" +
 	"\f_archived_at\"N\n" +
@@ -1031,17 +1048,19 @@ const file_agentbus_v2_backbone_proto_rawDesc = "" +
 	"RoomMember\x12\x18\n" +
 	"\aaddress\x18\x01 \x01(\tR\aaddress\x12\x16\n" +
 	"\x06status\x18\x02 \x01(\tR\x06status\x12\x0e\n" +
-	"\x02at\x18\x03 \x01(\tR\x02at\"\xc5\x01\n" +
+	"\x02at\x18\x03 \x01(\tR\x02at\"\x83\x02\n" +
 	"\x11RoomUpdateChanges\x12\x1d\n" +
 	"\apurpose\x18\x01 \x01(\tH\x00R\apurpose\x88\x01\x01\x12#\n" +
 	"\rclear_subject\x18\x02 \x01(\bR\fclearSubject\x12\x1d\n" +
 	"\asubject\x18\x03 \x01(\tH\x01R\asubject\x88\x01\x01\x12!\n" +
 	"\freplace_refs\x18\x04 \x01(\bR\vreplaceRefs\x12\x12\n" +
-	"\x04refs\x18\x05 \x03(\tR\x04refsB\n" +
+	"\x04refs\x18\x05 \x03(\tR\x04refs\x12)\n" +
+	"\x0ereplay_on_join\x18\x06 \x01(\rH\x02R\freplayOnJoin\x88\x01\x01B\n" +
 	"\n" +
 	"\b_purposeB\n" +
 	"\n" +
-	"\b_subject\"@\n" +
+	"\b_subjectB\x11\n" +
+	"\x0f_replay_on_join\"@\n" +
 	"\fMemberChange\x12\x18\n" +
 	"\aaddress\x18\x01 \x01(\tR\aaddress\x12\x16\n" +
 	"\x06status\x18\x02 \x01(\tR\x06status\"X\n" +

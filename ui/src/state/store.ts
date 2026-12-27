@@ -2,8 +2,10 @@ import { roomAudience } from '../../server/attention';
 import { batch, computed, signal } from '@preact/signals';
 import type { ComposerDraftValue } from '../organisms/Composer';
 import { busApi, BusApiClient } from '../api/client';
+import { applyUiDelta } from '../domain/delta';
 import { CONNECTION_ID } from '../domain/namespaces';
 import type { NamespaceMention } from '../../server/namespaces';
+import { pinTabProfile, readPinnedTabProfile } from './namespaceDirectory';
 import { buildHashRoute, parseHashRoute, scopeKeyOf, sentenceLimitFromConfig, sortRoomsByActivity } from '../domain/selectors';
 import type {
   AppRoute,
@@ -19,8 +21,11 @@ import type {
   ThemePreference,
   ToastTone,
   TraceScope,
+  UiDeltaEvent,
   UiSnapshot,
 } from '../domain/types';
+
+export { applyUiDelta };
 
 /**
  * GoF Observer (Signals Store):
@@ -260,6 +265,9 @@ function applyIncomingSnapshot(snap: UiSnapshot): void {
   batch(() => {
     // Make a legacy entry link shareable for the actual named profile.
     const id = snap.status.connectionId;
+    if (id && CONNECTION_ID.test(id)) {
+      pinTabProfile(id);
+    }
     if (routeSignal.value.connectionId === undefined && id && CONNECTION_ID.test(id)) {
       routeSignal.value = { ...routeSignal.value, connectionId: id };
       window.history.replaceState(null, '', buildHashRoute(routeSignal.value));
@@ -593,6 +601,17 @@ function sendPresence(clear: boolean, keepalive = false): void {
 }
 
 let closeConnection: (() => void) | null = null;
+let lastAppliedSeq = 0;
+
+function applyIncomingDelta(delta: UiDeltaEvent, seq: number): void {
+  const current = snapshotSignal.value;
+  if (!current || (lastAppliedSeq > 0 && seq !== lastAppliedSeq + 1)) {
+    void refreshSnapshot();
+    return;
+  }
+  lastAppliedSeq = seq;
+  snapshotSignal.value = applyUiDelta(current, delta);
+}
 
 function openConnection(): () => void {
   if (routeSignal.value.connectionId !== undefined && !CONNECTION_ID.test(routeSignal.value.connectionId)) {
@@ -612,9 +631,19 @@ function openConnection(): () => void {
   };
 
   const stopStream = client.connectStream({
-    onSnapshot(snap) {
+    onSnapshot(snap, seq) {
       cancelBootstrap();
+      lastAppliedSeq = seq;
       applyIncomingSnapshot(snap);
+    },
+    onDelta(delta, seq) {
+      cancelBootstrap();
+      applyIncomingDelta(delta, seq);
+    },
+    onSequenceGap() {
+      cancelBootstrap();
+      lastAppliedSeq = 0;
+      void refreshSnapshot();
     },
     onStateChange(status, attempt, reason) {
       if (status === 'disconnected') cancelBootstrap();
@@ -636,6 +665,7 @@ function openConnection(): () => void {
 
 function resetConnectionState(): void {
   generation++;
+  lastAppliedSeq = 0;
   snapshotSignal.value = null;
   loadStatusSignal.value = 'loading';
   loadErrorSignal.value = null;
@@ -681,6 +711,7 @@ function applyRoute(target: AppRoute): void {
 /** The active profile is a property of this tab, never a global server setting. */
 export function switchNamespace(id: string, mention?: NamespaceMention): void {
   if (!CONNECTION_ID.test(id)) return;
+  pinTabProfile(id);
   if (!mention && id === (routeSignal.value.connectionId ?? snapshotSignal.value?.status.connectionId)) return;
   const previous = locations.get(id);
   const target: AppRoute = {
@@ -750,7 +781,13 @@ export function startStoreLifecycle(): () => void {
   };
   window.addEventListener('keydown', onKeyDown);
 
-  const initial = parseHashRoute(window.location.hash);
+  const parsedInitial = parseHashRoute(window.location.hash);
+  const pinnedProfile = parsedInitial.connectionId === undefined ? readPinnedTabProfile() : null;
+  const initial: AppRoute =
+    pinnedProfile !== null ? { ...parsedInitial, connectionId: pinnedProfile } : parsedInitial;
+  if (initial.connectionId !== undefined && CONNECTION_ID.test(initial.connectionId)) {
+    pinTabProfile(initial.connectionId);
+  }
   routeSignal.value = initial;
   client = initial.connectionId === undefined ? busApi : new BusApiClient('.', initial.connectionId);
   closeConnection = openConnection();

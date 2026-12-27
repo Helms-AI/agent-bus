@@ -2,16 +2,69 @@ import { signal } from '@preact/signals';
 import { namespaceMentions } from '../../server/namespace-mentions';
 import type { NamespaceDirectory, NamespaceSummary } from '../../server/namespaces';
 import { busApi } from '../api/client';
+import { CONNECTION_ID } from '../domain/namespaces';
 import type { UiSnapshot } from '../domain/types';
 import { mentionReads } from './mentionReads';
 
+export const TAB_PROFILE_KEY = 'agent-bus.tab-profile';
+
 export const directorySignal = signal<NamespaceDirectory | null>(null);
+
+/** Read the per-tab pinned profile ID from sessionStorage, ignoring invalid values. */
+export function readPinnedTabProfile(): string | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    const raw = window.sessionStorage.getItem(TAB_PROFILE_KEY);
+    if (raw && CONNECTION_ID.test(raw)) return raw;
+  } catch {
+    // sessionStorage unavailable
+  }
+  return null;
+}
+
+/** Pin the active profile ID for this browser tab only (never cross-tab). */
+export function pinTabProfile(id: string): void {
+  if (typeof window === 'undefined' || !CONNECTION_ID.test(id)) return;
+  try {
+    window.sessionStorage.setItem(TAB_PROFILE_KEY, id);
+  } catch {
+    // sessionStorage unavailable
+  }
+}
+
+/** Clear this tab's pinned profile ID. */
+export function clearPinnedTabProfile(): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.sessionStorage.removeItem(TAB_PROFILE_KEY);
+  } catch {
+    // sessionStorage unavailable
+  }
+}
+
+/**
+ * Resolve the effective profile for this tab:
+ * 1. Explicit route connectionId (if valid and present in directory when loaded)
+ * 2. Per-tab sessionStorage pin (if present in directory when loaded)
+ * 3. Server defaultId (fallback 'default')
+ */
+export function resolveTabProfile(directory: NamespaceDirectory | null, explicitId?: string): string {
+  const known = directory ? new Set(directory.namespaces.map((row) => row.id)) : null;
+  if (explicitId && CONNECTION_ID.test(explicitId) && (!known || known.has(explicitId))) {
+    return explicitId;
+  }
+  const pinned = readPinnedTabProfile();
+  if (pinned && (!known || known.has(pinned))) {
+    return pinned;
+  }
+  return directory?.defaultId ?? 'default';
+}
 
 /** Only the active connection has a live room feed. The other connections
  * supply metadata for the current operator, without message bodies. */
 export function namespaceRows(directory: NamespaceDirectory | null, active: UiSnapshot | null): readonly NamespaceSummary[] {
   const rows = directory?.namespaces ?? [];
-  const activeId = active?.status.connectionId ?? directory?.defaultId ?? 'default';
+  const activeId = active?.status.connectionId ?? resolveTabProfile(directory);
   const summaries = rows.filter((row) => !active || row.id !== activeId).map((row) =>
     active?.mode === 'readonly' ? { ...row, mentions: [] } : mentionReads.summary(row),
   );

@@ -137,6 +137,103 @@ describe('Console HTTP views', () => {
       await vi.waitFor(() => expect(bridges.get()?.getHealth().clients).toBe(0));
     }
   });
+
+  it('streams >95% smaller typed delta frames on 500-message fixture and supports ?mode=snapshot opt-out', async () => {
+    const baseMessages = Array.from({ length: 500 }, (_, i) => ({
+      id: `msg-${String(i).padStart(4, '0')}`,
+      ts: new Date(Date.UTC(2026, 11, 12, 12, 0, i)).toISOString(),
+      from: 'worker',
+      to: 'ops',
+      room: 'ops',
+      marker: 'PROGRESS',
+      subject: `Update ${i}`,
+      body: `Payload line for message ${i} `.repeat(20),
+      signature_verified: true,
+    }));
+    let messages = [...baseMessages];
+    vi.mocked(source.callTool).mockImplementation(async (name) => {
+      if (name === 'status') return { identity: { address: 'reader' } };
+      if (name === 'inbox') return messages;
+      if (name === 'room_list') return [{ name: 'ops', state: 'open' }];
+      return [];
+    });
+    await bridges.start();
+
+    const deltaRes = await fetch(url + '/api/events');
+    const snapRes = await fetch(url + '/api/events?mode=snapshot');
+    const deltaReader = deltaRes.body!.getReader();
+    const snapReader = snapRes.body!.getReader();
+    const decoder = new TextDecoder();
+
+    async function readEvent(reader: ReadableStreamDefaultReader<Uint8Array>, buf: { text: string }): Promise<string> {
+      while (!buf.text.includes('\n\n')) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        buf.text += decoder.decode(value, { stream: true });
+      }
+      const idx = buf.text.indexOf('\n\n');
+      const frame = buf.text.slice(0, idx + 2);
+      buf.text = buf.text.slice(idx + 2);
+      return frame;
+    }
+
+    const deltaBuf = { text: '' };
+    const snapBuf = { text: '' };
+    try {
+      // retry + initial snapshot
+      await readEvent(deltaReader, deltaBuf);
+      const initialSnap = await readEvent(deltaReader, deltaBuf);
+      expect(initialSnap).toContain('event: snapshot\n');
+      await readEvent(snapReader, snapBuf);
+      await readEvent(snapReader, snapBuf);
+
+      // Append 1 new message (501st -> evicts oldest, keeping 500 window)
+      messages = [
+        ...baseMessages,
+        {
+          id: 'msg-0500',
+          ts: new Date(Date.UTC(2026, 11, 12, 12, 10, 0)).toISOString(),
+          from: 'worker',
+          to: 'ops',
+          room: 'ops',
+          marker: 'PROGRESS',
+          subject: 'Update 500',
+          body: 'Incremental delta message',
+          signature_verified: true,
+        },
+      ];
+      await bridges.get()!.refreshAll();
+
+      const deltaFrame = await readEvent(deltaReader, deltaBuf);
+      const legacyFrame = await readEvent(snapReader, snapBuf);
+      expect(deltaFrame).toContain('event: delta\n');
+      expect(deltaFrame).toContain('"kind":"envelope_upsert"');
+      expect(deltaFrame).toContain('"id":"msg-0500"');
+      expect(legacyFrame).toContain('event: snapshot\n');
+      // Verify >95% byte reduction compared to full snapshot
+      expect(Buffer.byteLength(deltaFrame, 'utf8')).toBeLessThan(Buffer.byteLength(initialSnap, 'utf8') * 0.05);
+
+      // Reconnecting with Last-Event-ID of initial snapshot replays the single missed delta
+      const initialIdMatch = /^id: (\d+)/m.exec(initialSnap);
+      expect(initialIdMatch?.[1]).toBeTruthy();
+      const resumeRes = await fetch(url + '/api/events', {
+        headers: { 'last-event-id': initialIdMatch![1]! },
+      });
+      const resumeReader = resumeRes.body!.getReader();
+      const resumeBuf = { text: '' };
+      try {
+        await readEvent(resumeReader, resumeBuf); // retry
+        const replayed = await readEvent(resumeReader, resumeBuf);
+        expect(replayed).toContain('event: delta\n');
+        expect(replayed).toContain('"id":"msg-0500"');
+      } finally {
+        await resumeReader.cancel();
+      }
+    } finally {
+      await deltaReader.cancel();
+      await snapReader.cancel();
+    }
+  });
 });
 
 describe('project-scoped operator state', () => {

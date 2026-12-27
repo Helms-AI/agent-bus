@@ -8,15 +8,17 @@ import (
 	"maps"
 	"net/http"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/coder/websocket"
 	"golang.org/x/time/rate"
 
+	"github.com/Helms-AI/agent-bus/internal/adapters"
 	"github.com/Helms-AI/agent-bus/internal/bus"
 	"github.com/Helms-AI/agent-bus/internal/envelope"
 	buserr "github.com/Helms-AI/agent-bus/internal/errors"
-	"github.com/Helms-AI/agent-bus/internal/identity"
+	"github.com/Helms-AI/agent-bus/internal/presence"
 	"github.com/Helms-AI/agent-bus/internal/router"
 	"github.com/Helms-AI/agent-bus/internal/secrets"
 )
@@ -29,7 +31,7 @@ const (
 	closeReplaced     websocket.StatusCode = 4409
 
 	maxFrameBytes = 256 << 10
-	helloTimeout  = 10 * time.Second
+	helloTimeout  = 5 * time.Second
 	writeTimeout  = 10 * time.Second
 )
 
@@ -40,27 +42,46 @@ var identityEnv = []string{
 	"AGENT_BUS_NO_REGISTER", "AGENT_BUS_PRESENCE", "AGENT_BUS_VIEWING_ROOM", "AGENT_BUS_TITLE",
 }
 
+// PresenceOpener creates optional ephemeral presence publisher/subscriber collaborators for a live session.
+type PresenceOpener func(ctx context.Context, b *bus.Context) (presence.PresencePublisher, presence.PresenceSubscriber, func(), error)
+
 // Options configures a Gateway.
 type Options struct {
-	Root           string // Agent Bus state root that holds passes and journals.
-	Open           bus.OpenOptions
-	Origins        []string // Browser origins that may connect, besides the gateway's own.
-	MaxConnections int
-	CheckEvery     time.Duration // How often a live connection's pass is checked again.
-	Log            func(string)
+	Root            string // Agent Bus state root that holds passes and journals.
+	Open            bus.OpenOptions
+	Passes          PassRepository // Optional pass repository (defaults to local FilePassStore).
+	Journals        JournalOpener  // Optional position journal opener (defaults to local FileJournalOpener).
+	Presence        PresenceOpener // Optional presence backend opener (defaults to NATS or local FileDirectory fallback).
+	Origins         []string       // Browser origins that may connect, besides the gateway's own.
+	BehindProxy     bool           // True when gateway runs behind a TLS-terminating reverse proxy.
+	TrustProxyCIDRs []string       // Trusted proxy CIDRs for Rule 2 proxy-subject channel binding.
+	ProxyUserHeader string         // HTTP header carrying the proxy-authenticated user (e.g. X-Forwarded-User).
+	MaxConnections  int
+	CheckEvery      time.Duration // How often a live connection's pass is checked again as a safety net.
+	HandshakeRate   rate.Limit    // Per-IP unauthenticated handshake rate limit (default 5/s).
+	HandshakeBurst  int           // Per-IP unauthenticated handshake burst (default 15).
+	Log             func(string)
 }
 
-// Gateway accepts one WebSocket per pass and speaks only the live protocol.
+// Gateway accepts WebSocket connections for live passes and speaks only the live protocol.
 type Gateway struct {
-	opts   Options
-	passes *PassStore
-	slots  chan struct{}
+	opts        Options
+	repo        PassRepository
+	journals    JournalOpener
+	passes      *PassStore // Non-nil when using default local FilePassStore.
+	proxyBinder *ProxyChannelBinder
+	ipLimit     *ipRateLimiter
+	slots       chan struct{}
 
-	mu     sync.Mutex
-	active map[string]*session
+	mu          sync.Mutex
+	active      map[string]*session
+	hubs        map[string]*passHub
+	watchCancel context.CancelFunc
 }
 
 type session struct {
+	epoch   PassEpoch
+	revoked atomic.Bool
 	replace context.CancelCauseFunc
 	done    chan struct{}
 }
@@ -78,7 +99,32 @@ func NewGateway(opts Options) *Gateway {
 	if opts.Log == nil {
 		opts.Log = func(string) {}
 	}
-	return &Gateway{opts: opts, passes: NewPassStore(opts.Root, opts.Open.Now), slots: make(chan struct{}, opts.MaxConnections), active: map[string]*session{}}
+	var localPasses *PassStore
+	repo := opts.Passes
+	if repo == nil {
+		localPasses = NewPassStore(opts.Root, opts.Open.Now)
+		repo = localPasses.Repository()
+	}
+	journals := opts.Journals
+	if journals == nil {
+		journals = NewFileJournalOpener(opts.Root)
+	}
+	binder, err := NewProxyChannelBinder(opts.TrustProxyCIDRs, opts.ProxyUserHeader)
+	if err != nil {
+		opts.Log(secrets.ScrubText(fmt.Sprintf("live proxy binder disabled (failing closed for proxy-bound passes): %v", err)))
+		binder = nil
+	}
+	return &Gateway{
+		opts:        opts,
+		repo:        repo,
+		journals:    journals,
+		passes:      localPasses,
+		proxyBinder: binder,
+		ipLimit:     newIPRateLimiter(opts.HandshakeRate, opts.HandshakeBurst, maxTrackedIPs),
+		slots:       make(chan struct{}, opts.MaxConnections),
+		active:      map[string]*session{},
+		hubs:        map[string]*passHub{},
+	}
 }
 
 func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -91,6 +137,12 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
+	// Pre-hello per-IP rate limit runs BEFORE acquiring g.slots or upgrading the socket.
+	if !g.ipLimit.allow(r.RemoteAddr) {
+		w.Header().Set("Retry-After", "1")
+		http.Error(w, "too many requests", http.StatusTooManyRequests)
+		return
+	}
 	select {
 	case g.slots <- struct{}{}:
 		defer func() { <-g.slots }()
@@ -99,48 +151,164 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "too many connections", http.StatusServiceUnavailable)
 		return
 	}
+	remoteAddr := r.RemoteAddr
+	headers := r.Header.Clone()
+	hasTLS := r.TLS != nil
 	conn, err := websocket.Accept(w, r, &websocket.AcceptOptions{OriginPatterns: g.opts.Origins})
 	if err != nil {
 		return // Accept has already answered the request.
 	}
 	defer conn.CloseNow()
 	conn.SetReadLimit(maxFrameBytes)
-	g.serve(r.Context(), conn)
+	g.serve(r.Context(), conn, remoteAddr, headers, hasTLS)
+}
+
+func (g *Gateway) handleRevocation(ev RevocationEvent) {
+	g.mu.Lock()
+	sess := g.active[ev.PassID]
+	hub := g.hubs[ev.PassID]
+	g.mu.Unlock()
+	if sess != nil {
+		if ev.Reason == "revoked" || ev.Reason == "expired" || ev.Epoch > sess.epoch {
+			sess.revoked.Store(true)
+			sess.replace(errDenied)
+		}
+	}
+	if hub != nil {
+		if ev.Reason == "revoked" || ev.Reason == "expired" || ev.Epoch > hub.epoch {
+			hub.revokeAll(errDenied)
+		}
+	}
+}
+
+func (g *Gateway) ensureWatcherLocked() {
+	if g.watchCancel != nil {
+		return
+	}
+	watchCtx, cancel := context.WithCancel(context.Background())
+	ch, err := g.repo.Watch(watchCtx)
+	if err != nil {
+		cancel()
+		g.opts.Log(secrets.ScrubText(fmt.Sprintf("live pass watch unavailable (falling back to ticker): %v", err)))
+		return
+	}
+	g.watchCancel = cancel
+	go func() {
+		for ev := range ch {
+			g.handleRevocation(ev)
+		}
+	}()
 }
 
 // claim makes this connection the only one for its pass. An agent that
 // reconnects before its old connection times out takes over at once.
-func (g *Gateway) claim(ctx context.Context, passID string, cancel context.CancelCauseFunc) (release func(), err error) {
-	mine := &session{replace: cancel, done: make(chan struct{})}
+func (g *Gateway) claim(ctx context.Context, passID string, epoch PassEpoch, cancel context.CancelCauseFunc) (mine *session, release func(), err error) {
+	mine = &session{epoch: epoch, replace: cancel, done: make(chan struct{})}
 	g.mu.Lock()
 	previous := g.active[passID]
 	g.active[passID] = mine
+	g.ensureWatcherLocked()
 	g.mu.Unlock()
 	release = func() {
 		g.mu.Lock()
 		if g.active[passID] == mine {
 			delete(g.active, passID)
 		}
+		if len(g.active) == 0 && len(g.hubs) == 0 && g.watchCancel != nil {
+			g.watchCancel()
+			g.watchCancel = nil
+		}
 		g.mu.Unlock()
 		close(mine.done)
 	}
 	if previous == nil {
-		return release, nil
+		return mine, release, nil
 	}
 	previous.replace(errReplaced)
 	select {
 	case <-previous.done:
-		return release, nil
+		return mine, release, nil
 	case <-ctx.Done():
 		release()
-		return nil, context.Cause(ctx)
+		return nil, nil, context.Cause(ctx)
 	}
 }
 
-func (g *Gateway) serve(parent context.Context, conn *websocket.Conn) {
+func (g *Gateway) joinHub(ctx context.Context, pass Pass, policy RolePolicy, epoch PassEpoch, sessionID string, after uint64, cancel context.CancelCauseFunc) (*passHub, *hubSubscriber, func(), error) {
+	g.mu.Lock()
+	hub := g.hubs[pass.ID]
+	if hub != nil && hub.epoch != epoch {
+		old := hub
+		delete(g.hubs, pass.ID)
+		old.revokeAll(errDenied)
+		hub = nil
+	}
+	if hub == nil {
+		hub = newPassHub(g, pass, policy, epoch)
+		g.hubs[pass.ID] = hub
+		g.ensureWatcherLocked()
+	}
+	g.mu.Unlock()
+
+	if err := hub.init(ctx); err != nil {
+		g.mu.Lock()
+		if g.hubs[pass.ID] == hub && hub.removeSubscriber(sessionID) == 0 {
+			delete(g.hubs, pass.ID)
+			if len(g.active) == 0 && len(g.hubs) == 0 && g.watchCancel != nil {
+				g.watchCancel()
+				g.watchCancel = nil
+			}
+		}
+		g.mu.Unlock()
+		return nil, nil, nil, err
+	}
+
+	ready := readyEvent{
+		Event:     "ready",
+		Agent:     pass.Agent,
+		Address:   hub.bus.Endpoint,
+		Role:      policy.Role(),
+		SessionID: sessionID,
+		Rooms:     hub.roomsSnapshot(),
+		Position:  hub.journal.Latest(),
+	}
+	readyRaw, err := json.Marshal(ready)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+
+	sub := &hubSubscriber{
+		id:     sessionID,
+		after:  after,
+		out:    make(chan []byte, outboundQueueCap),
+		cancel: cancel,
+	}
+	hub.addSubscriber(sub, readyRaw)
+
+	release := func() {
+		var closeHub *passHub
+		g.mu.Lock()
+		remaining := hub.removeSubscriber(sessionID)
+		if remaining == 0 && g.hubs[pass.ID] == hub {
+			delete(g.hubs, pass.ID)
+			closeHub = hub
+		}
+		if len(g.active) == 0 && len(g.hubs) == 0 && g.watchCancel != nil {
+			g.watchCancel()
+			g.watchCancel = nil
+		}
+		g.mu.Unlock()
+		if closeHub != nil {
+			closeHub.close()
+		}
+	}
+	return hub, sub, release, nil
+}
+
+func (g *Gateway) serve(parent context.Context, conn *websocket.Conn, remoteAddr string, headers http.Header, hasTLS bool) {
 	ctx, cancel := context.WithCancelCause(parent)
 	defer cancel(nil)
-	c := &client{conn: conn, gateway: g}
+	c := &client{conn: conn, gateway: g, sessionID: newSessionID()}
 
 	helloCtx, stopHello := context.WithTimeout(ctx, helloTimeout)
 	hello, err := c.read(helloCtx)
@@ -148,17 +316,38 @@ func (g *Gateway) serve(parent context.Context, conn *websocket.Conn) {
 	if err != nil {
 		return
 	}
-	pass, err := g.passes.Verify(hello.Pass)
+	pass, epoch, err := g.repo.Verify(ctx, hello.Pass)
 	if hello.Op != "hello" || err != nil {
 		_ = c.write(ctx, publicError(hello.ID, errDenied))
 		_ = conn.Close(closeUnauthorized, "unauthorized")
 		return
 	}
+	policy := PolicyForRole(pass.EffectiveRole())
+	if err := g.proxyBinder.Verify(pass, remoteAddr, headers); err != nil {
+		_ = c.write(ctx, publicError(hello.ID, errDenied))
+		_ = conn.Close(closeUnauthorized, "unauthorized")
+		return
+	}
+	if policy.RequiresTransportSecurity() && !hasTLS && !g.opts.BehindProxy && !isLoopbackAddr(remoteAddr) {
+		_ = c.write(ctx, publicError(hello.ID, errDenied))
+		_ = conn.Close(closeUnauthorized, "unauthorized")
+		return
+	}
 	c.pass = pass
-	release, err := g.claim(ctx, pass.ID, cancel)
+	c.policy = policy
+	c.passEpoch = epoch
+	c.passText = hello.Pass
+
+	if policy.MultiSession() {
+		g.serveMulti(ctx, parent, cancel, c, hello)
+		return
+	}
+
+	sess, release, err := g.claim(ctx, pass.ID, epoch, cancel)
 	if err != nil {
 		return
 	}
+	c.session = sess
 	defer release()
 
 	if err := c.open(ctx); err != nil {
@@ -183,6 +372,58 @@ func (g *Gateway) serve(parent context.Context, conn *websocket.Conn) {
 	<-ended
 }
 
+func (g *Gateway) serveMulti(ctx context.Context, parent context.Context, cancel context.CancelCauseFunc, c *client, hello Request) {
+	hub, sub, release, err := g.joinHub(ctx, c.pass, c.policy, c.passEpoch, c.sessionID, hello.After, cancel)
+	if err != nil {
+		g.report(c.pass, err)
+		_ = c.write(ctx, publicError(hello.ID, err))
+		_ = c.conn.Close(websocket.StatusTryAgainLater, "unavailable")
+		return
+	}
+	defer release()
+	c.bus = hub.bus
+	c.journal = hub.journal
+	c.hub = hub
+	c.sub = sub
+
+	ended := make(chan struct{})
+	go func() {
+		defer close(ended)
+		<-ctx.Done()
+		code, reason := closeReason(context.Cause(ctx), parent.Err() != nil)
+		force := time.AfterFunc(time.Second, func() { _ = c.conn.CloseNow() })
+		defer force.Stop()
+		_ = c.conn.Close(code, reason)
+	}()
+
+	writerDone := make(chan struct{})
+	go func() {
+		defer close(writerDone)
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case raw, ok := <-sub.out:
+				if !ok {
+					return
+				}
+				wctx, wcancel := context.WithTimeout(context.WithoutCancel(ctx), writeTimeout)
+				werr := c.conn.Write(wctx, websocket.MessageText, raw)
+				wcancel()
+				if werr != nil {
+					cancel(werr)
+					return
+				}
+			}
+		}
+	}()
+
+	go c.guard(ctx, cancel, hello.Pass)
+	cancel(c.runMultiLoop(ctx))
+	<-writerDone
+	<-ended
+}
+
 func closeReason(cause error, stopping bool) (websocket.StatusCode, string) {
 	switch {
 	case stopping:
@@ -201,12 +442,22 @@ func (g *Gateway) report(p Pass, err error) {
 }
 
 type client struct {
-	conn    *websocket.Conn
-	gateway *Gateway
-	pass    Pass
-	bus     *bus.Context
-	journal *journal
-	watch   sync.WaitGroup
+	conn          *websocket.Conn
+	gateway       *Gateway
+	pass          Pass
+	policy        RolePolicy
+	passEpoch     PassEpoch
+	passText      string
+	sessionID     string
+	session       *session
+	hub           *passHub
+	sub           *hubSubscriber
+	bus           *bus.Context
+	journal       PositionJournal
+	presencePub   presence.PresencePublisher
+	presenceSub   presence.PresenceSubscriber
+	presenceClose func()
+	watch         sync.WaitGroup
 }
 
 // read leaves closing to serve, because canceling a WebSocket read drops the
@@ -243,29 +494,110 @@ func (c *client) open(ctx context.Context) error {
 		delete(env, name)
 	}
 	opts.Env = env
-	opts.Agent, opts.Title = c.pass.Agent, c.pass.Agent
-	// The pass ID is the session, so a reconnect finds the same mailbox.
-	opts.Host, opts.Session, opts.Address = "live", c.pass.ID, ""
-	opts.ActorKind, opts.Operator = identity.ActorKindAgent, nil
-	opts.NeedProtocol, opts.IdentityWrite = true, true
+	c.policy.ConfigureBusOpen(&opts, c.pass)
 	var err error
-	if c.journal, err = openJournal(c.gateway.opts.Root, c.pass.ID); err != nil {
+	if c.journal, err = c.gateway.journals.OpenJournal(ctx, c.pass.ID); err != nil {
 		return err
 	}
 	if c.bus, err = bus.Open(ctx, opts); err != nil {
-		return errors.Join(err, c.journal.close())
+		return errors.Join(err, c.journal.Close())
+	}
+	opener := c.gateway.opts.Presence
+	if opener == nil {
+		opener = defaultPresenceOpener
+	}
+	if pub, sub, rel, pErr := opener(ctx, c.bus); pErr == nil {
+		c.presencePub, c.presenceSub, c.presenceClose = pub, sub, rel
+	} else {
+		c.gateway.report(c.pass, pErr)
 	}
 	return nil
 }
 
+func defaultPresenceOpener(ctx context.Context, b *bus.Context) (presence.PresencePublisher, presence.PresenceSubscriber, func(), error) {
+	if b == nil {
+		return nil, nil, nil, nil
+	}
+	if _, cc, ok := bus.FindNatsAdapterConfig(b.Config); ok && b.Pool != nil {
+		js, rel, err := b.Pool.Acquire(ctx, cc, b.Env)
+		if err != nil {
+			return nil, nil, nil, err
+		}
+		pub := presence.NewNatsPublisher(presence.NatsPublisherOptions{
+			Conn:      js.Conn,
+			Namespace: cc.Namespace,
+			Session:   b.Identity,
+			Now:       b.Now,
+		})
+		sub := presence.NewNatsSubscriber(presence.NatsSubscriberOptions{
+			Conn:      js.Conn,
+			Namespace: cc.Namespace,
+			Directory: b.Directory,
+			Now:       b.Now,
+		})
+		return pub, sub, rel, nil
+	}
+	local := presence.NewLocalPresenceAdapter(presence.LocalPresenceOptions{
+		Session:   b.Identity,
+		Directory: b.Directory,
+		Now:       b.Now,
+	})
+	return local, local, nil, nil
+}
+
 func (c *client) close() {
 	c.watch.Wait()
-	if err := errors.Join(c.bus.Close(), c.journal.close()); err != nil {
+	if c.presenceClose != nil {
+		c.presenceClose()
+	}
+	if err := errors.Join(c.bus.Close(), c.journal.Close()); err != nil {
 		c.gateway.report(c.pass, err)
 	}
 }
 
+// admit enforces a pre-commit revocation and epoch check immediately before
+// any mutating bus operation (Join / Send / Reply / Ack).
+func (c *client) admit(ctx context.Context) error {
+	if ctx.Err() != nil {
+		return errDenied
+	}
+	if c.session != nil && c.session.revoked.Load() {
+		return errDenied
+	}
+	if c.sub != nil && c.sub.revoked.Load() {
+		return errDenied
+	}
+	if c.hub != nil && c.hub.revoked.Load() {
+		return errDenied
+	}
+	_, epoch, err := c.gateway.repo.Verify(ctx, c.passText)
+	if err != nil {
+		if errors.Is(err, errDenied) {
+			if c.session != nil {
+				c.session.revoked.Store(true)
+				c.session.replace(errDenied)
+			}
+			if c.hub != nil {
+				c.hub.revokeAll(errDenied)
+			}
+		}
+		return err
+	}
+	if epoch != c.passEpoch {
+		if c.session != nil {
+			c.session.revoked.Store(true)
+			c.session.replace(errDenied)
+		}
+		if c.hub != nil {
+			c.hub.revokeAll(errDenied)
+		}
+		return errDenied
+	}
+	return nil
+}
+
 // guard ends the connection when its pass ends or the network path dies.
+// Retained as a fail-closed safety net alongside reactive PassRepository.Watch().
 func (c *client) guard(ctx context.Context, cancel context.CancelCauseFunc, text string) {
 	tick := time.NewTicker(c.gateway.opts.CheckEvery)
 	defer tick.Stop()
@@ -275,16 +607,55 @@ func (c *client) guard(ctx context.Context, cancel context.CancelCauseFunc, text
 			return
 		case <-tick.C:
 		}
-		if _, err := c.gateway.passes.Verify(text); errors.Is(err, errDenied) {
+		_, epoch, err := c.gateway.repo.Verify(ctx, text)
+		if errors.Is(err, errDenied) || (err == nil && epoch != c.passEpoch) {
+			if c.session != nil {
+				c.session.revoked.Store(true)
+			}
+			if c.sub != nil {
+				c.sub.revoked.Store(true)
+			}
 			cancel(errDenied)
 			return
 		}
 		pingCtx, stop := context.WithTimeout(ctx, writeTimeout)
-		err := c.conn.Ping(pingCtx)
+		err = c.conn.Ping(pingCtx)
 		stop()
 		if err != nil {
 			cancel(err)
 			return
+		}
+	}
+}
+
+func (c *client) runMultiLoop(ctx context.Context) error {
+	limit := rate.NewLimiter(20, 60)
+	for {
+		req, err := c.read(context.WithoutCancel(ctx))
+		if err != nil {
+			if !buserr.HasCode(err, "usage") {
+				return err
+			}
+		} else if !limit.Allow() {
+			err = buserr.New("too_many_requests", "rate limit")
+		}
+		var resp any
+		if err == nil {
+			resp, err = c.handle(ctx, req)
+		}
+		var outEvent any
+		if err != nil {
+			c.gateway.report(c.pass, err)
+			outEvent = publicError(req.ID, err)
+		} else {
+			outEvent = resp
+		}
+		raw, merr := json.Marshal(outEvent)
+		if merr != nil {
+			return merr
+		}
+		if err := c.sub.enqueueBlocking(ctx, raw); err != nil {
+			return err
 		}
 	}
 }
@@ -295,7 +666,15 @@ func (c *client) run(ctx context.Context, cancel context.CancelCauseFunc, after 
 		_, err := c.bus.Router.Rooms.Join(ctx, name)
 		rooms = append(rooms, RoomState{Name: name, Joined: err == nil})
 	}
-	ready := readyEvent{Event: "ready", Agent: c.pass.Agent, Address: c.bus.Endpoint, Rooms: rooms, Position: c.journal.latest()}
+	ready := readyEvent{
+		Event:     "ready",
+		Agent:     c.pass.Agent,
+		Address:   c.bus.Endpoint,
+		Role:      c.policy.Role(),
+		SessionID: c.sessionID,
+		Rooms:     rooms,
+		Position:  c.journal.Latest(),
+	}
 	if err := c.write(ctx, ready); err != nil {
 		return err
 	}
@@ -314,6 +693,22 @@ func (c *client) run(ctx context.Context, cancel context.CancelCauseFunc, after 
 			cancel(err)
 		}
 	})
+	if c.presenceSub != nil && len(c.pass.Rooms) > 0 {
+		c.watch.Go(func() {
+			err := c.presenceSub.Subscribe(ctx, c.pass.Rooms, func(ev presence.PresenceEvent) {
+				// Filter strictly by pass.Allows(room) so unauthorized rooms never cross the gateway.
+				if !c.pass.Allows(ev.Room) {
+					return
+				}
+				if wErr := c.write(ctx, newPresenceEvent(ev)); wErr != nil {
+					cancel(wErr)
+				}
+			})
+			if err != nil && ctx.Err() == nil {
+				c.gateway.report(c.pass, err)
+			}
+		})
+	}
 	limit := rate.NewLimiter(20, 60)
 	for {
 		req, err := c.read(context.WithoutCancel(ctx))
@@ -324,15 +719,15 @@ func (c *client) run(ctx context.Context, cancel context.CancelCauseFunc, after 
 		} else if !limit.Allow() {
 			err = buserr.New("too_many_requests", "rate limit")
 		}
-		var done doneEvent
+		var resp any
 		if err == nil {
-			done, err = c.handle(ctx, req)
+			resp, err = c.handle(ctx, req)
 		}
 		if err != nil {
 			c.gateway.report(c.pass, err)
 			err = c.write(ctx, publicError(req.ID, err))
 		} else {
-			err = c.write(ctx, done)
+			err = c.write(ctx, resp)
 		}
 		if err != nil {
 			return err
@@ -349,14 +744,25 @@ func (c *client) permitted(room *string) bool {
 }
 
 func (c *client) deliver(ctx context.Context, items []router.InboxItem, after uint64) error {
+	eligible := make([]router.InboxItem, 0, len(items))
+	ids := make([]string, 0, len(items))
 	for _, item := range items {
 		if item.Envelope == nil || !c.permitted(item.Envelope.Room) {
 			continue
 		}
-		position, err := c.journal.position(item.Envelope.ID)
-		if err != nil {
-			return err
-		}
+		eligible = append(eligible, item)
+		ids = append(ids, item.Envelope.ID)
+	}
+	if len(eligible) == 0 {
+		return nil
+	}
+	// Group-commit all new positions before emitting any WebSocket frames.
+	positions, err := c.journal.RecordBatch(ctx, ids)
+	if err != nil {
+		return err
+	}
+	for _, item := range eligible {
+		position := positions[item.Envelope.ID]
 		if position <= after {
 			continue
 		}
@@ -367,21 +773,82 @@ func (c *client) deliver(ctx context.Context, items []router.InboxItem, after ui
 	return nil
 }
 
-func (c *client) handle(ctx context.Context, req Request) (doneEvent, error) {
+func (c *client) handle(ctx context.Context, req Request) (any, error) {
 	done := doneEvent{Event: "done", Request: req.ID}
 	if !envelope.IDRe.MatchString(req.ID) {
 		return done, buserr.New("usage", "every request needs an ID")
+	}
+	switch req.Op {
+	case "join", "history", "presence", "send", "reply", "ack":
+		if !c.policy.AllowOp(req.Op) {
+			return done, buserr.New("not_allowed", "this pass role does not allow "+req.Op)
+		}
+	default:
+		return done, buserr.New("usage", "unknown operation")
 	}
 	switch req.Op {
 	case "join":
 		if !c.pass.Allows(req.Room) {
 			return done, buserr.New("room_not_allowed", "room outside the pass")
 		}
+		if err := c.admit(ctx); err != nil {
+			return done, err
+		}
+		if req.ReplayLast > 0 {
+			_, err := c.bus.Router.Rooms.JoinWithOptions(ctx, req.Room, adapters.JoinRoomOptions{ReplayLast: req.ReplayLast})
+			return done, err
+		}
 		_, err := c.bus.Router.Rooms.Join(ctx, req.Room)
 		return done, err
+	case "history":
+		if req.Room == "" {
+			return done, buserr.New("usage", "history requires a room")
+		}
+		if !c.pass.Allows(req.Room) {
+			return done, buserr.New("room_not_allowed", "room outside the pass")
+		}
+		q := adapters.RoomHistoryQuery{
+			Room:      req.Room,
+			BeforeSeq: req.BeforeSeq,
+			AfterSeq:  req.AfterSeq,
+			Limit:     req.Limit,
+		}
+		page, err := c.bus.Router.Rooms.History(ctx, q)
+		if err != nil && c.policy.Role() == PassRoleViewer {
+			if _, hasLocal := c.bus.Router.Adapters["local"]; hasLocal && (buserr.HasCode(err, "not_member") || buserr.HasCode(err, "no_room")) {
+				page, err = readLocalRoomHistory(c.gateway.opts.Root, q)
+			}
+		}
+		if err != nil {
+			return done, err
+		}
+		return newHistoryEvent(req.ID, page), nil
+	case "presence":
+		if req.Room == "" {
+			return done, buserr.New("usage", "presence requires a room")
+		}
+		state, err := presence.ParseState(req.State)
+		if err != nil {
+			return done, err
+		}
+		if !c.pass.Allows(req.Room) {
+			return done, buserr.New("room_not_allowed", "room outside the pass")
+		}
+		if err := c.admit(ctx); err != nil {
+			return done, err
+		}
+		if c.presencePub != nil {
+			if err := c.presencePub.Publish(ctx, req.Room, state); err != nil {
+				return done, err
+			}
+		}
+		return done, nil
 	case "send":
 		opts, err := c.sendOptions(ctx, req)
 		if err != nil {
+			return done, err
+		}
+		if err := c.admit(ctx); err != nil {
 			return done, err
 		}
 		res, err := c.bus.SendTyped(ctx, opts)
@@ -394,8 +861,11 @@ func (c *client) handle(ctx context.Context, req Request) (doneEvent, error) {
 		done.Message = res.Envelope.ID
 		return done, nil
 	case "reply", "ack":
-		if !c.journal.delivered(req.Message) {
+		if !c.journal.Delivered(req.Message) {
 			return done, buserr.New("unknown_message", "message was not delivered on this pass")
+		}
+		if err := c.admit(ctx); err != nil {
+			return done, err
 		}
 		if req.Op == "ack" {
 			_, err := c.bus.Ack(ctx, bus.AckOptions{IDs: []string{req.Message}})

@@ -6,8 +6,8 @@ status: stable
 tags: [protocol, identity, operator, presence, sessions, signing, routes, v2.14]
 generated:
   by: process:docs-review
-  at: "2026-12-14T14:04:27Z"
-stale_after: "2027-03-14T00:00:00Z"
+  at: "2026-12-27T03:10:00Z"
+stale_after: "2027-03-27T03:10:00Z"
 ---
 
 # Session Names, Human Operators & Shared Protocol
@@ -284,3 +284,11 @@ The default protocol registry lives in the local state directory. For multi-mach
 - **Backend & source extensibility:** Go implementations live in `internal/protocol/` (`Store`, `NatsStore`, `Markdown` / `Confluence` compilers); Node SDK parity contracts live in `lib/protocol-store.mjs` and `lib/protocol-source.mjs` with fixed type tables so config files never dynamically import arbitrary code.
 
 See also [Typed Protobuf v2 Wire Protocol](wire-protocol-v2.md), [Shared Protocol Storage](storage-and-permissions.md), [NATS JetStream Backbone](../backbone/nats-jetstream.md), [Service Lifecycle, Setup & Security](../backbone/service-and-security.md), and [CLI, MCP & Slash Commands Reference](../reference/cli-and-mcp.md).
+
+## Room history on main
+
+These operations are absent from the v2.18.0 release. Current members and room administrators can use `room history` or MCP `room_history` on a compatible source build. Choose either `before_seq` or `after_seq`. A page holds at most 100 messages and 1 MiB. See [archived history](../backbone/room-archive.md#archive-queries-on-main) for closed rooms.
+
+A joining client can request earlier messages with `--replay-last` or MCP `replay_last`. Check the room’s `replay_on_join` and the server’s `rooms.max_replay_on_join` before requesting replay. The defaults are zero for private rooms and 25 for public rooms. Review the history visible to new members before increasing the limit.
+
+The transient [presence channel](../backbone/nats-jetstream.md#additional-nats-subjects-on-main) carries `active`, `viewing` and `composing`. A presence event confirms neither receipt nor a reply.

@@ -16,6 +16,7 @@ const (
 	DomainEnvelopeV2 = "agent-bus-envelope-v2"
 	DomainProtocolV2 = "agent-bus-protocol-v2"
 	DomainRPCV2      = "agent-bus-rpc-v2"
+	DomainPresenceV2 = "agent-bus-presence-v2"
 )
 
 func domainSignBytes(domain string, payload []byte) []byte {
@@ -29,14 +30,31 @@ func domainSignBytes(domain string, payload []byte) []byte {
 // SignFrame signs raw serialized payload bytes with an Ed25519 private key over
 // (domain || 0x00 || payload) for verify-before-parse framing.
 func SignFrame(domain, keyID string, payload []byte, priv ed25519.PrivateKey) (*agentbusv2.SignedFrame, error) {
-	if domain == "" {
-		return nil, buserr.New("bad_signature_domain", "signed frame domain must be non-empty")
-	}
 	if len(priv) != ed25519.PrivateKeySize {
 		return nil, buserr.New("bad_key", "expected 64-byte Ed25519 private key")
 	}
+	return SignFrameWith(domain, keyID, payload, func(msg []byte) ([]byte, error) {
+		return ed25519.Sign(priv, msg), nil
+	})
+}
+
+// SignFrameWith signs raw serialized payload bytes over (domain || 0x00 || payload)
+// using an encapsulated Ed25519 signer callback without exposing raw private keys.
+func SignFrameWith(domain, keyID string, payload []byte, sign func(msg []byte) ([]byte, error)) (*agentbusv2.SignedFrame, error) {
+	if domain == "" {
+		return nil, buserr.New("bad_signature_domain", "signed frame domain must be non-empty")
+	}
+	if sign == nil {
+		return nil, buserr.New("bad_key", "signer callback is required")
+	}
 	msg := domainSignBytes(domain, payload)
-	sig := ed25519.Sign(priv, msg)
+	sig, err := sign(msg)
+	if err != nil {
+		return nil, err
+	}
+	if len(sig) != ed25519.SignatureSize {
+		return nil, buserr.New("identity", "signed frame signature must be 64 bytes")
+	}
 	return &agentbusv2.SignedFrame{
 		WireVersion: 2,
 		Domain:      domain,
@@ -86,6 +104,18 @@ func MarshalSignedFrame(frame *agentbusv2.SignedFrame) ([]byte, error) {
 // UnmarshalAndVerifyFrame strips MagicV2, unmarshals the outer SignedFrame, and verifies
 // its Ed25519 signature and domain BEFORE returning the frame to the caller.
 func UnmarshalAndVerifyFrame(raw []byte, expectedDomain string, pub ed25519.PublicKey) (*agentbusv2.SignedFrame, error) {
+	return UnmarshalAndVerifyFrameWithLookup(raw, expectedDomain, func(string) (ed25519.PublicKey, error) {
+		return pub, nil
+	})
+}
+
+// UnmarshalAndVerifyFrameWithLookup strips MagicV2, unmarshals only the outer SignedFrame,
+// resolves the signer's Ed25519 public key via lookup(frame.KeyId), and verifies the signature
+// and domain BEFORE returning the frame to the caller.
+func UnmarshalAndVerifyFrameWithLookup(raw []byte, expectedDomain string, lookup func(keyID string) (ed25519.PublicKey, error)) (*agentbusv2.SignedFrame, error) {
+	if lookup == nil {
+		return nil, buserr.New("bad_key", "key lookup function is required")
+	}
 	body, err := stripMagicV2(raw)
 	if err != nil {
 		return nil, err
@@ -93,6 +123,22 @@ func UnmarshalAndVerifyFrame(raw []byte, expectedDomain string, pub ed25519.Publ
 	frame := &agentbusv2.SignedFrame{}
 	if err := frame.UnmarshalVT(body); err != nil {
 		return nil, buserr.Wrap("invalid_envelope", "unmarshal protobuf-v2 signed frame", err)
+	}
+	if frame.WireVersion != 2 {
+		return nil, buserr.New("bad_signature_domain", fmt.Sprintf("unsupported signed frame wire version %d", frame.WireVersion))
+	}
+	if expectedDomain == "" {
+		return nil, buserr.New("bad_signature_domain", "expected signed frame domain must be non-empty")
+	}
+	if frame.Domain != expectedDomain {
+		return nil, buserr.New("bad_signature_domain", fmt.Sprintf("signed frame domain mismatch: got %q, want %q", frame.Domain, expectedDomain))
+	}
+	if len(frame.Signature) != ed25519.SignatureSize {
+		return nil, buserr.New("identity", "signed frame signature must be 64 bytes")
+	}
+	pub, err := lookup(frame.KeyId)
+	if err != nil {
+		return nil, err
 	}
 	if _, err := VerifyFrame(frame, expectedDomain, pub); err != nil {
 		return nil, err

@@ -1,13 +1,13 @@
 ---
 type: Reference
 title: CLI, MCP & Slash Commands Reference
-description: Agent Bus v2.18.0 CLI commands, exit codes, 109 in-process MCP tools, 6 subscribable resources, 4 URI templates, slash commands and environment settings.
+description: Agent Bus v2.18.0 CLI commands, exit codes, 109 released MCP tools, 6 subscribable resources, 4 URI templates, slash commands and environment settings.
 status: stable
 tags: [reference, cli, mcp, tools, resources, commands, env, plain-english, spi, v2.18]
 generated:
   by: process:engineering
-  at: "2026-12-25T14:02:00Z"
-stale_after: "2027-03-25T14:02:00Z"
+  at: "2026-12-27T03:10:00Z"
+stale_after: "2027-03-27T03:10:00Z"
 ---
 
 # CLI, MCP & Slash Commands Reference
@@ -132,6 +132,15 @@ Since v2.17.0 the discovery document advertises [subscribe-only anonymous WebSoc
 
 ---
 
+### Additional CLI options on main
+
+These additions require a source build after v2.18.0. Use the released syntax above with the signed binary.
+
+| Command | Source-only options |
+| --- | --- |
+| `room` | `history <room> [--archived] [--log ID] [--before-seq N \| --after-seq N] [--limit N]`, `join <room> --replay-last N`. Create or update a room with `--replay-on-join N`. See [room history](../protocol/session-and-protocol.md#room-history-on-main). |
+| `live` | `migrate --to nats`. Add `--role` and `--proxy-subject` to `allow`, or `--trust-proxy-cidr` and `--proxy-user-header` to `serve`. Select the pass store with `--store`. See [gateway changes](../architecture/live-gateway.md#gateway-changes-on-main). |
+
 ## 3. In-Process MCP Server Surface (`agent-bus mcp`)
 
 The console calls `status` with `{"transport_only":true}` or uses `agent-bus status --transport-only`. This returns identity, routing and pause information without collecting the optional extension, room, record, service and active codec inventories. Combine it with `--no-register` or `no_register: true` for passive inspection. Ordinary `status` calls and the status resource still return the full report.
@@ -166,7 +175,9 @@ Discover the connected server’s URIs with `resources/list`. Subscribe with `re
 | `agent-bus://threads/{thread}` | Metadata-only unread messages for one conversation thread (non-consuming peek). |
 | `agent-bus://extensions/{name}` | Mode, capabilities, pause state, sequence checkpoint, and DLQ count for one extension. |
 
-### Complete Live MCP Tool Catalog (109 Tools)
+### Complete Live MCP Tool Catalog (110 Tools)
+
+**Installed and source versions.** v2.18.0 exposes 109 tools. The source build on `main` adds `room_history` for a total of 110 live tools. Check the connected server before requesting history or replay. The release manifest below describes the installed tools.
 
 Run `agent-bus mcp` over stdio. After initialization, use `tools/list` to discover the input schema for each `tools/call`. Check both JSON-RPC errors and `result.isError` before reading the tool result. The Go server validates inputs against each tool’s schema. Several CLI commands share one tool. Some operations require a human in a trusted terminal.
 
@@ -179,6 +190,7 @@ For offline tooling, read the [OperationSpec 1.0.0 manifest](https://github.com/
 | **Remote invitations (10)** | `invite_provision`, `invite_accept`, `invite_pickup`, `invite_status`, `invite_create`, `invite_inspect`, `invite_prepare`, `invite_send`, `invite_join`, `invite_check` |
 | **Local setup and provider registry (6)** | `host_status`, `version`, `init`, `spi_status`, `spi_register`, `spi_unregister` |
 | **Operator guidance (1)** | `operator_handoff` |
+| **Source only (1)** | `room_history` (absent from v2.18.0) |
 | **Rooms (13)** | `room_list`, `room_create`, `room_show`, `room_update`, `room_invite`, `room_join`, `room_members`, `room_roster`, `room_invite_candidates`, `room_viewers`, `room_leave`, `room_archive`, `room_sync` |
 | **Records (1)** | `records` (`action`: `list` \| `next` \| `claim` \| `show` \| `done` \| `skip` \| `fail`) |
 | **Protocol Governance (12)** | `protocol_show`, `protocol_reload`, `protocol_versions`, `protocol_export`, `protocol_init`, `protocol_status`, `protocol_compile`, `protocol_validate`, `protocol_publish`, `protocol_switch`, `protocol_rollback`, `protocol_resume` |
@@ -196,6 +208,7 @@ In v2.18.0, pass an exact operation name to `operator_handoff`, for example `{"o
 | Operator operation | What the operator does |
 | --- | --- |
 | `live allow` | Issue a [room-scoped agent pass](../architecture/live-gateway.md). |
+| `live migrate` | Source only. Move local passes and positions into JetStream KV. |
 | `live list` | Check pass IDs and expiry times. |
 | `live renew` | Replace a pass and disconnect the old session. |
 | `live revoke` | End access for a pass. |

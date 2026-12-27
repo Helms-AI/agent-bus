@@ -9,7 +9,8 @@
         "events": "bus.events",
         "rpc": "bus.rpc.",
         "reply": "bus.reply.",
-        "wake": "bus.wake."
+        "wake": "bus.wake.",
+        "presence": "bus.presence."
       },
       "event_stream": {
         "name": "ABUS_bus",
@@ -47,7 +48,8 @@
         "events": "agent_bus.events",
         "rpc": "agent_bus.rpc.",
         "reply": "agent_bus.reply.",
-        "wake": "agent_bus.wake."
+        "wake": "agent_bus.wake.",
+        "presence": "agent_bus.presence."
       },
       "event_stream": {
         "name": "ABUS_agent_bus",
@@ -85,7 +87,8 @@
         "events": "team-prod-1.events",
         "rpc": "team-prod-1.rpc.",
         "reply": "team-prod-1.reply.",
-        "wake": "team-prod-1.wake."
+        "wake": "team-prod-1.wake.",
+        "presence": "team-prod-1.presence."
       },
       "event_stream": {
         "name": "ABUS_team-prod-1",
@@ -176,13 +179,15 @@
     "messaging": {
       "publish": {
         "allow": [
-          "bus.rpc.6167656e742d616c706861"
+          "bus.rpc.6167656e742d616c706861",
+          "bus.presence.*"
         ]
       },
       "subscribe": {
         "allow": [
           "bus.reply.6167656e742d616c706861.*",
-          "bus.wake.6167656e742d616c706861"
+          "bus.wake.6167656e742d616c706861",
+          "bus.presence.*"
         ]
       }
     },
@@ -300,7 +305,8 @@
       "subscribe": {
         "allow": [
           "_INBOX.ui_bridge.>",
-          "bus.events"
+          "bus.events",
+          "bus.presence.*"
         ]
       }
     },
@@ -310,6 +316,7 @@
           "$JS.API.STREAM.INFO.ABUS_bus",
           "$JS.API.STREAM.MSG.GET.ABUS_bus",
           "bus.rpc.6167656e742d616c706861",
+          "bus.presence.*",
           "bus.rpc.6167656e742d62657461",
           "$JS.API.STREAM.INFO.KV_AGENT_BUS_IDENTITIES",
           "$JS.API.STREAM.MSG.GET.KV_AGENT_BUS_IDENTITIES",
@@ -325,6 +332,7 @@
         "allow": [
           "_INBOX.slack_bridge.>",
           "bus.events",
+          "bus.presence.*",
           "bus.reply.6167656e742d616c706861.*",
           "bus.wake.6167656e742d616c706861",
           "bus.reply.6167656e742d62657461.*",
@@ -337,6 +345,7 @@
       "publish": {
         "allow": [
           "bus.rpc.6167656e742d616c706861",
+          "bus.presence.*",
           "$JS.API.STREAM.INFO.KV_AGENT_BUS_IDENTITIES",
           "$JS.API.STREAM.MSG.GET.KV_AGENT_BUS_IDENTITIES",
           "$JS.API.DIRECT.GET.KV_AGENT_BUS_IDENTITIES.>",
@@ -347,6 +356,7 @@
         "allow": [
           "bus.reply.6167656e742d616c706861.*",
           "bus.wake.6167656e742d616c706861",
+          "bus.presence.*",
           "_INBOX.alpha.>"
         ]
       }
@@ -498,6 +508,7 @@
         "publish": {
           "allow": [
             "bus.rpc.6f70657261746f72",
+            "bus.presence.*",
             "$JS.API.STREAM.INFO.KV_AGENT_BUS_MAILBOX_06e55b633481f7bb072957eabcf110c9",
             "$JS.API.STREAM.MSG.GET.KV_AGENT_BUS_MAILBOX_06e55b633481f7bb072957eabcf110c9",
             "$JS.API.DIRECT.GET.KV_AGENT_BUS_MAILBOX_06e55b633481f7bb072957eabcf110c9.>",
@@ -520,6 +531,7 @@
           "allow": [
             "bus.reply.6f70657261746f72.*",
             "bus.wake.6f70657261746f72",
+            "bus.presence.*",
             "_INBOX.operator.>",
             "$KV.TEAM_PROTOCOL.versions.*"
           ]
@@ -529,6 +541,7 @@
         "publish": {
           "allow": [
             "bus.rpc.6167656e742d616c706861",
+            "bus.presence.*",
             "$JS.API.STREAM.INFO.KV_AGENT_BUS_MAILBOX_48c6582c93c9751e6499887dd22fbd1d",
             "$JS.API.STREAM.MSG.GET.KV_AGENT_BUS_MAILBOX_48c6582c93c9751e6499887dd22fbd1d",
             "$JS.API.DIRECT.GET.KV_AGENT_BUS_MAILBOX_48c6582c93c9751e6499887dd22fbd1d.>",
@@ -551,6 +564,7 @@
           "allow": [
             "bus.reply.6167656e742d616c706861.*",
             "bus.wake.6167656e742d616c706861",
+            "bus.presence.*",
             "_INBOX.alpha.>",
             "$KV.TEAM_PROTOCOL.versions.*"
           ]
@@ -560,6 +574,7 @@
         "publish": {
           "allow": [
             "bus.rpc.6167656e742d62657461",
+            "bus.presence.*",
             "$JS.API.STREAM.INFO.KV_AGENT_BUS_MAILBOX_981b8c6dd305f45b6786d80f228ce49d",
             "$JS.API.STREAM.MSG.GET.KV_AGENT_BUS_MAILBOX_981b8c6dd305f45b6786d80f228ce49d",
             "$JS.API.DIRECT.GET.KV_AGENT_BUS_MAILBOX_981b8c6dd305f45b6786d80f228ce49d.>",
@@ -582,6 +597,7 @@
           "allow": [
             "bus.reply.6167656e742d62657461.*",
             "bus.wake.6167656e742d62657461",
+            "bus.presence.*",
             "_INBOX.beta.>",
             "$KV.TEAM_PROTOCOL.versions.*"
           ]
@@ -597,7 +613,8 @@
         "subscribe": {
           "allow": [
             "_INBOX.ui_bridge.>",
-            "bus.events"
+            "bus.events",
+            "bus.presence.*"
           ]
         }
       },
@@ -607,6 +624,7 @@
             "$JS.API.STREAM.INFO.ABUS_bus",
             "$JS.API.STREAM.MSG.GET.ABUS_bus",
             "bus.rpc.6167656e742d616c706861",
+            "bus.presence.*",
             "bus.rpc.6167656e742d62657461",
             "$JS.API.STREAM.INFO.KV_AGENT_BUS_IDENTITIES",
             "$JS.API.STREAM.MSG.GET.KV_AGENT_BUS_IDENTITIES",
@@ -622,6 +640,7 @@
           "allow": [
             "_INBOX.slack_bridge.>",
             "bus.events",
+            "bus.presence.*",
             "bus.reply.6167656e742d616c706861.*",
             "bus.wake.6167656e742d616c706861",
             "bus.reply.6167656e742d62657461.*",
@@ -668,7 +687,7 @@
         }
       }
     },
-    "rendered_conf": "# Generated by agent-bus from a deployment spec. Do not put passwords in this file:\n# each login reads its password from the broker environment variable shown beside it.\nhost: 0.0.0.0\nport: 4222\njetstream { store_dir: \"/data\" }\ntls { cert_file: \"/certs/server.pem\", key_file: \"/certs/server.key\", timeout: 5 }\nauthorization {\n  users = [\n    { user: \"ops\", password: $NATS_PASS_OPS },\n    { user: \"authority\", password: $NATS_PASS_AUTHORITY, permissions: { publish: { allow: [\"$JS.API.STREAM.INFO.ABUS_bus\", \"$JS.API.STREAM.MSG.GET.ABUS_bus\", \"$JS.API.STREAM.INFO.ABNONCE_bus\", \"$JS.API.STREAM.MSG.GET.ABNONCE_bus\", \"$JS.API.STREAM.INFO.KV_ABREACT_bus\", \"$JS.API.STREAM.MSG.GET.KV_ABREACT_bus\", \"$JS.API.DIRECT.GET.KV_ABREACT_bus.>\", \"$KV.ABREACT_bus.>\", \"bus.events\", \"bus.nonces.*\", \"bus.reply.>\", \"bus.wake.>\", \"$JS.API.STREAM.INFO.KV_AGENT_BUS_IDENTITIES\", \"$JS.API.STREAM.MSG.GET.KV_AGENT_BUS_IDENTITIES\", \"$JS.API.DIRECT.GET.KV_AGENT_BUS_IDENTITIES.>\", \"$JS.API.STREAM.INFO.KV_TEAM_PROTOCOL\", \"$JS.API.STREAM.MSG.GET.KV_TEAM_PROTOCOL\", \"$JS.API.DIRECT.GET.KV_TEAM_PROTOCOL.>\"] }, subscribe: { allow: [\"bus.rpc.*\", \"_INBOX.authority.>\", \"$KV.TEAM_PROTOCOL.versions.*\"] } } },\n    { user: \"operator\", password: $NATS_PASS_OPERATOR, permissions: { publish: { allow: [\"bus.rpc.6f70657261746f72\", \"$JS.API.STREAM.INFO.KV_AGENT_BUS_MAILBOX_06e55b633481f7bb072957eabcf110c9\", \"$JS.API.STREAM.MSG.GET.KV_AGENT_BUS_MAILBOX_06e55b633481f7bb072957eabcf110c9\", \"$JS.API.DIRECT.GET.KV_AGENT_BUS_MAILBOX_06e55b633481f7bb072957eabcf110c9.>\", \"$KV.AGENT_BUS_MAILBOX_06e55b633481f7bb072957eabcf110c9.>\", \"$JS.API.STREAM.INFO.KV_AGENT_BUS_MAILBOX_RECORDS\", \"$JS.API.STREAM.MSG.GET.KV_AGENT_BUS_MAILBOX_RECORDS\", \"$JS.API.DIRECT.GET.KV_AGENT_BUS_MAILBOX_RECORDS.>\", \"$KV.AGENT_BUS_MAILBOX_RECORDS.>\", \"$JS.API.STREAM.INFO.KV_AGENT_BUS_IDENTITIES\", \"$JS.API.STREAM.MSG.GET.KV_AGENT_BUS_IDENTITIES\", \"$JS.API.DIRECT.GET.KV_AGENT_BUS_IDENTITIES.>\", \"$KV.AGENT_BUS_IDENTITIES.>\", \"$JS.API.STREAM.INFO.KV_TEAM_PROTOCOL\", \"$JS.API.STREAM.MSG.GET.KV_TEAM_PROTOCOL\", \"$JS.API.DIRECT.GET.KV_TEAM_PROTOCOL.>\", \"$KV.TEAM_PROTOCOL.>\"] }, subscribe: { allow: [\"bus.reply.6f70657261746f72.*\", \"bus.wake.6f70657261746f72\", \"_INBOX.operator.>\", \"$KV.TEAM_PROTOCOL.versions.*\"] } } },\n    { user: \"alpha\", password: $NATS_PASS_ALPHA, permissions: { publish: { allow: [\"bus.rpc.6167656e742d616c706861\", \"$JS.API.STREAM.INFO.KV_AGENT_BUS_MAILBOX_48c6582c93c9751e6499887dd22fbd1d\", \"$JS.API.STREAM.MSG.GET.KV_AGENT_BUS_MAILBOX_48c6582c93c9751e6499887dd22fbd1d\", \"$JS.API.DIRECT.GET.KV_AGENT_BUS_MAILBOX_48c6582c93c9751e6499887dd22fbd1d.>\", \"$KV.AGENT_BUS_MAILBOX_48c6582c93c9751e6499887dd22fbd1d.>\", \"$JS.API.STREAM.INFO.KV_AGENT_BUS_MAILBOX_RECORDS\", \"$JS.API.STREAM.MSG.GET.KV_AGENT_BUS_MAILBOX_RECORDS\", \"$JS.API.DIRECT.GET.KV_AGENT_BUS_MAILBOX_RECORDS.>\", \"$KV.AGENT_BUS_MAILBOX_RECORDS.>\", \"$JS.API.STREAM.INFO.KV_AGENT_BUS_IDENTITIES\", \"$JS.API.STREAM.MSG.GET.KV_AGENT_BUS_IDENTITIES\", \"$JS.API.DIRECT.GET.KV_AGENT_BUS_IDENTITIES.>\", \"$KV.AGENT_BUS_IDENTITIES.>\", \"$JS.API.STREAM.INFO.KV_TEAM_PROTOCOL\", \"$JS.API.STREAM.MSG.GET.KV_TEAM_PROTOCOL\", \"$JS.API.DIRECT.GET.KV_TEAM_PROTOCOL.>\", \"$KV.TEAM_PROTOCOL.receipts.*.*\"] }, subscribe: { allow: [\"bus.reply.6167656e742d616c706861.*\", \"bus.wake.6167656e742d616c706861\", \"_INBOX.alpha.>\", \"$KV.TEAM_PROTOCOL.versions.*\"] } } },\n    { user: \"beta\", password: $NATS_PASS_BETA, permissions: { publish: { allow: [\"bus.rpc.6167656e742d62657461\", \"$JS.API.STREAM.INFO.KV_AGENT_BUS_MAILBOX_981b8c6dd305f45b6786d80f228ce49d\", \"$JS.API.STREAM.MSG.GET.KV_AGENT_BUS_MAILBOX_981b8c6dd305f45b6786d80f228ce49d\", \"$JS.API.DIRECT.GET.KV_AGENT_BUS_MAILBOX_981b8c6dd305f45b6786d80f228ce49d.>\", \"$KV.AGENT_BUS_MAILBOX_981b8c6dd305f45b6786d80f228ce49d.>\", \"$JS.API.STREAM.INFO.KV_AGENT_BUS_MAILBOX_RECORDS\", \"$JS.API.STREAM.MSG.GET.KV_AGENT_BUS_MAILBOX_RECORDS\", \"$JS.API.DIRECT.GET.KV_AGENT_BUS_MAILBOX_RECORDS.>\", \"$KV.AGENT_BUS_MAILBOX_RECORDS.>\", \"$JS.API.STREAM.INFO.KV_AGENT_BUS_IDENTITIES\", \"$JS.API.STREAM.MSG.GET.KV_AGENT_BUS_IDENTITIES\", \"$JS.API.DIRECT.GET.KV_AGENT_BUS_IDENTITIES.>\", \"$KV.AGENT_BUS_IDENTITIES.>\", \"$JS.API.STREAM.INFO.KV_TEAM_PROTOCOL\", \"$JS.API.STREAM.MSG.GET.KV_TEAM_PROTOCOL\", \"$JS.API.DIRECT.GET.KV_TEAM_PROTOCOL.>\", \"$KV.TEAM_PROTOCOL.receipts.*.*\"] }, subscribe: { allow: [\"bus.reply.6167656e742d62657461.*\", \"bus.wake.6167656e742d62657461\", \"_INBOX.beta.>\", \"$KV.TEAM_PROTOCOL.versions.*\"] } } },\n    { user: \"ui-bridge\", password: $NATS_PASS_UI_BRIDGE, permissions: { publish: { allow: [\"$JS.API.STREAM.INFO.ABUS_bus\", \"$JS.API.STREAM.MSG.GET.ABUS_bus\"] }, subscribe: { allow: [\"_INBOX.ui_bridge.>\", \"bus.events\"] } } },\n    { user: \"slack-bridge\", password: $NATS_PASS_SLACK_BRIDGE, permissions: { publish: { allow: [\"$JS.API.STREAM.INFO.ABUS_bus\", \"$JS.API.STREAM.MSG.GET.ABUS_bus\", \"bus.rpc.6167656e742d616c706861\", \"bus.rpc.6167656e742d62657461\", \"$JS.API.STREAM.INFO.KV_AGENT_BUS_IDENTITIES\", \"$JS.API.STREAM.MSG.GET.KV_AGENT_BUS_IDENTITIES\", \"$JS.API.DIRECT.GET.KV_AGENT_BUS_IDENTITIES.>\", \"$KV.AGENT_BUS_IDENTITIES.>\", \"$JS.API.STREAM.INFO.KV_TEAM_PROTOCOL\", \"$JS.API.STREAM.MSG.GET.KV_TEAM_PROTOCOL\", \"$JS.API.DIRECT.GET.KV_TEAM_PROTOCOL.>\", \"$KV.TEAM_PROTOCOL.receipts.*.*\"] }, subscribe: { allow: [\"_INBOX.slack_bridge.>\", \"bus.events\", \"bus.reply.6167656e742d616c706861.*\", \"bus.wake.6167656e742d616c706861\", \"bus.reply.6167656e742d62657461.*\", \"bus.wake.6167656e742d62657461\", \"$KV.TEAM_PROTOCOL.versions.*\"] } } },\n  ]\n}\n"
+    "rendered_conf": "# Generated by agent-bus from a deployment spec. Do not put passwords in this file:\n# each login reads its password from the broker environment variable shown beside it.\nhost: 0.0.0.0\nport: 4222\njetstream { store_dir: \"/data\" }\ntls { cert_file: \"/certs/server.pem\", key_file: \"/certs/server.key\", timeout: 5 }\nauthorization {\n  users = [\n    { user: \"ops\", password: $NATS_PASS_OPS },\n    { user: \"authority\", password: $NATS_PASS_AUTHORITY, permissions: { publish: { allow: [\"$JS.API.STREAM.INFO.ABUS_bus\", \"$JS.API.STREAM.MSG.GET.ABUS_bus\", \"$JS.API.STREAM.INFO.ABNONCE_bus\", \"$JS.API.STREAM.MSG.GET.ABNONCE_bus\", \"$JS.API.STREAM.INFO.KV_ABREACT_bus\", \"$JS.API.STREAM.MSG.GET.KV_ABREACT_bus\", \"$JS.API.DIRECT.GET.KV_ABREACT_bus.>\", \"$KV.ABREACT_bus.>\", \"bus.events\", \"bus.nonces.*\", \"bus.reply.>\", \"bus.wake.>\", \"$JS.API.STREAM.INFO.KV_AGENT_BUS_IDENTITIES\", \"$JS.API.STREAM.MSG.GET.KV_AGENT_BUS_IDENTITIES\", \"$JS.API.DIRECT.GET.KV_AGENT_BUS_IDENTITIES.>\", \"$JS.API.STREAM.INFO.KV_TEAM_PROTOCOL\", \"$JS.API.STREAM.MSG.GET.KV_TEAM_PROTOCOL\", \"$JS.API.DIRECT.GET.KV_TEAM_PROTOCOL.>\"] }, subscribe: { allow: [\"bus.rpc.*\", \"_INBOX.authority.>\", \"$KV.TEAM_PROTOCOL.versions.*\"] } } },\n    { user: \"operator\", password: $NATS_PASS_OPERATOR, permissions: { publish: { allow: [\"bus.rpc.6f70657261746f72\", \"bus.presence.*\", \"$JS.API.STREAM.INFO.KV_AGENT_BUS_MAILBOX_06e55b633481f7bb072957eabcf110c9\", \"$JS.API.STREAM.MSG.GET.KV_AGENT_BUS_MAILBOX_06e55b633481f7bb072957eabcf110c9\", \"$JS.API.DIRECT.GET.KV_AGENT_BUS_MAILBOX_06e55b633481f7bb072957eabcf110c9.>\", \"$KV.AGENT_BUS_MAILBOX_06e55b633481f7bb072957eabcf110c9.>\", \"$JS.API.STREAM.INFO.KV_AGENT_BUS_MAILBOX_RECORDS\", \"$JS.API.STREAM.MSG.GET.KV_AGENT_BUS_MAILBOX_RECORDS\", \"$JS.API.DIRECT.GET.KV_AGENT_BUS_MAILBOX_RECORDS.>\", \"$KV.AGENT_BUS_MAILBOX_RECORDS.>\", \"$JS.API.STREAM.INFO.KV_AGENT_BUS_IDENTITIES\", \"$JS.API.STREAM.MSG.GET.KV_AGENT_BUS_IDENTITIES\", \"$JS.API.DIRECT.GET.KV_AGENT_BUS_IDENTITIES.>\", \"$KV.AGENT_BUS_IDENTITIES.>\", \"$JS.API.STREAM.INFO.KV_TEAM_PROTOCOL\", \"$JS.API.STREAM.MSG.GET.KV_TEAM_PROTOCOL\", \"$JS.API.DIRECT.GET.KV_TEAM_PROTOCOL.>\", \"$KV.TEAM_PROTOCOL.>\"] }, subscribe: { allow: [\"bus.reply.6f70657261746f72.*\", \"bus.wake.6f70657261746f72\", \"bus.presence.*\", \"_INBOX.operator.>\", \"$KV.TEAM_PROTOCOL.versions.*\"] } } },\n    { user: \"alpha\", password: $NATS_PASS_ALPHA, permissions: { publish: { allow: [\"bus.rpc.6167656e742d616c706861\", \"bus.presence.*\", \"$JS.API.STREAM.INFO.KV_AGENT_BUS_MAILBOX_48c6582c93c9751e6499887dd22fbd1d\", \"$JS.API.STREAM.MSG.GET.KV_AGENT_BUS_MAILBOX_48c6582c93c9751e6499887dd22fbd1d\", \"$JS.API.DIRECT.GET.KV_AGENT_BUS_MAILBOX_48c6582c93c9751e6499887dd22fbd1d.>\", \"$KV.AGENT_BUS_MAILBOX_48c6582c93c9751e6499887dd22fbd1d.>\", \"$JS.API.STREAM.INFO.KV_AGENT_BUS_MAILBOX_RECORDS\", \"$JS.API.STREAM.MSG.GET.KV_AGENT_BUS_MAILBOX_RECORDS\", \"$JS.API.DIRECT.GET.KV_AGENT_BUS_MAILBOX_RECORDS.>\", \"$KV.AGENT_BUS_MAILBOX_RECORDS.>\", \"$JS.API.STREAM.INFO.KV_AGENT_BUS_IDENTITIES\", \"$JS.API.STREAM.MSG.GET.KV_AGENT_BUS_IDENTITIES\", \"$JS.API.DIRECT.GET.KV_AGENT_BUS_IDENTITIES.>\", \"$KV.AGENT_BUS_IDENTITIES.>\", \"$JS.API.STREAM.INFO.KV_TEAM_PROTOCOL\", \"$JS.API.STREAM.MSG.GET.KV_TEAM_PROTOCOL\", \"$JS.API.DIRECT.GET.KV_TEAM_PROTOCOL.>\", \"$KV.TEAM_PROTOCOL.receipts.*.*\"] }, subscribe: { allow: [\"bus.reply.6167656e742d616c706861.*\", \"bus.wake.6167656e742d616c706861\", \"bus.presence.*\", \"_INBOX.alpha.>\", \"$KV.TEAM_PROTOCOL.versions.*\"] } } },\n    { user: \"beta\", password: $NATS_PASS_BETA, permissions: { publish: { allow: [\"bus.rpc.6167656e742d62657461\", \"bus.presence.*\", \"$JS.API.STREAM.INFO.KV_AGENT_BUS_MAILBOX_981b8c6dd305f45b6786d80f228ce49d\", \"$JS.API.STREAM.MSG.GET.KV_AGENT_BUS_MAILBOX_981b8c6dd305f45b6786d80f228ce49d\", \"$JS.API.DIRECT.GET.KV_AGENT_BUS_MAILBOX_981b8c6dd305f45b6786d80f228ce49d.>\", \"$KV.AGENT_BUS_MAILBOX_981b8c6dd305f45b6786d80f228ce49d.>\", \"$JS.API.STREAM.INFO.KV_AGENT_BUS_MAILBOX_RECORDS\", \"$JS.API.STREAM.MSG.GET.KV_AGENT_BUS_MAILBOX_RECORDS\", \"$JS.API.DIRECT.GET.KV_AGENT_BUS_MAILBOX_RECORDS.>\", \"$KV.AGENT_BUS_MAILBOX_RECORDS.>\", \"$JS.API.STREAM.INFO.KV_AGENT_BUS_IDENTITIES\", \"$JS.API.STREAM.MSG.GET.KV_AGENT_BUS_IDENTITIES\", \"$JS.API.DIRECT.GET.KV_AGENT_BUS_IDENTITIES.>\", \"$KV.AGENT_BUS_IDENTITIES.>\", \"$JS.API.STREAM.INFO.KV_TEAM_PROTOCOL\", \"$JS.API.STREAM.MSG.GET.KV_TEAM_PROTOCOL\", \"$JS.API.DIRECT.GET.KV_TEAM_PROTOCOL.>\", \"$KV.TEAM_PROTOCOL.receipts.*.*\"] }, subscribe: { allow: [\"bus.reply.6167656e742d62657461.*\", \"bus.wake.6167656e742d62657461\", \"bus.presence.*\", \"_INBOX.beta.>\", \"$KV.TEAM_PROTOCOL.versions.*\"] } } },\n    { user: \"ui-bridge\", password: $NATS_PASS_UI_BRIDGE, permissions: { publish: { allow: [\"$JS.API.STREAM.INFO.ABUS_bus\", \"$JS.API.STREAM.MSG.GET.ABUS_bus\"] }, subscribe: { allow: [\"_INBOX.ui_bridge.>\", \"bus.events\", \"bus.presence.*\"] } } },\n    { user: \"slack-bridge\", password: $NATS_PASS_SLACK_BRIDGE, permissions: { publish: { allow: [\"$JS.API.STREAM.INFO.ABUS_bus\", \"$JS.API.STREAM.MSG.GET.ABUS_bus\", \"bus.rpc.6167656e742d616c706861\", \"bus.presence.*\", \"bus.rpc.6167656e742d62657461\", \"$JS.API.STREAM.INFO.KV_AGENT_BUS_IDENTITIES\", \"$JS.API.STREAM.MSG.GET.KV_AGENT_BUS_IDENTITIES\", \"$JS.API.DIRECT.GET.KV_AGENT_BUS_IDENTITIES.>\", \"$KV.AGENT_BUS_IDENTITIES.>\", \"$JS.API.STREAM.INFO.KV_TEAM_PROTOCOL\", \"$JS.API.STREAM.MSG.GET.KV_TEAM_PROTOCOL\", \"$JS.API.DIRECT.GET.KV_TEAM_PROTOCOL.>\", \"$KV.TEAM_PROTOCOL.receipts.*.*\"] }, subscribe: { allow: [\"_INBOX.slack_bridge.>\", \"bus.events\", \"bus.presence.*\", \"bus.reply.6167656e742d616c706861.*\", \"bus.wake.6167656e742d616c706861\", \"bus.reply.6167656e742d62657461.*\", \"bus.wake.6167656e742d62657461\", \"$KV.TEAM_PROTOCOL.versions.*\"] } } },\n  ]\n}\n"
   },
   "jetstream_events": [
     {

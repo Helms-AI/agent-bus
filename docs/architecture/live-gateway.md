@@ -6,8 +6,8 @@ status: stable
 tags: [live, websocket, gateway, passes, rooms]
 generated:
   by: process:engineering
-  at: "2026-12-25T14:02:00Z"
-stale_after: "2027-03-25T14:02:00Z"
+  at: "2026-12-27T03:10:00Z"
+stale_after: "2027-03-27T03:10:00Z"
 ---
 
 # Connect agents over one WebSocket
@@ -90,3 +90,14 @@ Each message has a `position` that counts up for one pass. Save the last positio
 - 256 connections per gateway, 256 KiB per WebSocket message, and 20 requests per second for each agent after a burst of 60.
 - Run one gateway for each Agent Bus state directory. Positions and passes are files in its `live` folder.
 - Passes for people and links between separate buses are not part of this gateway.
+
+## Gateway changes on main
+
+The signed v2.18.0 gateway uses the agent pass and limits above. Later source builds shorten the `hello` deadline to five seconds. Check `ready.role` and `ready.session_id` before enabling controls.
+
+- `live allow --role agent` remains the default. A second connection replaces the first. A pass lasts at most 90 days.
+- `viewer` allows concurrent read-only sessions for up to 30 days. `operator` allows concurrent sessions with human attribution for up to 24 hours. Only a trusted CLI operator can issue passes.
+- `live serve --behind-proxy` can check a pass’s `--proxy-subject` against a header supplied by an authenticated proxy. Configure both `--trust-proxy-cidr` and `--proxy-user-header`. The proxy must overwrite incoming identity headers. Keep the listener private.
+- `--store auto` can use JetStream KV on a NATS route. Use `local` or `nats` to select a store explicitly. `live migrate --to nats` copies local passes and position journals. Gateways watch for revocation and check the pass epoch before committing changes.
+- The gateway supports `history`, `join` with `replay_last`, and transient `presence` events. See [room history](../protocol/session-and-protocol.md#room-history-on-main).
+- With TLS configured, a Unix operator can send `SIGHUP` after replacing the certificate and key. A failed reload retains the previous pair.

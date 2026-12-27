@@ -2,6 +2,8 @@ package live
 
 import (
 	"bufio"
+	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"io/fs"
@@ -20,17 +22,35 @@ type journalEntry struct {
 	ID       string `json:"id"`
 }
 
-// journal gives each delivered message a position that stays the same across
-// reconnects and never depends on how the store numbers its rows. It holds
-// message IDs only, never message text.
-type journal struct {
-	mu    sync.Mutex
-	file  *os.File
-	last  uint64
-	known map[string]uint64
+// FileJournalOpener opens local JSONL PositionJournals under <root>/live/journal/.
+type FileJournalOpener struct {
+	root string
 }
 
-func openJournal(root, passID string) (*journal, error) {
+// NewFileJournalOpener returns a JournalOpener backed by local JSONL files.
+func NewFileJournalOpener(root string) *FileJournalOpener {
+	return &FileJournalOpener{root: root}
+}
+
+// OpenJournal opens the local JSONL PositionJournal for passID.
+func (o *FileJournalOpener) OpenJournal(ctx context.Context, passID string) (PositionJournal, error) {
+	return OpenFileJournal(o.root, passID)
+}
+
+// FileJournal gives each delivered message a position that stays the same across
+// reconnects and never depends on how the store numbers its rows. It holds
+// message IDs only, never message text, and group-commits batches with a single
+// write + fsync before WS frames are emitted.
+type FileJournal struct {
+	mu     sync.Mutex
+	file   *os.File
+	syncFn func() error
+	last   uint64
+	known  map[string]uint64
+}
+
+// OpenFileJournal opens or recovers <root>/live/journal/<passID>.jsonl.
+func OpenFileJournal(root, passID string) (*FileJournal, error) {
 	path := filepath.Join(root, "live", "journal", passID+".jsonl")
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return nil, err
@@ -51,7 +71,11 @@ func openJournal(root, passID string) (*journal, error) {
 	if err != nil {
 		return nil, err
 	}
-	j := &journal{file: file, known: make(map[string]uint64, len(entries))}
+	j := &FileJournal{
+		file:   file,
+		syncFn: file.Sync,
+		known:  make(map[string]uint64, len(entries)),
+	}
 	for _, e := range entries {
 		j.known[e.ID] = e.Position
 		j.last = max(j.last, e.Position)
@@ -99,40 +123,88 @@ func rewriteJournal(path string, entries []journalEntry) error {
 	return os.Rename(tmp.Name(), path)
 }
 
-// position returns the message's number and records it on first sight.
-func (j *journal) position(id string) (uint64, error) {
+// RecordBatch assigns monotonic positions to any unseen IDs in one write + single fsync.
+func (j *FileJournal) RecordBatch(ctx context.Context, ids []string) (map[string]uint64, error) {
 	j.mu.Lock()
 	defer j.mu.Unlock()
-	if n, ok := j.known[id]; ok {
-		return n, nil
+
+	result := make(map[string]uint64, len(ids))
+	if len(ids) == 0 {
+		return result, nil
 	}
-	e := journalEntry{Position: j.last + 1, ID: id}
-	line, err := json.Marshal(e)
-	if err != nil {
-		return 0, err
+
+	var buf bytes.Buffer
+	pending := make([]journalEntry, 0, len(ids))
+	pendingPos := make(map[string]uint64, len(ids))
+	nextLast := j.last
+
+	for _, id := range ids {
+		if pos, ok := j.known[id]; ok {
+			result[id] = pos
+			continue
+		}
+		if pos, ok := pendingPos[id]; ok {
+			result[id] = pos
+			continue
+		}
+		nextLast++
+		entry := journalEntry{Position: nextLast, ID: id}
+		line, err := json.Marshal(entry)
+		if err != nil {
+			return nil, err
+		}
+		buf.Write(line)
+		buf.WriteByte('\n')
+		pending = append(pending, entry)
+		pendingPos[id] = nextLast
+		result[id] = nextLast
 	}
-	if _, err := j.file.Write(append(line, '\n')); err != nil {
-		return 0, err
+
+	if len(pending) > 0 {
+		if _, err := j.file.Write(buf.Bytes()); err != nil {
+			return nil, err
+		}
+		// Durable-before-emit: one fsync per batch before WS frames are sent.
+		if err := j.syncFn(); err != nil {
+			return nil, err
+		}
+		for _, entry := range pending {
+			j.known[entry.ID] = entry.Position
+		}
+		j.last = nextLast
 	}
-	// Record the number before the client can store it as a checkpoint.
-	if err := j.file.Sync(); err != nil {
-		return 0, err
-	}
-	j.last, j.known[id] = e.Position, e.Position
-	return e.Position, nil
+	return result, nil
 }
 
-func (j *journal) delivered(id string) bool {
+// Delivered reports whether id was previously recorded on this pass.
+func (j *FileJournal) Delivered(id string) bool {
 	j.mu.Lock()
 	defer j.mu.Unlock()
 	_, ok := j.known[id]
 	return ok
 }
 
-func (j *journal) latest() uint64 {
+// Latest returns the highest assigned position on this pass.
+func (j *FileJournal) Latest() uint64 {
 	j.mu.Lock()
 	defer j.mu.Unlock()
 	return j.last
 }
 
-func (j *journal) close() error { return j.file.Close() }
+// Close closes the underlying journal file.
+func (j *FileJournal) Close() error { return j.file.Close() }
+
+// Backward-compatible package-internal helpers used by existing unit tests.
+func openJournal(root, passID string) (*FileJournal, error) { return OpenFileJournal(root, passID) }
+
+func (j *FileJournal) position(id string) (uint64, error) {
+	pos, err := j.RecordBatch(context.Background(), []string{id})
+	if err != nil {
+		return 0, err
+	}
+	return pos[id], nil
+}
+
+func (j *FileJournal) delivered(id string) bool { return j.Delivered(id) }
+func (j *FileJournal) latest() uint64           { return j.Latest() }
+func (j *FileJournal) close() error             { return j.Close() }

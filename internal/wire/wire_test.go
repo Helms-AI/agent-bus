@@ -987,7 +987,7 @@ func TestSignedFrameVerifyBeforeParse(t *testing.T) {
 
 	payload := []byte("canonical-protobuf-payload-bytes")
 
-	for _, dom := range []string{DomainEnvelopeV2, DomainProtocolV2, DomainRPCV2} {
+	for _, dom := range []string{DomainEnvelopeV2, DomainProtocolV2, DomainRPCV2, DomainPresenceV2} {
 		frame, err := SignFrame(dom, "key-alpha", payload, kp.PrivateKey)
 		if err != nil {
 			t.Fatalf("SignFrame(%s) failed: %v", dom, err)

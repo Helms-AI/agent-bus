@@ -46,18 +46,18 @@ func MessagingGrants(opts MessagingGrantsOptions) PermissionSet {
 	for _, ns := range nsList {
 		for _, ag := range agents {
 			if ag == "*" {
-				pub = append(pub, ns+".rpc.*")
+				pub = append(pub, ns+".rpc.*", ns+".presence.*")
 				continue
 			}
-			pub = append(pub, ns+".rpc."+AgentToken(ag))
+			pub = append(pub, ns+".rpc."+AgentToken(ag), ns+".presence.*")
 		}
 		for _, ag := range agents {
 			if ag == "*" {
-				sub = append(sub, ns+".reply.>", ns+".wake.>")
+				sub = append(sub, ns+".reply.>", ns+".wake.>", ns+".presence.*")
 				continue
 			}
 			tok := AgentToken(ag)
-			sub = append(sub, ns+".reply."+tok+".*", ns+".wake."+tok)
+			sub = append(sub, ns+".reply."+tok+".*", ns+".wake."+tok, ns+".presence.*")
 		}
 	}
 	if opts.InboxPrefix != "" {
@@ -286,7 +286,7 @@ func ExtensionGrants(opts ExtensionGrantsOptions) PermissionSet {
 		)
 	}
 	for _, ns := range nsList {
-		sub = append(sub, ns+".events")
+		sub = append(sub, ns+".events", ns+".presence.*")
 	}
 
 	if opts.Bridge {
@@ -437,6 +437,59 @@ func SupervisorGrants(opts SupervisorGrantsOptions) PermissionSet {
 			)
 			sub = append(sub, ns+".ext.ctrl.*.*")
 		}
+	}
+
+	return PermissionSet{
+		Publish:   AllowList{Allow: dedupeStrings(pub)},
+		Subscribe: AllowList{Allow: dedupeStrings(sub)},
+	}
+}
+
+// LiveGatewayGrantsOptions configures least-privilege JetStream KV permissions
+// for the live gateway (`ABLIVE_PASSES_<ns>` and `ABLIVE_POS_<ns>`).
+type LiveGatewayGrantsOptions struct {
+	Namespace  string
+	Namespaces []string
+	Write      *bool
+	Inbox      string
+}
+
+// LiveGatewayGrants returns least-privilege JetStream KV grants scoped strictly
+// to `ABLIVE_PASSES_<ns>` and `ABLIVE_POS_<ns>`.
+func LiveGatewayGrants(opts LiveGatewayGrantsOptions) PermissionSet {
+	nsList := resolveNSList(opts.Namespace, opts.Namespaces)
+	write := true
+	if opts.Write != nil {
+		write = *opts.Write
+	}
+	inbox := opts.Inbox
+	if inbox == "" {
+		inbox = "_INBOX.live"
+	}
+	pub := []string{}
+	sub := []string{inbox + ".>"}
+
+	for _, ns := range nsList {
+		b, err := LiveBuckets(ns)
+		if err != nil {
+			continue
+		}
+		for _, kb := range []string{b.Passes, b.Positions} {
+			pub = append(pub,
+				"$JS.API.STREAM.INFO.KV_"+kb,
+				"$JS.API.STREAM.MSG.GET.KV_"+kb,
+				"$JS.API.DIRECT.GET.KV_"+kb+".>",
+			)
+			if write {
+				pub = append(pub, "$KV."+kb+".>")
+			}
+		}
+		// Passes KV KeyWatcher requires ephemeral consumer create/delete + $KV.<Passes>.> subscribe.
+		pub = append(pub,
+			"$JS.API.CONSUMER.CREATE.KV_"+b.Passes+".>",
+			"$JS.API.CONSUMER.DELETE.KV_"+b.Passes+".>",
+		)
+		sub = append(sub, "$KV."+b.Passes+".>")
 	}
 
 	return PermissionSet{
