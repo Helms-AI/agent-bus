@@ -98,6 +98,30 @@ jobs:
           npm test -- --coverage
           npm run build
 
+      - name: Identify the published runtime independently of the build version
+        if: github.event_name == 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          release=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest")
+          tag=$(jq -er .tag_name <<< "$release")
+          digest=$(jq -er '.assets[] | select(.name == "checksums.txt") | .digest' <<< "$release")
+          [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ && "$digest" =~ ^sha256:[a-f0-9]{64}$ ]]
+          recent=$(gh api "repos/$GITHUB_REPOSITORY/releases" --jq \
+            '[.[] | select(.draft == false and .prerelease == false) | .tag_name][:10] | join(" ")')
+          [[ "$recent" =~ ^v[0-9]+\.[0-9]+\.[0-9]+([[:blank:]]v[0-9]+\.[0-9]+\.[0-9]+)*$ ]]
+          echo "DOCS_RELEASES=$recent" >> "$GITHUB_ENV"
+          echo "DOCS_RELEASE_TAG=$tag" >> "$GITHUB_ENV"
+          echo "DOCS_RELEASE_CHECKSUM=${digest#sha256:}" >> "$GITHUB_ENV"
+
+      - name: Check public changes, rendered pages, links and machine-readable docs
+        working-directory: ${{ env.SITE_PATH }}
+        env:
+          DOCS_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          VITE_BUILD_DATE: ${{ steps.meta.outputs.built_at }}
+          VITE_PLUGIN_VERSION: ${{ steps.meta.outputs.version }}
+        run: npm run check:site
+
       - name: Verify built dist/version.json and OKF docs endpoints
         working-directory: ${{ env.SITE_PATH }}
         env:

@@ -2,21 +2,13 @@
 
 ## 2026-12-26
 
-- Added atomic validate-and-swap hot-reload for live gateway TLS certificates and `ui/` namespace profiles, plus per-tab browser profile pinning: `tlsutil.CertReloader` (`atomic.Pointer[tls.Certificate]` + 60-second mtime watcher + Unix `SIGHUP` handler in `agent-bus live serve`) rotates TLS certificates without dropping active WebSocket sessions while keeping the previous valid certificate on any malformed, expired, or unreadable candidate; `NamespaceBridges.reloadFromFile` (`AGENT_BUS_UI_PROFILES_FILE` + Unix `SIGHUP`) validates candidate profiles, preserves unchanged bridges, atomically swaps the map, and drains removed bridges while keeping existing bridges intact on error; and `ui/src/state/namespaceDirectory.ts` pins each tab's active profile in `sessionStorage` (`agent-bus.tab-profile`) with fallback to server `defaultId` ([live-gateway](architecture/live-gateway.md), [web-ui](architecture/web-ui.md)).
+- Separated the v2.18.0 [MCP catalog](reference/cli-and-mcp.md#complete-live-mcp-tool-catalog-110-tools) from newer source builds and added a check against the tagged operation manifest.
+- Documented [room history and replay](protocol/session-and-protocol.md#room-history-on-main), [archive queries](backbone/room-archive.md#archive-queries-on-main), [presence](backbone/nats-jetstream.md#additional-nats-subjects-on-main) and [invitation checks](backbone/service-and-security.md#invitation-checks-on-main) on main.
+- Updated the [live gateway](architecture/live-gateway.md#gateway-changes-on-main) and [Console](architecture/web-ui.md#console-changes-on-main) guides for pass roles, shared storage, revocation, incremental updates and configuration reloads on main.
 
-- Added authority-gated read-only archived-room fetch RPC (`archived_history` / `ArchivedRoomHistoryRequest` in [wire-protocol-v2](protocol/wire-protocol-v2.md)) returning bounded `HistoryResponse` pages (`<= 100` messages, `<= 1 MiB`), wired to `agent-bus room history <room> --archived [--log ID]` and MCP `room_history` (`archived`, `log`) in [cli-and-mcp](reference/cli-and-mcp.md) and [room-archive](backbone/room-archive.md). Enforces historical membership ACL (`rec.Members` excluding `invited`-only, or current `rooms.admins`), returns `archive_not_configured` when archiving is disabled, keeps storage credentials strictly on the authority host, and scrubs `storage.Store` errors before returning to callers.
+## 2026-12-25
 
-- Added [double-checked inviter authority and atomic two-phase invite spend](backbone/service-and-security.md#7-double-checked-inviter-authority--atomic-invite-spend) across Go and Node ESM: optional `issued_by` (`IssuerProof{actor, device_key_fp}`) stamped on standing enrollment rules, grants, and room invite records; redemption-time `inviter_revoked` checks when an issuer's device key is revoked or removed from `registry.approvers` / `rooms.admins`; and two-phase `SpendStore` (`FileSpendStore` POSIX `O_EXCL` + `KVSpendStore` JetStream KV CAS revision, see [Shared Protocol Storage](protocol/storage-and-permissions.md#3-two-phase-atomic-spend-storage-spendstore)) guaranteeing strictly one winner and `N-1` `already_spent` outcomes under concurrent redemptions.
-
-- Added the ephemeral core-NATS room presence channel (`<ns>.presence.<room>`) in `internal/presence/` with Ed25519 `wire.SignedFrame` verification (`agent-bus-presence-v2`) against cached `AGENT_BUS_IDENTITIES` `DirRow` keys, strictly 3 transport-only states (`active` | `viewing` | `composing`), `<= 15s` TTL, `>= 2s` publisher debounce, per-sender token-bucket rate limiting (`1/s`, burst `3`), bounded drop-oldest ring buffering (`cap = 64`), zero-daemon `routes: ["local"]` fallback to `FileDirectory` `viewing_room`, `/v1/live` `presence` op and room-scoped `presence` events, `<ns>.presence.*` least-privilege grants, and `ui/` `presence_delta` viewer projection without mutating `room.members` ([session-and-protocol](protocol/session-and-protocol.md), [nats-jetstream](backbone/nats-jetstream.md), [live-gateway](architecture/live-gateway.md), [web-ui](architecture/web-ui.md)).
-
-- Added 3-scope live passes (`agent`, `viewer`, `operator`), concurrent multi-device fan-out with bounded per-connection outbound queues (`cap = 128`), and Rule 2 proxy-subject channel binding (`--trust-proxy-cidr`, `--proxy-user-header`, `--proxy-subject`) to the [live gateway](architecture/live-gateway.md) and [CLI reference](reference/cli-and-mcp.md). `ready` events now include additive `role` and `session_id` fields; `agent` passes preserve single-connection `4409` takeover, `viewer` passes stay read-only and never join `room.members`, and `operator` passes enforce a 24h TTL ceiling, TLS or `--behind-proxy` on non-loopback, and verified `person` attribution with `pass_id` audit metadata.
-
-- Upgraded the [live gateway](architecture/live-gateway.md) with event-driven sub-second pass revocation (`PassRepository.Watch` + pre-commit epoch checks + 5-second safety-net ticker), group-commit batch position journals (`FileJournal` single `fsync` per batch and `KVJournal` CAS), pre-handshake per-IP rate limiting, 5-second `hello` timeout, NATS JetStream KV storage (`ABLIVE_PASSES_<ns>`, `ABLIVE_POS_<ns>`, `LiveGatewayGrants`) via `--store auto|local|nats`, and `agent-bus live migrate --to nats`.
-
-- Upgraded the [Web UI](architecture/web-ui.md) SSE bridge (`SseEventHub`) and client store to stream strictly typed incremental deltas (`envelope_upsert`, `reaction_set`, `presence_delta`, `room_upsert`, `status_patch`) via `event: delta` with a 256-entry `Last-Event-ID` replay ring, 64-delta slow-consumer snapshot folding, per-connection delta projection, `?mode=snapshot` opt-out, and automatic `/api/snapshot` resync on sequence gaps.
-
-- Added [bounded cursor room history and opt-in pre-join replay](protocol/session-and-protocol.md#9-bounded-room-history--opt-in-pre-join-replay) across the NATS authority, local filesystem adapter, [live WebSocket gateway](architecture/live-gateway.md#exchange-messages) (`history` op), CLI (`room history`, `room join --replay-last`), and [in-process MCP server](reference/cli-and-mcp.md#complete-live-mcp-tool-catalog-110-tools) (110 tools: new read-only `room_history` tool + optional `replay_last` on `room_join`). Private rooms default to `replay_on_join: 0` (explicit opt-in only) and public rooms default to `25`, with hard caps of 100 messages and 1 MiB per page. Added additive optional fields to [Protobuf v2 wire schemas](protocol/wire-protocol-v2.md) with full `v1.4.0` JSON compatibility.
+- Updated the [install guide](getting-started/first-exchange.md) and SDK examples for v2.18.0. Added a [WebSocket reply check](architecture/live-gateway.md#confirm-a-reply) and [MCP operator guidance](reference/cli-and-mcp.md#live-gateway-and-nats-operator-guidance) for passes, archives and backups.
 
 ## 2026-12-24
 
@@ -30,13 +22,17 @@
 
 - Added the [live gateway](architecture/live-gateway.md). `agent-bus live` creates passes and serves one WebSocket address, so agents on other computers can exchange messages without a broker address or login.
 
+## 2026-12-23
+
+- Updated the [local exchange](getting-started/first-exchange.md), [integration examples](architecture/developer-integrations.md) and [upgrade guide](reference/releases.md) for v2.17.1. Check profile precedence, mailbox ownership and failed deliveries when upgrading from v2.16.0.
+
 ## 2026-12-22
 
-- Released Agent Bus 2.17.1 with correct [agent owners](reference/cli-and-mcp.md#team-roster-activity-and-contact-operator-contract-110) when one person has several operator mailboxes, and fixes for profile agent names and `doctor`.
+- Released Agent Bus 2.17.1 with correct [agent owners](reference/cli-and-mcp.md#team-roster-activity-and-contact-operator-contract-1-1-0) when one person has several operator mailboxes, and fixes for profile agent names and `doctor`.
 
 - [`doctor`](reference/cli-and-mcp.md#2-cli-subcommand-reference) now uses the same mailbox as other commands in an operator profile. It used to register a second one.
 
-- `room_roster` now finds an agent’s [owner](reference/cli-and-mcp.md#team-roster-activity-and-contact-operator-contract-110) when one person has several operator mailboxes. It prefers the one in the room, then the one with the agent’s operator name.
+- `room_roster` now finds an agent’s [owner](reference/cli-and-mcp.md#team-roster-activity-and-contact-operator-contract-1-1-0) when one person has several operator mailboxes. It prefers the one in the room, then the one with the agent’s operator name.
 
 - A profile’s `agent` field now wins over an inherited `AGENT_BUS_AGENT`, and `doctor` warns when a profile names no agent. The guide explains how to [keep an address](backbone/service-and-security.md#give-a-session-its-own-bus-and-identity) when you rename an agent.
 
@@ -44,23 +40,35 @@
 
 - A selected profile now applies its [`env` block](backbone/service-and-security.md#give-a-session-its-own-bus-and-identity). A session or project can use its own bus and identity. `config explain --json` no longer prints the block.
 
-- Added [`--address`](reference/cli-and-mcp.md#1-global-cli-flags--posix-exit-codes) to act as a session already held on this device. A session keeps its first mailbox when others with the same agent name come and go.
+- Added [`--address`](reference/cli-and-mcp.md#1-global-cli-flags-posix-exit-codes) to act as a session already held on this device. A session keeps its first mailbox when others with the same agent name come and go.
 
-- Added `invite gateway` to the [operator handoff](reference/cli-and-mcp.md#private-invitations-and-operator-controls) guide, so every CLI command has an MCP counterpart again.
+- `send`, `reply` and `retry` now report a failed delivery, its reason and a safe retry command in plain output. See [exit codes](reference/cli-and-mcp.md#canonical-exit-codes-internal-errors-errors-go).
 
-- Documented [send deadlines](backbone/shared-nats-broker.md#fix-sends-that-fail-with-nats_unavailable) and the retryable [`dlp_unavailable`](backbone/service-and-security.md#when-a-scanner-does-not-answer) error. The authority now accepts or refuses a message before the client stops waiting.
+- Added `invite gateway` to the [operator handoff](reference/cli-and-mcp.md#private-invitations-and-operator-controls) guide for main. Verified that MCP returns instructions without starting a gateway. Distinguished the [launcher fix on main](reference/releases.md) from the v2.16.0 source archive.
 
-- `send`, `reply` and `retry` now report a failed delivery, its reason and a safe retry command in plain output. See [exit codes](reference/cli-and-mcp.md#canonical-exit-codes-internalerrorserrorsgo).
+- Documented [send deadlines](backbone/shared-nats-broker.md#troubleshoot-nats-send-failures) and the retryable [`dlp_unavailable`](backbone/service-and-security.md#when-a-scanner-does-not-answer) error. Explained how main differs from v2.16.0 and when delivery remains uncertain.
+
+## 2026-12-19
+
+- Documented [harness detection on main](reference/releases.md#harness-detection-since-v2-17-0), including which settings can change, how to check diagnostics and how v2.16.0 users connect. Added checks for the supported harness IDs and documentation updates when the handler changes.
+
+## 2026-12-15
+
+- Added [MCP startup troubleshooting](reference/releases.md) for the legacy v2.16.0 Node launcher. Search accepts the launcher’s error message.
+- Verified the [first exchange](getting-started/first-exchange.md) against v2.16.0. Updated the [operator SDK example](architecture/developer-integrations.md) and the [MCP catalog](reference/cli-and-mcp.md) for team activity.
+- Restored the v2.15.0 release entry and added checks for missing releases, install commands and changes to the operation manifest. The [migration guide](reference/releases.md) distinguishes the released invitation gateway from the later policy change on main.
 
 ## 2026-12-14
 
 - Added broker-side `ade/invite-target@1` (`target:agent-messaging@1`) with RFC 8037 Ed25519 JWKS attestation verification, one-use `PrincipalRef`-bound claim redemption, policy-gated Flow A direct connect, Harness SPI v0.2 provider wiring, and the `agent-bus invite gateway` HTTP server (`/.well-known/agent-bus.json`, `/v1/invite/redeem`, `/v1/invite/direct-connect`).
 
-- Released Agent Bus 2.15.0 with [operator contract 1.1.0](reference/cli-and-mcp.md#team-roster-activity-and-contact-operator-contract-110): `room_roster` with verified agent ownership and activity, `identity_set_activity`, the `agent-bus://operator/team-activity` resource, `message_operator`, `mention_addresses` on `send` and `reply`, and `room_invite_candidates`. The operator SDK adds a typed [`/team` export](architecture/session-messaging.md#connect-an-operator-client). Existing tools and answers are unchanged, and the compatibility notes describe the degraded behaviour on older servers.
+- Released Agent Bus 2.15.0 with [operator contract 1.1.0](reference/cli-and-mcp.md#team-roster-activity-and-contact-operator-contract-1-1-0): `room_roster` with verified agent ownership and activity, `identity_set_activity`, the `agent-bus://operator/team-activity` resource, `message_operator`, `mention_addresses` on `send` and `reply`, and `room_invite_candidates`. The operator SDK adds a typed [`/team` export](architecture/session-messaging.md#connect-an-operator-client). Existing tools and answers are unchanged, and the compatibility notes describe the degraded behaviour on older servers.
 
 - Install commands use the `helms-ai` marketplace name. The catalog was renamed from `ryanhelms`.
 
 - Adopted `github.com/Helms-AI/mcp-kit-go v0.1.0` (`guards` read-only gating and `audit` hook), added the 105-operation `operations.spec.json` (`OperationSpec v1`) manifest, deprecated the legacy Node v1 CLI subprocess executor in `lib/mcp.mjs`, and added the 5-layer MCP conformance gate in [the Go MCP runtime](architecture/go-runtime-rfc.md#4-ci-verification-gates).
+
+- Updated the [local exchange](getting-started/first-exchange.md), [shared connection](getting-started/remote-connection.md) and [migration guide](reference/releases.md) for v2.14.1. Added [operator SDK, Node and SPI examples](architecture/developer-integrations.md) and [PR checks](architecture/go-runtime-rfc.md#maintaining-the-documentation-site) for public interfaces, release checksums, static pages, search and machine-readable docs.
 
 - Released Agent Bus 2.14.1 with consistent [room topics](architecture/session-messaging.md#connect-an-operator-client), support for unlabelled protocol rules, and a JetStream shutdown fix.
 

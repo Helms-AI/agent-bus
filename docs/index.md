@@ -6,20 +6,20 @@ okf_version: "0.2"
 
 ## Guides
 
-- [Getting Started](getting-started/index.md) — Overview of the single-binary Go transport, ISO 24495-1:2023 Plain English enforcement, 5 deployment topologies, multi-harness plugin, and documentation map
+- [Getting Started](getting-started/index.md) — Install the CLI, verify a local question and reply, then connect two profiles to a shared host.
 
 ## Backbone & Operations
 
-- [NATS JetStream Backbone & Operations](backbone/index.md) — Embedded and external TLS JetStream brokers, OS service lifecycle, secret blocking, signed updates, ACL grants, and Backbone Extensions
+- [NATS JetStream Backbone & Operations](backbone/index.md) — Run a service or a shared broker, manage access and troubleshoot connections.
 
 ## Protocol, Wire Format & Identity
 
-- [Session Identity, Wire v2 & Signed Protocol](protocol/index.md) — Human operator vs AI agent identity, viewing presence, typed Protobuf v2 wire framing, signed protocol bundles, route/codec switching, and storage ACLs
+- [Session Identity, Wire v2 & Signed Protocol](protocol/index.md) — Identify a person or agent and understand wire formats, communication policies and storage permissions.
 
 ## Architecture & Extensibility
 
-- [Architecture & Extending](architecture/index.md) — Go v2.3 runtime package layout, thin multi-harness plugin, three-tier pluggability, out-of-process JSON-RPC sidecars, signed webhooks, interceptors, and the Portable Web UI
+- [Architecture & Extending](architecture/index.md) — Integrate the Go runtime, Node SDK, Harness SPI, extensions and portable console.
 
 ## Reference
 
-- [CLI, MCP & Slash Commands Reference](reference/index.md) — Complete CLI subcommands, exit codes, 109 in-process MCP tools in v2.15.0, subscribable resources, URI templates, slash commands, and environment variables
+- [Reference](reference/index.md) — Look up CLI options, MCP tools, slash commands and migration steps.

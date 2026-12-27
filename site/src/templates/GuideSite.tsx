@@ -16,6 +16,7 @@ import { ProductIdentity } from '../organisms/ProductIdentity';
 import { GuideSearch, type SearchEntry } from '../organisms/GuideSearch';
 import type { PluginSiteConfig, PluginVersionMeta } from '../types';
 import { matchesSection, Shell } from './Shell';
+import { sitePages, pageMetadata } from '../pages';
 import '../styles/guide-site.css';
 
 /** Leave the local docs router and open this plugin's entry in the shared directory. */
@@ -132,6 +133,29 @@ export function GuideSite({
   const canSearch = hasDocs || Boolean(extension);
 
   useDocsAnchor(path, isDocs);
+  useEffect(() => {
+    const page = sitePages(config, docs.manifest).find((item) => item.path === path);
+    if (!page || extension) return;
+    // The shared template resets its generic title when the theme changes.
+    const header = document.querySelector('nav[aria-label="Primary"]')?.closest('header');
+    const search = header?.querySelector('button[aria-label$="Search documentation"]');
+    const toggle = header?.querySelector('button[aria-label$="Toggle color theme"]');
+    // Include the template's visible button text in its accessible names.
+    const syncHeader = (): void => {
+      document.title = page.title;
+      if (search) search.setAttribute('aria-label', search.textContent + ' — Search documentation');
+      if (toggle) toggle.setAttribute('aria-label', toggle.textContent + ' — Toggle color theme');
+    };
+    syncHeader();
+    const theme = new MutationObserver(syncHeader);
+    theme.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
+    document.querySelector('link[rel="canonical"]')?.setAttribute('href', page.url);
+    for (const [name, value] of pageMetadata(page)) {
+      document.querySelector(`meta[name="${name}"], meta[property="${name}"]`)?.setAttribute('content', value);
+    }
+    return () => theme.disconnect();
+  }, [config, docs.manifest, path, extension]);
+
   useEffect(() => {
     // DocsBrowser handles its own shortcuts on /docs and its descendants.
     if (isDocs || !canSearch) return;

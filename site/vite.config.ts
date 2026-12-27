@@ -2,12 +2,13 @@ import fs from 'node:fs';
 import path from 'node:path';
 import react from '@vitejs/plugin-react';
 import { pluginDocs } from '@helms-ai/docs/vite';
+import type { Plugin } from 'vite';
 import { defineConfig } from 'vitest/config';
 import { resolveVersionMeta } from './scripts/resolve-version.mjs';
 
 const versionMeta = resolveVersionMeta(import.meta.dirname);
 
-function pluginVersionArtifactPlugin() {
+function pluginVersionArtifactPlugin(): Plugin {
   return {
     name: 'plugin-version-artifact',
     transformIndexHtml(html: string) {
@@ -28,15 +29,18 @@ function pluginVersionArtifactPlugin() {
   };
 }
 
-export default defineConfig({
+export default defineConfig(({ isSsrBuild }) => ({
+  ssr: { noExternal: [/^@helms-ai\//] },
   plugins: [
     react(),
     pluginDocs({
       siteDir: import.meta.dirname,
       pluginName: versionMeta.name,
       version: versionMeta.tag,
+      builtAt: versionMeta.builtAt,
+      inlineConcepts: Boolean(isSsrBuild),
     }),
-    pluginVersionArtifactPlugin(),
+    !isSsrBuild && pluginVersionArtifactPlugin(),
   ],
   define: {
     __PLUGIN_META__: JSON.stringify(versionMeta),
@@ -47,9 +51,9 @@ export default defineConfig({
     setupFiles: ['./src/test-setup.ts'],
     coverage: {
       provider: 'v8',
-      include: ['src/**/*.{ts,tsx}'],
+      include: ['src/**/*.{ts,tsx}', 'scripts/prerender.tsx'],
       reporter: ['text', 'json-summary', 'json'],
       thresholds: { lines: 96, statements: 96, functions: 96, branches: 96 },
     },
   },
-});
+}));

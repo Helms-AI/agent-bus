@@ -10,7 +10,8 @@ import spaceGrotesk from '@helms-ai/ui/css/fonts/OFL-space-grotesk.txt?url&no-in
 import { StrictMode, useLayoutEffect, type ReactElement } from 'react';
 import { createRoot } from 'react-dom/client';
 import { App } from './App';
-import { CommandGuide, QuotedRequests } from '@helms-ai/ui';
+import { CommandGuide } from '@helms-ai/ui';
+import { ExampleDisplay } from './organisms/ExampleDisplay';
 import { lookupExample, siteWithExamples } from './commandExamples';
 
 function Site(): ReactElement {
@@ -42,8 +43,8 @@ function Site(): ReactElement {
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
-    <QuotedRequests.Provider value={true}>
+    <ExampleDisplay>
       <Site />
-    </QuotedRequests.Provider>
+    </ExampleDisplay>
   </StrictMode>,
 );

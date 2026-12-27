@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it } from 'vitest';
 import siteConfig from '../plugin.site.json';
 import { App } from './App';
@@ -36,14 +36,16 @@ describe('Plugin site template', () => {
     expect(nav.getByRole('link', { name: 'Marketplace' })).toHaveAttribute('href', '/marketplace');
   });
 
-  it('keeps the default hero and lets the browser handle all marketplace links', () => {
+  it('links the first exchange from the hero and preserves native marketplace links', () => {
     render(<App />);
     const nav = within(screen.getByRole('navigation', { name: 'Primary' }));
     const hero = within(screen.getByRole('region', { name: siteConfig.headline }));
     const footer = within(screen.getByRole('contentinfo'));
+    expect(hero.getByRole('link', { name: 'Try a local exchange' })).toHaveAttribute(
+      'href', '/docs/getting-started/first-exchange',
+    );
     const links = [
       nav.getByRole('link', { name: 'Marketplace' }),
-      hero.getByRole('link', { name: 'Extension Marketplace' }),
       footer.getByRole('link', { name: 'Extension Marketplace' }),
     ];
     const index = footer.getByRole('link', { name: 'Signed Extension Index' });
@@ -79,6 +81,29 @@ describe('Plugin site template', () => {
     expect(screen.getByRole('heading', { level: 1, name: /documentation/i })).toBeInTheDocument();
     fireEvent.click(nav.getByRole('link', { name: 'Room guide' }));
     expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Guide at /rooms');
+  });
+
+  it('keeps the indexed URL and page title after search and theme changes', async () => {
+    window.history.replaceState(null, '', '/');
+    const canonical = document.createElement('link');
+    canonical.rel = 'canonical';
+    document.head.append(canonical);
+    try {
+      render(<App />);
+      fireEvent.keyDown(window, { ctrlKey: true, key: 'k' });
+      const query = screen.getByRole('textbox', { name: 'Search documentation' });
+      fireEvent.change(query, { target: { value: 'first local exchange' } });
+      fireEvent.keyDown(query, { key: 'Enter' });
+      expect(canonical.href).toBe('https://agent-bus.helms.ai/docs/getting-started/first-exchange');
+      const toggle = screen.getByRole('button', { name: /toggle color theme/i });
+      fireEvent.click(toggle);
+      await waitFor(() => {
+        expect(document.title).toBe('Your first local exchange · Agent Bus');
+        expect(toggle.getAttribute('aria-label')).toContain(toggle.textContent);
+      });
+    } finally {
+      canonical.remove();
+    }
   });
 
   it('switches harness install commands when selecting another tab', () => {

@@ -1,5 +1,6 @@
-# CLI, MCP & Slash Commands Reference
+# Reference
 
 ## Reference Guides
 
-- [CLI, MCP & Slash Commands Reference](cli-and-mcp.md) — Authoritative reference for CLI subcommands, exit codes, ISO 24495-1:2023 Plain English policy, all 109 in-process MCP tools in v2.15.0, subscribable resources, URI templates, 9 slash commands, and environment variables
+- [CLI, MCP & Slash Commands Reference](cli-and-mcp.md) — Commands, flags, errors, tools, resources, templates and environment settings.
+- [Releases and migration](releases.md) — Check the installed binary against the marketplace launcher and plan an upgrade.

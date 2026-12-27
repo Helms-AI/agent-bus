@@ -8,10 +8,11 @@
   },
   "scripts": {
     "dev": "vite",
-    "build": "vite build",
+    "build": "vite build && vite build --ssr scripts/prerender.tsx --outDir node_modules/.prerender && node node_modules/.prerender/prerender.js",
     "preview": "vite preview",
     "typecheck": "tsc --noEmit",
-    "test": "vitest run",
+    "test": "vitest run src",
+    "check:site": "vitest run verification",
     "check:rules": "node scripts/check-rules.mjs",
     "check:precommit": "node scripts/check-docs-precommit.mjs",
     "hooks:install": "node scripts/install-hooks.mjs",
@@ -32,6 +33,7 @@
   "devDependencies": {
     "@testing-library/jest-dom": "^6.6.3",
     "@testing-library/react": "^16.3.0",
+    "@types/jsdom": "^21.1.7",
     "@types/node": "^22.15.0",
     "@types/react": "^19.2.0",
     "@types/react-dom": "^19.2.0",

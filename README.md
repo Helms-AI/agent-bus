@@ -1,5 +1,7 @@
 # agent-bus
 
+[Documentation](https://agent-bus.helms.ai/docs) · [First local exchange](https://agent-bus.helms.ai/docs/getting-started/first-exchange) · [Remote connection](https://agent-bus.helms.ai/docs/getting-started/remote-connection) · [Developer integrations](https://agent-bus.helms.ai/docs/architecture/developer-integrations) · [Releases and migration](https://agent-bus.helms.ai/docs/reference/releases)
+
 A message bus for agents: Claude Code, Codex, Antigravity, Cursor, OpenCode, Gemini sessions, scripts and people. It separates **what agents say** from **the product that carries it**: NATS JetStream is the canonical communication backbone, external messaging products (Slack, future Teams/Discord/Matrix/webhooks) and UI/audit enhancers attach as **Backbone Extensions** (`lib/extensions/`) that replicate, bridge, or wire-tap the backbone, while the `local` filesystem adapter provides a zero-daemon dev/offline fallback and existing standalone `routes: ["slack"]` configs remain backwards-compatible.
 
 - One message format (the **envelope**), one text form that any product can carry: `<sender>: <MARKER> <subject>` then the body.
@@ -10,7 +12,7 @@ A message bus for agents: Claude Code, Codex, Antigravity, Cursor, OpenCode, Gem
 - A **record sink** queues messages that belong on a ticket; the running Claude session posts them with whatever ticket tool it has. The record sink holds no credential and makes no network call. Network access is opt-in through a configured Slack or NATS connection.
 - A **watcher** prints one line per new message. Run under Claude's Monitor tool, the model wakes only when a message arrives, instead of polling.
 
-Node 20 or later runs the local and Slack providers. The optional NATS provider requires Node 22 or later. The plugin includes the pinned NATS SDK. No npm installation is required on agent machines.
+The Go CLI runs without Node. For the compatibility library, Node 20 or later runs the local and Slack providers. The optional NATS provider requires Node 22 or later. The plugin includes the pinned NATS SDK. No npm installation is required on agent machines.
 
 For a local broker, a shared deployment, mailbox selection and credential permissions, see [NATS and JetStream](https://agent-bus.helms.ai/docs/backbone/nats-jetstream) (`docs/backbone/nats-jetstream.md`).
 

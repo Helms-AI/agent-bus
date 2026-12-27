@@ -2,17 +2,19 @@
 type: Guide
 title: Archive closed rooms
 description: Save closed rooms in a local folder or a bucket such as Cloudflare R2, then remove their messages from the live NATS log.
-status: draft
+status: stable
 tags: [nats, jetstream, rooms, archive, retention, r2, s3]
 generated:
   by: process:engineering
-  at: "2026-12-26T17:30:00Z"
-stale_after: "2027-06-26T17:30:00Z"
+  at: "2026-12-27T03:10:00Z"
+stale_after: "2027-03-27T03:10:00Z"
 ---
 
 # Archive closed rooms
 
-The authority can save a closed room in storage that you choose and then remove its messages from the live log. It removes nothing until it has read the saved copy back and checked every message.
+The v2.18.0 authority can save a closed room in storage that you choose and then remove its messages from the live log. It removes nothing until it has read the saved copy back and checked every message.
+
+Treat the archived JSON as a private transcript. Limit access to the store before enabling message removal.
 
 ## Turn it on
 
@@ -28,7 +30,7 @@ The authority can save a closed room in storage that you choose and then remove 
   "storage": {
     "main": {
       "provider": "r2",
-      "account_id": "0123456789abcdef0123456789abcdef",
+      "account_id": "<your-account-id>",
       "bucket": "city-files",
       "access_key_id_env": "STORAGE_KEY_ID",
       "access_key_env": "STORAGE_KEY"
@@ -60,18 +62,7 @@ The authority looks for closed rooms when it starts and then every hour. For eac
 
 If the storage fails, the room stays and the next run tries again. After an interruption, the next run continues from the saved file and never replaces it.
 
-Read an archived room directly from storage with `agent-bus nats archived-room ROOM`. Add `--json` for the whole file. If two buses with the same namespace archived a room with the same name, the command lists both logs and asks for `--log`. This offline command needs direct access to the storage, so it is for operators.
-
-## Read archived rooms through the authority (zero client storage keys)
-
-Room members, former members, and `rooms.admins` can fetch archived room history through the authority using standard NATS credentials without distributing R2/S3/local storage keys to client machines: run `agent-bus room history ROOM --archived [--log LOG_ID] [--before-seq N | --after-seq N] [--limit N]`.
-
-The equivalent MCP call is `room_history` with `archived: true` (and optional `log`, `before_seq`, `after_seq`, `limit`).
-
-- **Historical membership ACL:** The authority loads the archived room record from its configured `rooms.archive` store and verifies the caller is listed in the archived room's `members` (excluding `invited`-only entries that never joined) or is in `rooms.admins`. Non-members receive `not_member`.
-- **Unconfigured authorities:** Authorities without a matching `rooms.archive` policy return `archive_not_configured`.
-- **Bounded pagination:** Responses are sliced with the same hard ceilings as live room history (`<= 100` messages and `<= 1 MiB` serialized payload per RPC), ordered chronologically with `before_seq` / `after_seq` cursors.
-- **Zero credential leakage:** Storage credentials stay strictly on the authority host, and any `storage.Store` error is scrubbed before returning to callers.
+Read an archived room with `agent-bus nats archived-room ROOM`. Add `--json` for the whole file. If two buses with the same namespace archived a room with the same name, the command lists both logs and asks for `--log`. This command needs access to the storage, so it is for operators.
 
 ## What stays
 
@@ -84,3 +75,9 @@ The equivalent MCP call is `room_history` with `archived: true` (and optional `l
 An authority with a restricted login needs one more publish permission: `$JS.API.STREAM.MSG.DELETE.ABUS_<namespace>`. `agent-bus nats grants` leaves it out on purpose. Never give it to an agent.
 
 The archive doesn't replace a [backup](backup.md). A room leaves the live log only after it has its own copy, but nothing copies the open rooms.
+
+## Archive queries on main
+
+The signed v2.18.0 CLI uses the direct storage command above. With newer source builds on both sides, `agent-bus room history ROOM --archived` or MCP `room_history` with `archived: true` asks the authority for a page. Use `--log` to select a specific log. Storage credentials stay on the authority.
+
+The authority checks recorded membership and room administrators. A missing archive policy returns `archive_not_configured`. See [pagination limits](../protocol/session-and-protocol.md#room-history-on-main).

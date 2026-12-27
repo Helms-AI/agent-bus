@@ -108,7 +108,8 @@ describe('guide shell', () => {
   it('opens stock search by button and shortcut, and releases its shortcut on unmount', () => {
     const { unmount } = render(<GuideSite {...site} />);
     expect(screen.getByRole('region', { name: 'Explore capabilities' })).toBeInTheDocument();
-    const button = screen.getByRole('button', { name: 'Search documentation' });
+    const button = screen.getByRole('button', { name: /Search documentation$/ });
+    expect(button.getAttribute('aria-label')).toContain(button.textContent);
     expect(fireEvent.keyDown(window, { key: 'k' })).toBe(true);
     expect(fireEvent.keyDown(window, { ctrlKey: true, key: 'p' })).toBe(true);
     expect(screen.queryByRole('dialog')).toBeNull();
@@ -124,7 +125,7 @@ describe('guide shell', () => {
 
   it('offers search without docs only when the extension provides the guide', () => {
     const { rerender } = render(<GuideSite {...site} docs={emptyDocs} />);
-    expect(screen.queryByRole('button', { name: 'Search documentation' })).toBeNull();
+    expect(screen.queryByRole('button', { name: /Search documentation$/ })).toBeNull();
     expect(fireEvent.keyDown(window, { ctrlKey: true, key: 'k' })).toBe(true);
     rerender(<GuideSite {...site} docs={emptyDocs} extension={guide} />);
     expect(screen.queryByRole('region', { name: 'Explore capabilities' })).toBeNull();

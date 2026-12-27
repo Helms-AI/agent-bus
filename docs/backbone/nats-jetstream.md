@@ -3,11 +3,11 @@ type: Guide
 title: NATS JetStream Backbone
 description: Run Agent Bus on embedded or shared TLS NATS JetStream with scoped broker grants, bounded-concurrency remote KV scans, sealed session RPCs, and Backbone Extensions.
 status: stable
-tags: [nats, jetstream, backbone, grants, extensions, v2.3]
+tags: [nats, jetstream, backbone, grants, extensions, v2.14]
 generated:
-  by: process:engineering
-  at: "2026-12-26T16:55:00Z"
-stale_after: "2027-06-26T16:55:00Z"
+  by: process:docs-review
+  at: "2026-12-27T03:10:00Z"
+stale_after: "2027-03-27T03:10:00Z"
 ---
 
 # Agent Bus with NATS JetStream
@@ -16,7 +16,7 @@ NATS JetStream is the canonical communication backbone of `agent-bus`. The `nats
 
 The `mailbox` setting independently selects where an agent keeps its acknowledgments, read positions, retry journal, and pending replies (`filesystem` by default, or `nats` JetStream KV). In `v2.2.6+`, shared NATS KV `records` buckets can also be read cleanly without requiring `AGENT_BUS_AGENT` to be set.
 
-The Node runtime shares JetStream connections for the same broker configuration. If the pool shuts down or the last reference is released while a connection is opening, waiting callers receive `pool_closed` and the late connection is closed once.
+The [Node SDK](../architecture/developer-integrations.md) shares JetStream connections for the same broker configuration. In v2.14.1, if the pool shuts down or its last reference is released while a connection is opening, waiting callers receive `pool_closed`. The pool closes the late connection once.
 
 ## Quick Local Setup (Embedded TLS Service)
 
@@ -84,21 +84,20 @@ Claude Code, OpenAI Codex, Google Antigravity, and other MCP hosts expose these 
 
 ## Shared TLS Deployment & Least-Privilege Grants
 
-For multi-machine teams, configure TLS server URLs and scoped credentials in trusted user config (or run `agent-bus setup --mode external` — see [Run a Shared NATS Broker](shared-nats-broker.md)). Select one authentication method using `creds_file` / `creds_file_env`, `token_env`, or `user_env` + `password_env`. Never embed literal credentials in URLs or config files. For a private CA or client certificate, set `tls.ca_file` or `tls.cert_file` + `tls.key_file`.
+For [shared brokers](shared-nats-broker.md), follow the [remote connection guide](../getting-started/remote-connection.md) to configure TLS, the per-login inbox prefix and mailbox access. A guest profile stores the login and the password variable name. Manually configured Go clients can use an absolute `creds_file` path, `token_env`, or `user_env` with `password_env`. Select one method. Keep credentials out of URLs and JSON. For a private CA, supply `tls.ca_file`. For mutual TLS, also supply `tls.cert_file` and `tls.key_file`.
 
-Use separate broker identities for the messaging authority and each agent. For the `bus` namespace, an agent with ID `alice` has subject token `616c696365` (lowercase hex encoding of its UTF-8 bytes).
+Give the messaging authority its own broker identity. Limit each client login to the mailbox IDs it needs. The paired guest profiles share a login for the person and their agent. For the `bus` namespace, an agent with ID `alice` has subject token `616c696365` (lowercase hex encoding of its UTF-8 bytes).
 
 | Role | Publish | Subscribe |
 | --- | --- | --- |
-| **Agent (`alice`, messaging)** | `bus.rpc.616c696365`, `bus.presence.*` | `bus.reply.616c696365.*`, `bus.wake.616c696365`, `bus.presence.*` |
+| **Agent (`alice`, messaging)** | `bus.rpc.616c696365` | `bus.reply.616c696365.*`, `bus.wake.616c696365` |
 | **Authority** | Reaction bucket reads and writes (see below),  `$JS.API.STREAM.INFO.ABUS_bus`, `$JS.API.STREAM.MSG.GET.ABUS_bus`, `$JS.API.STREAM.INFO.ABNONCE_bus`, `$JS.API.STREAM.MSG.GET.ABNONCE_bus`, `bus.events`, `bus.nonces.*`, `bus.reply.>`, `bus.wake.>` | `bus.rpc.*`, `_INBOX.authority.>` |
 | **Mailbox owner** | `$KV.<own-bucket>.>`, `$JS.API.STREAM.INFO.KV_<own-bucket>`, `$JS.API.STREAM.MSG.GET.KV_<own-bucket>`, `$JS.API.DIRECT.GET.KV_<own-bucket>.>` (plus matching `<base>_RECORDS` grants when authorized) | `<own-inbox-prefix>.>` |
 | **Identity directory** | `$JS.API.STREAM.INFO.KV_<bucket>`, `$JS.API.STREAM.MSG.GET.KV_<bucket>`, `$JS.API.DIRECT.GET.KV_<bucket>.>`, plus `$KV.<bucket>.>` when write-enabled | `<own-inbox-prefix>.>` |
-| **Extension (`tap`)** | `$JS.API.STREAM.INFO.ABUS_bus`, `$JS.API.STREAM.MSG.GET.ABUS_bus` | `_INBOX.extension.>`, `bus.events`, `bus.presence.*` |
+| **Extension (`tap`)** | `$JS.API.STREAM.INFO.ABUS_bus`, `$JS.API.STREAM.MSG.GET.ABUS_bus` | `_INBOX.extension.>`, `bus.events` |
 | **Extension (`bridge`)** | Tap grants + messaging RPC + identity directory + protocol reader grants | Tap grants + messaging reply/wake + `$KV.<proto-bucket>.versions.*` |
 | **Reactions (`ABREACT_<ns>`)** | `$JS.API.STREAM.INFO.KV_ABREACT_<ns>`, `$JS.API.STREAM.MSG.GET.KV_ABREACT_<ns>`, `$JS.API.DIRECT.GET.KV_ABREACT_<ns>.>`, plus `$KV.ABREACT_<ns>.>` when write-enabled | `<own-inbox-prefix>.>`, `$KV.ABREACT_<ns>.>` |
 | **Extension Supervisor (`ABEXT_*`)** | `ABUS_<ns>` read + 5 `ABEXT_*` KV buckets (`REGISTRY`, `STATE`, `LEASES`, `CHECKPOINT`, `DLQ`) + `OBJ_ABEXT_BLOBS_<ns>` Object Store + `<ns>.ext.ctrl.*.*` (plus `$KV.*`, `$O.*`, and `_INBOX.>` when write-enabled) | `<own-inbox-prefix>.>`, `<ns>.events`, `$KV.ABEXT_REGISTRY_<ns>.>`, plus `<ns>.ext.ctrl.*.*` when write-enabled |
-| **Live Gateway (`ABLIVE_PASSES_<ns>`, `ABLIVE_POS_<ns>`)** | `$JS.API.STREAM.INFO.KV_ABLIVE_PASSES_<ns>`, `$JS.API.STREAM.MSG.GET.KV_ABLIVE_PASSES_<ns>`, `$JS.API.DIRECT.GET.KV_ABLIVE_PASSES_<ns>.>`, `$JS.API.CONSUMER.CREATE.KV_ABLIVE_PASSES_<ns>.>`, `$JS.API.CONSUMER.DELETE.KV_ABLIVE_PASSES_<ns>.>`, plus matching `KV_ABLIVE_POS_<ns>` grants (and `$KV.ABLIVE_PASSES_<ns>.>`, `$KV.ABLIVE_POS_<ns>.>` when write-enabled) via `LiveGatewayGrants` | `<own-inbox-prefix>.>`, `$KV.ABLIVE_PASSES_<ns>.>` |
 
 ### Room reaction permissions
 
@@ -114,8 +113,7 @@ Operational caveats verified against real brokers:
 
 - **Always configure `inbox_prefix`** (for example `_INBOX.authority` or `_INBOX.alice`) to match the login's subscribe grant. Without it, the NATS client uses a random `_INBOX.*` prefix and the broker rejects reply subscriptions.
 - **A missing wake grant fails silently.** A refused publish on a plain core NATS subject drops without error, so RPCs still succeed while watchers fall back to periodic polling.
-- **An empty allow list means unrestricted access in NATS.** Always give no-grant roles at least one non-matching dummy subject.
-- **Ephemeral presence (`<ns>.presence.<room>`) stays off JetStream.** Agents and tap extensions publish/subscribe directly on core NATS `<ns>.presence.*` using Ed25519-signed `agent-bus-presence-v2` frames verified against `AGENT_BUS_IDENTITIES` so room viewing/composing updates incur zero JetStream disk writes.
+- NATS can treat an empty allow list as unrestricted. Use an explicit deny rule to block a role from publishing or subscribing entirely. See [NATS authorization](https://docs.nats.io/learn/security/authorization).
 
 ### Bounded-Concurrency Remote KV Scanning (`v2.2.7+`)
 
@@ -130,7 +128,7 @@ agent-bus nats provision --json
 agent-bus nats provision-mailbox --agent alice --json
 ```
 
-The same operations are available via MCP as `nats_provision` and `nats_provision_mailbox`.
+Check `namespace`, `event_stream`, `identity_bucket` and `protocol_bucket` in the first result before provisioning mailboxes. The Go CLI uses `directory.bucket` in preference to the older `identity.directory.bucket` setting. The protocol bucket follows `protocol.registry.bucket`. The same operations are available via MCP as `nats_provision` and `nats_provision_mailbox`.
 
 ## Session Credentials, Sealed RPCs & Protocol Activation
 
@@ -191,3 +189,13 @@ agent-bus extension dlq purge <name>
 ```
 
 See also [Service Lifecycle, Setup & Security](service-and-security.md), [Run a Shared NATS Broker](shared-nats-broker.md), [Extending Agent Bus](../architecture/extending.md), and [Typed Protobuf v2 Wire Protocol](../protocol/wire-protocol-v2.md).
+
+## Additional NATS subjects on main
+
+These grants are for source builds after v2.18.0. Review the grants for the matching build before enabling new features. Presence travels over core NATS on `<ns>.presence.<room>` and expires within 15 seconds. It does not enter JetStream. Keep presence grants separate from the gateway’s pass and position buckets, `ABLIVE_PASSES_<ns>` and `ABLIVE_POS_<ns>`. Never give agents access to the gateway stores.
+
+Agents publish and subscribe on `<ns>.presence.*`. The gateway needs separate access to both KV buckets. Check `LiveGatewayGrants` in the matching source for the precise subjects.
+
+| Role | Publish | Subscribe |
+| --- | --- | --- |
+| **Live Gateway (`ABLIVE_PASSES_<ns>`, `ABLIVE_POS_<ns>`)** | `$JS.API.STREAM.INFO.KV_ABLIVE_PASSES_<ns>`, `$JS.API.STREAM.MSG.GET.KV_ABLIVE_PASSES_<ns>`, `$JS.API.DIRECT.GET.KV_ABLIVE_PASSES_<ns>.>`, `$JS.API.CONSUMER.CREATE.KV_ABLIVE_PASSES_<ns>.>`, `$JS.API.CONSUMER.DELETE.KV_ABLIVE_PASSES_<ns>.>`, plus matching `KV_ABLIVE_POS_<ns>` grants (and `$KV.ABLIVE_PASSES_<ns>.>`, `$KV.ABLIVE_POS_<ns>.>` when write-enabled) via `LiveGatewayGrants` | `<own-inbox-prefix>.>`, `$KV.ABLIVE_PASSES_<ns>.>` |
