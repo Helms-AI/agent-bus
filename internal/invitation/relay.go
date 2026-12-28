@@ -256,7 +256,11 @@ func lookupGitHubUser(ctx context.Context, client *http.Client, handle string) (
 	if client == nil {
 		client = &http.Client{Timeout: 10 * time.Second}
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "https://api.github.com/users/"+url.PathEscape(handle), nil)
+	endpointURL, err := url.JoinPath("https://api.github.com", "users", url.PathEscape(handle))
+	if err != nil {
+		return PrincipalRef{}, buserr.New("usage", "invalid GitHub handle")
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpointURL, nil)
 	if err != nil {
 		return PrincipalRef{}, buserr.New("usage", "invalid GitHub handle")
 	}

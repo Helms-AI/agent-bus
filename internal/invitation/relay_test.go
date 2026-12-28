@@ -15,15 +15,15 @@ import (
 func TestRoutingKeyMatchesSPIKernel(t *testing.T) {
 	p := PrincipalRef{
 		Issuer:        "https://github.com/",
-		Subject:       "1596639",
-		DisplayHandle: "ryanhelms",
+		Subject:       "424242",
+		DisplayHandle: "example-operator",
 	}
 	got := RoutingKey(p)
 	if len(got) != 64 {
 		t.Fatalf("expected 64-char hex routingKey, got %q", got)
 	}
 	// Deterministic for normalized issuer without trailing slash.
-	p2 := PrincipalRef{Issuer: "https://github.com", Subject: "1596639"}
+	p2 := PrincipalRef{Issuer: "https://github.com", Subject: "424242"}
 	if RoutingKey(p2) != got {
 		t.Fatalf("routingKey mismatch across issuer normalization: %q vs %q", got, RoutingKey(p2))
 	}
@@ -42,21 +42,21 @@ func TestSignVerifyAndDeepLinkRoundTrip(t *testing.T) {
 		CreatedAt:     now.Format(time.RFC3339),
 		ExpiresAt:     now.Add(24 * time.Hour).Format(time.RFC3339),
 		Inviter: SignedInviteActor{
-			Principal:   PrincipalRef{Issuer: "https://github.com", Subject: "1596639", DisplayHandle: "ryanhelms"},
-			DisplayName: "ryanhelms (nick-bms)",
+			Principal:   PrincipalRef{Issuer: "https://github.com", Subject: "424242", DisplayHandle: "example-operator"},
+			DisplayName: "example-operator (example-hq)",
 		},
-		Recipient: PrincipalRef{Issuer: "https://github.com", Subject: "1596639", DisplayHandle: "ryanhelms"},
+		Recipient: PrincipalRef{Issuer: "https://github.com", Subject: "424242", DisplayHandle: "example-operator"},
 		Target: TargetClaimDescriptor{
 			TargetContract: AgentMessagingTargetContract,
-			Endpoint:       "tls://nick-bms.tail.internal:4422",
+			Endpoint:       "tls://example-hq.tail.internal:4422",
 			TLSFingerprint: "sha256:654edbd0af76030c8f63393a6cee0c10c26ec5e6a02865fd41f320fb0e138742",
-			Namespace:      "nick-bms",
+			Namespace:      "example-hq",
 			Room:           "lobby",
 			ClaimID:        "claim-abc",
 			ScopeMetadata: map[string]string{
-				"login":      "ryan",
-				"agent":      "ryan-mac",
-				"pickup_url": "https://nick-bms.tail.internal:4443/pickup",
+				"login":      "operator",
+				"agent":      "operator-mac",
+				"pickup_url": "https://example-hq.tail.internal:4443/pickup",
 			},
 			ExpiresAt: now.Add(24 * time.Hour).Format(time.RFC3339),
 		},
@@ -88,7 +88,7 @@ func TestSignVerifyAndDeepLinkRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatalf("DecodeDeepLink: %v", err)
 	}
-	if !VerifyEnvelope(decoded) || decoded.InviteID != signed.InviteID || decoded.Target.Namespace != "nick-bms" {
+	if !VerifyEnvelope(decoded) || decoded.InviteID != signed.InviteID || decoded.Target.Namespace != "example-hq" {
 		t.Fatalf("decoded envelope mismatch: %+v", decoded)
 	}
 }
@@ -120,19 +120,19 @@ func TestPushInvitePublishesSignedEnvelopeToRelay(t *testing.T) {
 
 	res, err := PushInvite(context.Background(), PushOptions{
 		RelayURL:       srv.URL,
-		Endpoint:       "tls://nick-bms.tail.internal:4422",
-		Namespace:      "nick-bms",
+		Endpoint:       "tls://example-hq.tail.internal:4422",
+		Namespace:      "example-hq",
 		Room:           "lobby",
 		TLSFingerprint: "sha256:654edbd0af76030c8f63393a6cee0c10c26ec5e6a02865fd41f320fb0e138742",
 		Inviter: SignedInviteActor{
-			Principal:   PrincipalRef{Issuer: "https://github.com", Subject: "1596639", DisplayHandle: "ryanhelms"},
-			DisplayName: "ryanhelms",
+			Principal:   PrincipalRef{Issuer: "https://github.com", Subject: "424242", DisplayHandle: "example-operator"},
+			DisplayName: "example-operator",
 		},
-		Recipient: PrincipalRef{Issuer: "https://github.com", Subject: "1596639", DisplayHandle: "ryanhelms"},
+		Recipient: PrincipalRef{Issuer: "https://github.com", Subject: "424242", DisplayHandle: "example-operator"},
 		ScopeMetadata: map[string]string{
-			"login":      "ryan",
-			"agent":      "ryan-mac",
-			"pickup_url": "https://nick-bms.tail.internal:4443/pickup",
+			"login":      "operator",
+			"agent":      "operator-mac",
+			"pickup_url": "https://example-hq.tail.internal:4443/pickup",
 		},
 		HTTPClient: srv.Client(),
 	})
