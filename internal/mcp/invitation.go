@@ -208,4 +208,87 @@ func registerInvitationTools(reg *ToolRegistry, opts ServerOptions) {
 	}, func(ctx context.Context, env map[string]string, input invitation.CheckOptions) (invitation.CheckResult, error) {
 		return invitation.Check(ctx, resolvedConfigEnv(opts.CWD, env), input)
 	})
+	registerTypedTool(reg, ToolDef{
+		Name:        "invite_push",
+		Description: "Sign and push a credential-free Workshop/Agent Bus invitation envelope to the live HTTPS invite relay (works on any OS) and return a workshop:// deep link.",
+		InputSchema: objSchema(map[string]any{
+			"to":              strProp("Recipient principal spec (e.g. github:ryanhelms or github:1596639:ryanhelms).", map[string]any{"minLength": 3, "maxLength": 200}),
+			"from":            strProp("Optional inviter principal spec; defaults to recipient.", map[string]any{"minLength": 3, "maxLength": 200}),
+			"from_name":       strProp("Human-readable inviter display name.", map[string]any{"minLength": 1, "maxLength": 120}),
+			"server":          trusted,
+			"namespace":       strProp("Target broker namespace.", map[string]any{"pattern": natsutil.NamespaceRe.String()}),
+			"room":            strProp("Optional target room name.", map[string]any{"pattern": envelope.RoomRe.String()}),
+			"login":           strProp("Optional provisioned guest login for self-hosted pickup.", map[string]any{"pattern": identity.OperatorHandleRe.String()}),
+			"agent":           strProp("Optional provisioned agent ID for self-hosted pickup.", map[string]any{"pattern": envelope.AgentRe.String()}),
+			"pickup_url":      strProp("Optional Tailscale HTTPS pickup URL (e.g. https://host:4443/pickup).", map[string]any{"minLength": 10, "maxLength": 512}),
+			"ca_file":         ca,
+			"tls_fingerprint": strProp("Optional TLS certificate SHA-256 fingerprint.", map[string]any{"minLength": 8, "maxLength": 128}),
+			"relay_url":       strProp("Optional invite relay base URL.", map[string]any{"minLength": 10, "maxLength": 512}),
+		}, "to", "server", "namespace"),
+		Annotations: map[string]any{"destructiveHint": false, "openWorldHint": true},
+	}, func(ctx context.Context, env map[string]string, input invitePushInput) (invitation.PushResult, error) {
+		recipient, err := invitation.ResolvePrincipalSpec(ctx, nil, input.To)
+		if err != nil {
+			return invitation.PushResult{}, err
+		}
+		fromSpec := input.From
+		if fromSpec == "" {
+			fromSpec = input.To
+		}
+		inviter, err := invitation.ResolvePrincipalSpec(ctx, nil, fromSpec)
+		if err != nil {
+			return invitation.PushResult{}, err
+		}
+		scopeMeta := map[string]string{}
+		if input.Login != "" {
+			scopeMeta["login"] = input.Login
+		}
+		if input.Agent != "" {
+			scopeMeta["agent"] = input.Agent
+		}
+		if input.PickupURL != "" {
+			scopeMeta["pickup_url"] = input.PickupURL
+		}
+		tlsFP := input.TLSFingerprint
+		if input.CAFile != "" {
+			caPEM, caSHA, err := invitation.ReadPublicCA(input.CAFile)
+			if err != nil {
+				return invitation.PushResult{}, err
+			}
+			scopeMeta["ca_pem"] = caPEM
+			scopeMeta["ca_sha256"] = caSHA
+			if tlsFP == "" {
+				tlsFP = "sha256:" + caSHA
+			}
+		}
+		relayURL := input.RelayURL
+		if relayURL == "" {
+			relayURL = env["AGENT_BUS_INVITE_RELAY_URL"]
+		}
+		return invitation.PushInvite(ctx, invitation.PushOptions{
+			RelayURL:       relayURL,
+			Endpoint:       input.Server,
+			Namespace:      input.Namespace,
+			Room:           input.Room,
+			TLSFingerprint: tlsFP,
+			ScopeMetadata:  scopeMeta,
+			Inviter:        invitation.SignedInviteActor{Principal: inviter, DisplayName: input.FromName},
+			Recipient:      recipient,
+		})
+	})
+}
+
+type invitePushInput struct {
+	To             string `json:"to"`
+	From           string `json:"from,omitempty"`
+	FromName       string `json:"from_name,omitempty"`
+	Server         string `json:"server"`
+	Namespace      string `json:"namespace"`
+	Room           string `json:"room,omitempty"`
+	Login          string `json:"login,omitempty"`
+	Agent          string `json:"agent,omitempty"`
+	PickupURL      string `json:"pickup_url,omitempty"`
+	CAFile         string `json:"ca_file,omitempty"`
+	TLSFingerprint string `json:"tls_fingerprint,omitempty"`
+	RelayURL       string `json:"relay_url,omitempty"`
 }
