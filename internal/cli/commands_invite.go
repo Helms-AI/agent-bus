@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"time"
 
 	buserr "github.com/Helms-AI/agent-bus/internal/errors"
 	"github.com/Helms-AI/agent-bus/internal/invitation"
@@ -21,8 +22,11 @@ func cmdInvite(ctx context.Context, rt *Runtime, args []string, flags ParsedFlag
 	if len(args) == 1 && args[0] == "gateway" {
 		return cmdInviteGateway(ctx, rt, flags)
 	}
+	if len(args) == 1 && args[0] == "push" {
+		return cmdInvitePush(ctx, rt, flags)
+	}
 	if len(args) != 1 || (args[0] != "create" && args[0] != "join" && args[0] != "accept") {
-		return buserr.New("usage", "use invite create, join, accept, pickup, status or gateway (see --help)")
+		return buserr.New("usage", "use invite create, join, accept, pickup, push, status or gateway (see --help)")
 	}
 	allowed := []string{"server", "namespace", "room", "out", "json"}
 	if args[0] == "join" || args[0] == "accept" {
@@ -105,5 +109,87 @@ func joinInvite(rt *Runtime, flags ParsedFlags) error {
 		msg += fmt.Sprintf("\nAfter the room owner grants access, run agent-bus --profile %s room join %s.", profile, invite.Room)
 	}
 	rt.print(flags, res, msg)
+	return nil
+}
+
+func cmdInvitePush(ctx context.Context, rt *Runtime, flags ParsedFlags) error {
+	allowed := []string{
+		"to", "from", "from-name", "server", "namespace", "room",
+		"login", "agent", "pickup-url", "ca-file", "tls-fingerprint",
+		"relay", "ttl", "json",
+	}
+	for key := range flags.Explicit {
+		if !slices.Contains(allowed, key) || (key != "json" && (len(flags.Strs(key)) != 1 || flags.Str(key) == "")) {
+			return buserr.New("usage", "unexpected, empty or repeated invite push option")
+		}
+	}
+	if flags.Str("to") == "" || flags.Str("server") == "" || flags.Str("namespace") == "" {
+		return buserr.New("usage", "invite push requires --to PRINCIPAL --server tls://HOST:PORT --namespace NAME [--room ROOM]")
+	}
+	recipient, err := invitation.ResolvePrincipalSpec(ctx, nil, flags.Str("to"))
+	if err != nil {
+		return err
+	}
+	inviterSpec := flags.Str("from")
+	if inviterSpec == "" {
+		inviterSpec = flags.Str("to")
+	}
+	inviterPrincipal, err := invitation.ResolvePrincipalSpec(ctx, nil, inviterSpec)
+	if err != nil {
+		return err
+	}
+	scopeMeta := map[string]string{}
+	if v := flags.Str("login"); v != "" {
+		scopeMeta["login"] = v
+	}
+	if v := flags.Str("agent"); v != "" {
+		scopeMeta["agent"] = v
+	}
+	if v := flags.Str("pickup-url"); v != "" {
+		scopeMeta["pickup_url"] = v
+	}
+	tlsFP := flags.Str("tls-fingerprint")
+	if caFile := flags.Str("ca-file"); caFile != "" {
+		caPEM, caSHA, err := invitation.ReadPublicCA(invitePath(rt.CWD, caFile))
+		if err != nil {
+			return err
+		}
+		scopeMeta["ca_pem"] = caPEM
+		scopeMeta["ca_sha256"] = caSHA
+		if tlsFP == "" {
+			tlsFP = "sha256:" + caSHA
+		}
+	}
+	relayURL := flags.Str("relay")
+	if relayURL == "" {
+		relayURL = rt.Env["AGENT_BUS_INVITE_RELAY_URL"]
+	}
+	var ttl time.Duration
+	if rawTTL := flags.Str("ttl"); rawTTL != "" {
+		parsedTTL, err := time.ParseDuration(rawTTL)
+		if err != nil || parsedTTL <= 0 {
+			return buserr.New("usage", "invalid --ttl duration (e.g. 24h)")
+		}
+		ttl = parsedTTL
+	}
+	res, err := invitation.PushInvite(ctx, invitation.PushOptions{
+		RelayURL:       relayURL,
+		Endpoint:       flags.Str("server"),
+		Namespace:      flags.Str("namespace"),
+		Room:           flags.Str("room"),
+		TLSFingerprint: tlsFP,
+		ScopeMetadata:  scopeMeta,
+		Inviter: invitation.SignedInviteActor{
+			Principal:   inviterPrincipal,
+			DisplayName: flags.Str("from-name"),
+		},
+		Recipient: recipient,
+		TTL:       ttl,
+	})
+	if err != nil {
+		return err
+	}
+	rt.print(flags, res, fmt.Sprintf("Pushed signed invite %s to %s (%s #%s).\nDeep link: %s",
+		res.Envelope.InviteID, res.RelayURL, res.Envelope.Target.Namespace, res.Envelope.Target.Room, res.DeepLink))
 	return nil
 }

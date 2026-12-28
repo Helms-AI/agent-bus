@@ -4652,6 +4652,107 @@
       }
     },
     {
+      "id": "invite.push",
+      "cli": {
+        "path": [
+          "invite",
+          "push"
+        ],
+        "summary": "Sign and push a credential-free Workshop/Agent Bus invitation envelope to the live HTTPS invite relay (works on any OS) and return a workshop:// deep link."
+      },
+      "mcp": {
+        "name": "invite_push",
+        "title": "Invite Push",
+        "description": "Sign and push a credential-free Workshop/Agent Bus invitation envelope to the live HTTPS invite relay (works on any OS) and return a workshop:// deep link."
+      },
+      "policy": {
+        "access": "write",
+        "audit": true,
+        "idempotent": false
+      },
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "agent": {
+            "description": "Optional provisioned agent ID for self-hosted pickup.",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$",
+            "type": "string"
+          },
+          "ca_file": {
+            "description": "Optional trusted .pem or .crt filename in the local Agent Bus configuration directory. Defaults to system trust.",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,119}\\.(pem|crt)$",
+            "type": "string"
+          },
+          "from": {
+            "description": "Optional inviter principal spec; defaults to recipient.",
+            "maxLength": 200,
+            "minLength": 3,
+            "type": "string"
+          },
+          "from_name": {
+            "description": "Human-readable inviter display name.",
+            "maxLength": 120,
+            "minLength": 1,
+            "type": "string"
+          },
+          "login": {
+            "description": "Optional provisioned guest login for self-hosted pickup.",
+            "pattern": "^[a-z0-9][a-z0-9._-]{0,63}$",
+            "type": "string"
+          },
+          "namespace": {
+            "description": "Target broker namespace.",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$",
+            "type": "string"
+          },
+          "pickup_url": {
+            "description": "Optional Tailscale HTTPS pickup URL (e.g. https://host:4443/pickup).",
+            "maxLength": 512,
+            "minLength": 10,
+            "type": "string"
+          },
+          "relay_url": {
+            "description": "Optional invite relay base URL.",
+            "maxLength": 512,
+            "minLength": 10,
+            "type": "string"
+          },
+          "room": {
+            "description": "Optional target room name.",
+            "pattern": "^[a-z0-9][a-z0-9-]{0,79}$",
+            "type": "string"
+          },
+          "server": {
+            "description": "Exact tls://HOST:PORT verified independently of the invitation.",
+            "maxLength": 265,
+            "minLength": 1,
+            "type": "string"
+          },
+          "tls_fingerprint": {
+            "description": "Optional TLS certificate SHA-256 fingerprint.",
+            "maxLength": 128,
+            "minLength": 8,
+            "type": "string"
+          },
+          "to": {
+            "description": "Recipient principal spec (e.g. github:ryanhelms or github:1596639:ryanhelms).",
+            "maxLength": 200,
+            "minLength": 3,
+            "type": "string"
+          }
+        },
+        "required": [
+          "to",
+          "server",
+          "namespace"
+        ],
+        "type": "object"
+      },
+      "outputSchema": {
+        "type": "object"
+      }
+    },
+    {
       "id": "invite.status",
       "cli": {
         "path": [
