@@ -116,10 +116,10 @@ func cmdInvitePush(ctx context.Context, rt *Runtime, flags ParsedFlags) error {
 	allowed := []string{
 		"to", "from", "from-name", "server", "namespace", "room",
 		"login", "agent", "pickup-url", "ca-file", "tls-fingerprint",
-		"relay", "ttl", "json",
+		"relay", "ttl", "dry-run", "json",
 	}
 	for key := range flags.Explicit {
-		if !slices.Contains(allowed, key) || (key != "json" && (len(flags.Strs(key)) != 1 || flags.Str(key) == "")) {
+		if !slices.Contains(allowed, key) || (key != "json" && key != "dry-run" && (len(flags.Strs(key)) != 1 || flags.Str(key) == "")) {
 			return buserr.New("usage", "unexpected, empty or repeated invite push option")
 		}
 	}
@@ -185,6 +185,7 @@ func cmdInvitePush(ctx context.Context, rt *Runtime, flags ParsedFlags) error {
 		},
 		Recipient: recipient,
 		TTL:       ttl,
+		DryRun:    flags.Bool("dry-run"),
 	})
 	if err != nil {
 		return err

@@ -175,7 +175,7 @@ Discover the connected server’s URIs with `resources/list`. Subscribe with `re
 | `agent-bus://threads/{thread}` | Metadata-only unread messages for one conversation thread (non-consuming peek). |
 | `agent-bus://extensions/{name}` | Mode, capabilities, pause state, sequence checkpoint, and DLQ count for one extension. |
 
-### Complete Live MCP Tool Catalog (110 Tools)
+### Complete Live MCP Tool Catalog (111 Tools)
 
 **Installed and source versions.** v2.18.0 exposes 109 tools. The source build on `main` adds `room_history` and `invite_push` for a total of 111 live tools. Check the connected server before requesting history, replay, or relay invite pushes. The release manifest below describes the installed tools.
 

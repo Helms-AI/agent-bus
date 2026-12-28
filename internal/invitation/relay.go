@@ -21,6 +21,7 @@ import (
 	"time"
 
 	buserr "github.com/Helms-AI/agent-bus/internal/errors"
+	"github.com/Helms-AI/agent-bus/internal/natsutil"
 	"github.com/Helms-AI/agent-bus/internal/secrets"
 )
 
@@ -66,6 +67,7 @@ type PushOptions struct {
 	Inviter        SignedInviteActor
 	Recipient      PrincipalRef
 	TTL            time.Duration
+	DryRun         bool
 	PrivateKey     ed25519.PrivateKey
 	HTTPClient     *http.Client
 	Now            func() time.Time
@@ -73,13 +75,15 @@ type PushOptions struct {
 
 // PushResult is the typed output returned by PushInvite, CLI `invite push`, and MCP `invite_push`.
 type PushResult struct {
-	Envelope      SignedInviteEnvelope `json:"envelope"`
-	RoutingKey    string               `json:"routing_key"`
-	DeepLink      string               `json:"deep_link"`
-	Delivered     bool                 `json:"delivered"`
-	QueuedOffline bool                 `json:"queued_offline"`
-	Channel       string               `json:"channel"`
-	RelayURL      string               `json:"relay_url"`
+	Envelope          SignedInviteEnvelope `json:"envelope"`
+	RoutingKey        string               `json:"routing_key"`
+	DeepLink          string               `json:"deep_link"`
+	PreflightVerified bool                 `json:"preflight_verified"`
+	DryRun            bool                 `json:"dry_run,omitempty"`
+	Delivered         bool                 `json:"delivered"`
+	QueuedOffline     bool                 `json:"queued_offline"`
+	Channel           string               `json:"channel"`
+	RelayURL          string               `json:"relay_url"`
 }
 
 type relayPublishRequest struct {
@@ -380,7 +384,22 @@ func PushInvite(ctx context.Context, opts PushOptions) (PushResult, error) {
 	if err != nil {
 		return PushResult{}, err
 	}
+	if err := VerifyPushCandidate(signed, deepLink); err != nil {
+		return PushResult{}, err
+	}
 	routingKey := RoutingKey(signed.Recipient)
+	if opts.DryRun {
+		return PushResult{
+			Envelope:          signed,
+			RoutingKey:        routingKey,
+			DeepLink:          deepLink,
+			PreflightVerified: true,
+			DryRun:            true,
+			Delivered:         false,
+			Channel:           "dry-run",
+			RelayURL:          relayURL,
+		}, nil
+	}
 	body, err := json.Marshal(relayPublishRequest{
 		RoutingKey: routingKey,
 		Recipient:  signed.Recipient,
@@ -424,14 +443,95 @@ func PushInvite(ctx context.Context, opts PushOptions) (PushResult, error) {
 		delivered = true
 	}
 	return PushResult{
-		Envelope:      signed,
-		RoutingKey:    routingKey,
-		DeepLink:      deepLink,
-		Delivered:     delivered,
-		QueuedOffline: pubResp.QueuedOffline,
-		Channel:       channel,
-		RelayURL:      relayURL,
+		Envelope:          signed,
+		RoutingKey:        routingKey,
+		DeepLink:          deepLink,
+		PreflightVerified: true,
+		Delivered:         delivered,
+		QueuedOffline:     pubResp.QueuedOffline,
+		Channel:           channel,
+		RelayURL:          relayURL,
 	}, nil
+}
+
+// VerifyPushCandidate runs mandatory non-consuming pre-flight checks on a signed
+// invitation before it is published to any relay: signature + deep-link round-trip,
+// public CA + fingerprint integrity, pickup URL shape, and synthetic profile parity
+// against checkedProfile/validForProbe (without spending any one-time claim).
+func VerifyPushCandidate(signed SignedInviteEnvelope, deepLink string) error {
+	if !VerifyEnvelope(signed) {
+		return buserr.New("internal", "pre-flight failed: signed invite envelope failed Ed25519 verification")
+	}
+	decoded, err := DecodeDeepLink(deepLink)
+	if err != nil || !VerifyEnvelope(decoded) || decoded.InviteID != signed.InviteID {
+		return buserr.New("internal", "pre-flight failed: deep link round-trip verification failed")
+	}
+	meta := signed.Target.ScopeMetadata
+	if caPEM := meta["ca_pem"]; caPEM != "" {
+		block, _ := pem.Decode([]byte(caPEM))
+		if block == nil || block.Type != "CERTIFICATE" {
+			return buserr.New("usage", "pre-flight failed: scope_metadata.ca_pem is not a public CERTIFICATE block")
+		}
+		cert, err := x509.ParseCertificate(block.Bytes)
+		if err != nil || !cert.IsCA {
+			return buserr.New("usage", "pre-flight failed: scope_metadata.ca_pem is not a valid CA certificate")
+		}
+		cleanPEM := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: cert.Raw})
+		sum := sha256.Sum256(cleanPEM)
+		hexSum := hex.EncodeToString(sum[:])
+		if want := meta["ca_sha256"]; want != "" && want != hexSum {
+			return buserr.New("usage", "pre-flight failed: scope_metadata.ca_sha256 does not match ca_pem")
+		}
+		if signed.Target.TLSFingerprint != "" && signed.Target.TLSFingerprint != "sha256:"+hexSum {
+			return buserr.New("usage", "pre-flight failed: tlsFingerprint does not match ca_pem")
+		}
+	}
+	if pickupRaw := meta["pickup_url"]; pickupRaw != "" {
+		pu, err := url.Parse(pickupRaw)
+		if err != nil || pu.Scheme != "https" || pu.Host == "" || pu.Path != "/pickup" || pu.RawQuery != "" {
+			return buserr.New("usage", "pre-flight failed: pickup_url must be https://<host>:<port>/pickup")
+		}
+		login := meta["login"]
+		if !personalLogin(login) {
+			return buserr.New("usage", "pre-flight failed: pickup_url requires a valid guest login in scope_metadata.login")
+		}
+		if meta["ca_pem"] == "" {
+			return buserr.New("usage", "pre-flight failed: pickup_url requires public ca_pem in scope_metadata")
+		}
+		caName := "hq-" + signed.Target.Namespace + "-ca.pem"
+		if !CAName.MatchString(caName) {
+			return buserr.New("usage", "pre-flight failed: derived CA filename is invalid for invitation profile")
+		}
+		conn := Connection{
+			Type:        "nats",
+			Servers:     []string{signed.Target.Endpoint},
+			Namespace:   signed.Target.Namespace,
+			User:        login,
+			PasswordEnv: "AGENT_BUS_INVITE_PASSWORD",
+			InboxPrefix: "_INBOX." + login,
+			Provision:   false,
+			TLS:         natsutil.TLSClientConfig{CAFile: caName},
+		}
+		synthetic := Profile{
+			Isolated:     true,
+			ProjectScope: "global",
+			Agent:        login,
+			Routes:       []string{"nats"},
+			Adapters:     map[string]Connection{"nats": conn},
+			Directory:    conn,
+			Mailbox:      conn,
+		}
+		synthetic.Identity.CollisionPolicy = "name"
+		synthetic.Protocol.Registry = conn
+		if !synthetic.validForProbe(CheckOptions{
+			Profile:     "hq-" + signed.Target.Namespace,
+			TrustServer: signed.Target.Endpoint,
+			PasswordEnv: "AGENT_BUS_INVITE_PASSWORD",
+		}) {
+			return buserr.New("bad_config", "pre-flight failed: synthesized invitation profile failed validForProbe")
+		}
+	}
+	return nil
 }
 
 func relayRandomHex(nBytes int) string {

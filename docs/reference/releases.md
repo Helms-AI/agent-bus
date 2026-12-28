@@ -22,7 +22,7 @@ agent-bus doctor --offline --json
 
 ## Which instructions apply?
 
-**Source changes after v2.18.0.** A build from `main` can report the same version as the signed binary. Check [the installed tool list](cli-and-mcp.md#complete-live-mcp-tool-catalog-110-tools) before using room history. The new [gateway roles](../architecture/live-gateway.md#gateway-changes-on-main), [archive queries](../backbone/room-archive.md#archive-queries-on-main) and [Console updates](../architecture/web-ui.md#console-changes-on-main) require newer source builds.
+**Source changes after v2.18.0.** A build from `main` can report the same version as the signed binary. Check [the installed tool list](cli-and-mcp.md#complete-live-mcp-tool-catalog-111-tools) before using room history. The new [gateway roles](../architecture/live-gateway.md#gateway-changes-on-main), [archive queries](../backbone/room-archive.md#archive-queries-on-main) and [Console updates](../architecture/web-ui.md#console-changes-on-main) require newer source builds.
 
 The [v2.18.0 release](https://github.com/Helms-AI/agent-bus/releases/tag/v2.18.0) supplies the signed Go binary used for the [local exchange](../getting-started/first-exchange.md). The [website build](https://agent-bus.helms.ai/version.json) records the source used to publish the site. Check the [published releases](https://github.com/Helms-AI/agent-bus/releases) for available binaries. A build on `main` can precede its release.
 
