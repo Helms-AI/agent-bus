@@ -147,6 +147,18 @@ func NewMemoryClaimStore() *MemoryClaimStore {
 func (s *MemoryClaimStore) Put(_ context.Context, claim StoredClaim) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	const limit = 4096
+	if len(s.claims) >= limit {
+		now := time.Now()
+		for id, item := range s.claims {
+			if !now.Before(item.ExpiresAt) {
+				delete(s.claims, id)
+			}
+		}
+		if len(s.claims) >= limit {
+			return errors.New("claim capacity reached")
+		}
+	}
 	s.claims[claim.Descriptor.ClaimID] = claim
 	return nil
 }
@@ -486,12 +498,42 @@ func NewTargetHTTPHandler(svc *TargetService) http.Handler {
 	mux.HandleFunc("GET /.well-known/agent-bus.json", func(w http.ResponseWriter, _ *http.Request) {
 		writeJSON(w, http.StatusOK, svc.Discovery())
 	})
+	mux.HandleFunc("POST /v1/invite/prepare", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "no-store")
+		token, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
+		if !ok || svc.cfg.Verifier == nil {
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		identity, err := svc.cfg.Verifier.Verify(r.Context(), token, svc.cfg.BrokerEndpoint)
+		if err != nil {
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		var params PrepareClaimParams
+		if json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10)).Decode(&params) != nil || params.Endpoint != svc.cfg.BrokerEndpoint || params.Room == "" || params.TTLSeconds < 0 || params.TTLSeconds > 604800 {
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		actor := PrincipalRef{Issuer: identity.Issuer, Subject: identity.Subject}
+		if svc.cfg.DirectPolicy == nil || !svc.cfg.DirectPolicy.AuthorizeDirectConnect(r.Context(), actor, params.Namespace, params.Room) {
+			w.WriteHeader(http.StatusForbidden)
+			return
+		}
+		claim, failure := svc.PrepareClaim(r.Context(), params)
+		if failure != nil {
+			writeJSON(w, httpStatusForWireError(failure.Code), failure)
+			return
+		}
+		writeJSON(w, http.StatusOK, claim)
+	})
 	mux.HandleFunc("POST /v1/invite/redeem", func(w http.ResponseWriter, r *http.Request) {
 		var params RedeemClaimParams
 		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10)).Decode(&params); err != nil {
 			writeJSON(w, http.StatusBadRequest, spi.WireError{Code: spi.ErrInvalidParams, Message: "invalid JSON body"})
 			return
 		}
+		w.Header().Set("Cache-Control", "no-store")
 		conn, wErr := svc.RedeemClaim(r.Context(), params)
 		if wErr != nil {
 			writeJSON(w, httpStatusForWireError(wErr.Code), wErr)
@@ -505,6 +547,7 @@ func NewTargetHTTPHandler(svc *TargetService) http.Handler {
 			writeJSON(w, http.StatusBadRequest, spi.WireError{Code: spi.ErrInvalidParams, Message: "invalid JSON body"})
 			return
 		}
+		w.Header().Set("Cache-Control", "no-store")
 		conn, wErr := svc.DirectConnect(r.Context(), params)
 		if wErr != nil {
 			writeJSON(w, httpStatusForWireError(wErr.Code), wErr)

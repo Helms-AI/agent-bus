@@ -1,5 +1,9 @@
 # Documentation Log
 
+## 2026-12-28
+
+- Documented [Workshop gateway grants](reference/cli-and-mcp.md#workshop-grants-for-a-hosted-gateway) on main, including server-specific proofs and who can issue invitations.
+
 ## 2026-12-26
 
 - Separated the v2.18.0 [MCP catalog](reference/cli-and-mcp.md#complete-live-mcp-tool-catalog-110-tools) from newer source builds and added a check against the tagged operation manifest.
