@@ -2,12 +2,8 @@
 
 ## 2026-12-28
 
-<<<<<<< HEAD
 - Documented [Windows device pickup](getting-started/remote-connection.md) on main and the user-only storage requirement.
-||||||| b0efb49
-=======
 - Added cross-OS `agent-bus invite push` CLI and `invite_push` MCP tool to sign canonical `SignedInviteEnvelope` offers with Ed25519, publish them to the HTTPS invite relay (`/v1/hooks/publish`), and emit `workshop://invite?payload=...` deep links.
->>>>>>> origin/main
 - Documented [Workshop gateway grants](reference/cli-and-mcp.md#workshop-grants-for-a-hosted-gateway) on main, including server-specific proofs and who can issue invitations.
 
 ## 2026-12-26
