@@ -177,7 +177,7 @@ Discover the connected server’s URIs with `resources/list`. Subscribe with `re
 
 ### Complete Live MCP Tool Catalog (110 Tools)
 
-**Installed and source versions.** v2.18.0 exposes 109 tools. The source build on `main` adds `room_history` for a total of 110 live tools. Check the connected server before requesting history or replay. The release manifest below describes the installed tools.
+**Installed and source versions.** v2.18.0 exposes 109 tools. The source build on `main` adds `room_history` and `invite_push` for a total of 111 live tools. Check the connected server before requesting history, replay, or relay invite pushes. The release manifest below describes the installed tools.
 
 Run `agent-bus mcp` over stdio. After initialization, use `tools/list` to discover the input schema for each `tools/call`. Check both JSON-RPC errors and `result.isError` before reading the tool result. The Go server validates inputs against each tool’s schema. Several CLI commands share one tool. Some operations require a human in a trusted terminal.
 
@@ -190,7 +190,7 @@ For offline tooling, read the [OperationSpec 1.0.0 manifest](https://github.com/
 | **Remote invitations (10)** | `invite_provision`, `invite_accept`, `invite_pickup`, `invite_status`, `invite_create`, `invite_inspect`, `invite_prepare`, `invite_send`, `invite_join`, `invite_check` |
 | **Local setup and provider registry (6)** | `host_status`, `version`, `init`, `spi_status`, `spi_register`, `spi_unregister` |
 | **Operator guidance (1)** | `operator_handoff` |
-| **Source only (1)** | `room_history` (absent from v2.18.0) |
+| **Source only (2)** | `room_history`, `invite_push` (absent from v2.18.0) |
 | **Rooms (13)** | `room_list`, `room_create`, `room_show`, `room_update`, `room_invite`, `room_join`, `room_members`, `room_roster`, `room_invite_candidates`, `room_viewers`, `room_leave`, `room_archive`, `room_sync` |
 | **Records (1)** | `records` (`action`: `list` \| `next` \| `claim` \| `show` \| `done` \| `skip` \| `fail`) |
 | **Protocol Governance (12)** | `protocol_show`, `protocol_reload`, `protocol_versions`, `protocol_export`, `protocol_init`, `protocol_status`, `protocol_compile`, `protocol_validate`, `protocol_publish`, `protocol_switch`, `protocol_rollback`, `protocol_resume` |
@@ -256,7 +256,7 @@ A field that is present but `null` means unknown. A field that is absent means t
 
 ### Private invitations and operator controls
 
-- [Set up a private host](../backbone/shared-nats-broker.md#start-a-private-project-host) with `host_status` and `invite_provision`. Device authorization stays with the operator. Guests use `invite_accept` and `invite_pickup`. Check both mailbox IDs with `invite_status`.
+- [Set up a private host](../backbone/shared-nats-broker.md#start-a-private-project-host) with `host_status` and `invite_provision`. Device authorization stays with the operator. Guests use `invite_accept` and `invite_pickup`. Check both mailbox IDs with `invite_status`. On `main`, `agent-bus invite push` and MCP `invite_push` sign a credential-free `SignedInviteEnvelope` with Ed25519, publish it to the HTTPS invite relay (`/v1/hooks/publish`), and return a `workshop://invite?payload=...` deep link from any OS.
 - The updater allows 30 seconds per metadata, signature or checksum request and five minutes for the platform archive, subject to shorter caller deadlines. The 256 MiB archive limit and verification checks still apply.
 - Use [chat invitations](../backbone/shared-nats-broker.md#invite-through-chat) to resolve a workspace and full name. `invite_prepare` requires a room and returns a preview. A connected host reports its own receipt. A native carrier uses `invite_send` once within ten minutes on that connection. The delivery window applies to the preview only. The JSON document grants no access.
 - `init` accepts `agent`, `profile` and optional `force`. An active profile constrains the target. `identity_set_operator` saves or clears that profile's operator. Sharing a Git email requires explicit consent.
