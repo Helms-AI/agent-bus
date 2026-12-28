@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"net"
 	"net/http"
 	"os"
 	"strings"
@@ -12,25 +13,6 @@ import (
 	buserr "github.com/Helms-AI/agent-bus/internal/errors"
 	"github.com/Helms-AI/agent-bus/internal/invitation"
 )
-
-type localGatewayCredentialIssuer struct{}
-
-func (localGatewayCredentialIssuer) IssueOperatorCredential(_ context.Context, req invitation.CredentialGrantRequest) (invitation.CredentialGrantResult, error) {
-	safeSub := strings.Map(func(r rune) rune {
-		if (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9') || r == '-' || r == '_' {
-			return r
-		}
-		return '-'
-	}, req.Principal.Subject)
-	if safeSub == "" {
-		safeSub = "operator"
-	}
-	return invitation.CredentialGrantResult{
-		ConnectionID:    "conn-" + safeSub,
-		OperatorAddress: "op-" + safeSub,
-		CredentialRef:   fmt.Sprintf("keychain://agent-bus/%s/%s", req.Namespace, safeSub),
-	}, nil
-}
 
 func cmdInviteGateway(ctx context.Context, rt *Runtime, flags ParsedFlags) error {
 	listen := flags.Str("listen")
@@ -69,6 +51,10 @@ func cmdInviteGateway(ctx context.Context, rt *Runtime, flags ParsedFlags) error
 		}
 	}
 
+	issuer, err := workshopIssuer(broker, rt.Env["AGENT_BUS_WORKSHOP_CA_PEM"], rt.Env["AGENT_BUS_WORKSHOP_GRANTS"])
+	if err != nil {
+		return buserr.New("bad_config", "configure scoped Workshop grants on the broker")
+	}
 	svc := invitation.NewTargetService(invitation.TargetServiceConfig{
 		BrokerEndpoint:   broker,
 		NATSWebSocketURL: flags.Str("nats-ws-url"),
@@ -77,10 +63,14 @@ func cmdInviteGateway(ctx context.Context, rt *Runtime, flags ParsedFlags) error
 		SupportedIssuers: []string{"ade", "https://github.com", "https://gitlab.com", "https://bitbucket.org"},
 		Verifier:         invitation.NewJWKSAttestationVerifier(fetcher, 5*time.Minute, nil),
 		Claims:           invitation.NewMemoryClaimStore(),
-		Issuer:           localGatewayCredentialIssuer{},
+		Issuer:           issuer,
 		DirectPolicy:     invitation.NewAllowlistDirectConnectPolicy(allowed...),
 	})
 
+	host, _, err := net.SplitHostPort(listen)
+	if err != nil || !net.ParseIP(host).IsLoopback() {
+		return buserr.New("bad_config", "bind the gateway to loopback behind HTTPS")
+	}
 	server := &http.Server{
 		Addr:              listen,
 		Handler:           invitation.NewTargetHTTPHandler(svc),

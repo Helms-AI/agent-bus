@@ -310,3 +310,11 @@ The following settings work when supplied directly to the relevant process. They
 - A custom `AGENT_BUS_INVITE_<NAME>_PASSWORD` requires explicit host passthrough.
 
 See also [Agent Bus Overview](../getting-started/overview.md), [Service Lifecycle, Setup & Security](../backbone/service-and-security.md), [Session Names, Operators & Shared Protocol](../protocol/session-and-protocol.md), and [Typed Protobuf v2 Wire Protocol](../protocol/wire-protocol-v2.md).
+
+### Workshop grants for a hosted gateway
+
+Bind the invitation gateway to loopback behind HTTPS. Restrict the proxy to the expected host, disable body and authorization logging, and limit requests. The gateway checks a signed, broker-specific identity proof on creation, redemption and direct connection. Only identities listed by the operator with `--allow-principal` may create invitations or connect directly. Treat this as an invitation administrator role. Other recipients require a matching claim.
+
+Use the server secret manager to supply `AGENT_BUS_WORKSHOP_GRANTS` as a JSON array of grants. Each entry binds a verified principal (issuer and immutable subject), namespace, explicit rooms and a dedicated NATS login and password. Scope that login on the broker to the same rooms and namespace. Never supply a shared broker credential. When using a private CA, supply its certificate as `AGENT_BUS_WORKSHOP_CA_PEM`. Clients enter no files. Revoke at the broker and remove the grant when access ends.
+
+Keep gateway responses private. They contain the operator login in a bootstrap envelope. Outstanding claims are bounded to 4,096 per gateway, expire and are held in memory. A gateway restart invalidates pending claims. A Workshop restart does not.

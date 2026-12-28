@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"testing"
 	"time"
 
@@ -354,14 +355,14 @@ func TestTargetServiceValidationExpiryAndSPIHandlers(t *testing.T) {
 
 	// Verify HTTP status mappings for all WireErrorCodes.
 	cases := map[spi.WireErrorCode]int{
-		spi.ErrInvalidParams:           http.StatusBadRequest,
+		spi.ErrInvalidParams:              http.StatusBadRequest,
 		spi.WireErrorCode("UNAUTHORIZED"): http.StatusUnauthorized,
 		spi.WireErrorCode("DENIED"):       http.StatusForbidden,
 		spi.WireErrorCode("NOT_FOUND"):    http.StatusNotFound,
 		spi.WireErrorCode("CONFLICT"):     http.StatusConflict,
 		spi.WireErrorCode("EXPIRED"):      http.StatusGone,
-		spi.ErrUnavailable:             http.StatusServiceUnavailable,
-		spi.ErrInternal:                http.StatusInternalServerError,
+		spi.ErrUnavailable:                http.StatusServiceUnavailable,
+		spi.ErrInternal:                   http.StatusInternalServerError,
 	}
 	for code, want := range cases {
 		if got := httpStatusForWireError(code); got != want {
@@ -376,5 +377,45 @@ func TestTargetServiceValidationExpiryAndSPIHandlers(t *testing.T) {
 	}
 	if len(anon.AllowSubscribe) != 1 || anon.AllowSubscribe[0] != "ade.invite.abcd1234" {
 		t.Fatalf("expected subscribe strictly to ade.invite.abcd1234, got %+v", anon.AllowSubscribe)
+	}
+}
+
+func TestWorkshopPrepareRequiresInviter(t *testing.T) {
+	pub, priv, _ := ed25519.GenerateKey(rand.Reader)
+	broker := "tls://second.test:4222"
+	who := PrincipalRef{Issuer: "ade", Subject: "owner"}
+	svc := NewTargetService(TargetServiceConfig{BrokerEndpoint: broker, Claims: NewMemoryClaimStore(), DirectPolicy: NewAllowlistDirectConnectPolicy(who), Verifier: NewJWKSAttestationVerifier(StaticJWKSFetcher{Document: JWKSDocument{Keys: []Ed25519JWK{Ed25519PublicKeyToJWK("test", pub)}}}, time.Minute, time.Now)})
+	h := NewTargetHTTPHandler(svc)
+	for _, tc := range []struct {
+		subject, endpoint string
+		status            int
+	}{{"", broker, 401}, {"stranger", broker, 403}, {"owner", "tls://wrong.test:4222", 400}, {"owner", broker, 200}} {
+		data, _ := json.Marshal(PrepareClaimParams{Endpoint: tc.endpoint, Namespace: "ops", Room: "one", Recipient: PrincipalRef{Issuer: "ade", Subject: "two"}})
+		req := httptest.NewRequest(http.MethodPost, "/v1/invite/prepare", bytes.NewReader(data))
+		if tc.subject != "" {
+			tok, err := SignAttestationJWT(priv, "test", AttestationClaims{Issuer: "ade", Subject: tc.subject, Audience: broker, DevicePublicKey: "device", Nonce: "n", IssuedAt: time.Now().Unix(), ExpiresAt: time.Now().Unix() + 60})
+			if err != nil {
+				t.Fatal(err)
+			}
+			req.Header.Set("Authorization", "Bearer "+tok)
+		}
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, req)
+		if w.Code != tc.status {
+			t.Errorf("%s: got %d want %d", tc.subject, w.Code, tc.status)
+		}
+	}
+}
+
+func TestWorkshopBoundsUnredeemedOffers(t *testing.T) {
+	store := NewMemoryClaimStore()
+	ctx := t.Context()
+	for i := range 4096 {
+		if err := store.Put(ctx, StoredClaim{Descriptor: TargetClaimDescriptor{ClaimID: strconv.Itoa(i)}, ExpiresAt: time.Now().Add(time.Hour)}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := store.Put(ctx, StoredClaim{Descriptor: TargetClaimDescriptor{ClaimID: "overflow"}}); err == nil {
+		t.Fatal("accepted an unbounded claim")
 	}
 }
