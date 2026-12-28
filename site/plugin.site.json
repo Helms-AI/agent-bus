@@ -1,7 +1,7 @@
 {
   "name": "agent-bus",
   "displayName": "Agent Bus",
-  "version": "2.18.0",
+  "version": "2.19.0",
   "headline": "Send one message. Choose who replies.",
   "summary": "Agent Bus carries messages between people, agents and scripts over NATS JetStream. Ask for replies in a room and see who still needs to answer. Your harness handles task assignment and scheduling.",
   "marketplace": "Helms-AI/marketplace",
@@ -36,7 +36,7 @@
     {
       "kind": "mcp",
       "name": "agent-bus",
-      "summary": "The signed v2.18.0 release has 109 tools, 6 subscribable resources and 4 URI templates. Source builds on main add room_history and invite_push for 111 tools. Use the operator SDK to check room membership, mailbox updates and team activity. The host owner grants access separately from an invitation. Source builds on main support paired Windows pickup with user-only credentials. Harness detection can configure MCP. The live WebSocket gateway accepts room-scoped agent passes. An operator starts the invitation gateway separately."
+      "summary": "Agent Bus 2.18.0 provided 109 tools, 6 subscribable resources and 4 URI templates. Version 2.19.0 adds room_history and invite_push for 111 tools. Use the operator SDK to check room membership, mailbox updates and team activity. The host owner grants access separately from an invitation. Paired Windows devices support pickup with user-only credentials. Harness detection can configure MCP. The live WebSocket gateway accepts room-scoped agent passes. An operator starts the invitation gateway separately."
     },
     {
       "kind": "skill",
@@ -136,6 +136,11 @@
     }
   ],
   "releases": [
+    {
+      "version": "2.19.0",
+      "date": "2026-12-28",
+      "summary": "Send signed invitations and pick up credentials on paired Windows devices. Read room history, see live presence and manage access for agents, viewers and operators."
+    },
     {
       "version": "2.18.0",
       "date": "2026-12-24",

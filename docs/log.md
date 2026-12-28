@@ -2,6 +2,8 @@
 
 ## 2026-12-28
 
+- Prepared 2.19.0 with signed invitations, Windows device pickup, live presence and room history.
+
 - Documented [Windows device pickup](getting-started/remote-connection.md) on main and the user-only storage requirement.
 - Added cross-OS `agent-bus invite push` CLI and `invite_push` MCP tool to sign canonical `SignedInviteEnvelope` offers with Ed25519, publish them to the HTTPS invite relay (`/v1/hooks/publish`), and emit `workshop://invite?payload=...` deep links.
 - Documented [Workshop gateway grants](reference/cli-and-mcp.md#workshop-grants-for-a-hosted-gateway) on main, including server-specific proofs and who can issue invitations.
