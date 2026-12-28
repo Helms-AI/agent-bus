@@ -40,7 +40,7 @@ Check the profile names, distinct roots and `routes: ["nats"]`. Keep diagnostics
 
 Keep `AGENT_BUS_INVITE_SERVER` set to the independently confirmed TLS address. Choose the credential path your host supports.
 
-- **Paired device** — After the owner [pairs this device](../backbone/shared-nats-broker.md#pair-a-remote-device), follow the one-use `invite pickup` step in the host guide. The gateway and Unix owner checks are required for this path.
+- **Paired device** — After the owner [pairs this device](../backbone/shared-nats-broker.md#pair-a-remote-device), follow the one-use `invite pickup` step in the host guide. On main, Windows also supports pickup with a user-only access control list. An existing shared credentials directory blocks pickup before the claim. Released v2.18.0 requires Unix owner checks.
 - **Secret manager** — Have it supply `AGENT_BUS_INVITE_PASSWORD` to the guest processes. Skip pickup. Keep credentials out of URLs, command lines, JSON and messages.
 
 Once the owner confirms access, run `prepare_guest --connect` in the same shell. It registers both identities and attempts to join the specified room. Compare the two public `device` fingerprints with the owner over an authenticated channel before sending. Keep private keys and exported bindings on the device.

@@ -133,3 +133,12 @@ jobs:
       - name: Check Console coverage at or above 80 percent for every metric
         if: ${{ !cancelled() }}
         run: node ../scripts/check-coverage.mts "$RUNNER_TEMP/ui-coverage/coverage-summary.json"
+
+  windows-pickup:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - run: go test ./internal/invitation -run '^TestWindowsPickup$' -count=1

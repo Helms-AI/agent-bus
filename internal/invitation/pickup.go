@@ -61,7 +61,7 @@ func Pickup(ctx context.Context, env map[string]string, opts CheckOptions) (Pick
 			"Keep the file private under the local Agent Bus configuration directory. Never paste its contents into chat.",
 			"Use invite_check with the same profile and trusted server. For another client, use a local secret manager to load the file into " + opts.PasswordEnv + " for that process only.",
 		}}
-	file, err := dir.OpenFile(scope.name, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
+	file, err := reserveCredential(dir, scope.name)
 	if errors.Is(err, os.ErrExist) {
 		value, readErr := storedValue(dir, scope.name)
 		clear(value)
@@ -82,7 +82,7 @@ func Pickup(ctx context.Context, env map[string]string, opts CheckOptions) (Pick
 		}
 	}()
 	info, err := file.Stat()
-	if err != nil || !privateCredential(info, false) {
+	if err != nil || !privateCredential(info, false) || !privateHandle(file, false) {
 		return PickupResult{}, badStorage
 	}
 	value, err := claim(ctx, scope, port)
