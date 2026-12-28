@@ -2,6 +2,7 @@
 
 ## 2026-12-28
 
+- Documented [Windows device pickup](getting-started/remote-connection.md) on main and the user-only storage requirement.
 - Documented [Workshop gateway grants](reference/cli-and-mcp.md#workshop-grants-for-a-hosted-gateway) on main, including server-specific proofs and who can issue invitations.
 
 ## 2026-12-26

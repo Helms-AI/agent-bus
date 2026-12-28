@@ -82,7 +82,7 @@ func Pickup(ctx context.Context, env map[string]string, opts CheckOptions) (Pick
 		}
 	}()
 	info, err := file.Stat()
-	if err != nil || !privateCredential(info, false) {
+	if err != nil || !privateCredential(info, false) || !privateHandle(file, false) {
 		return PickupResult{}, badStorage
 	}
 	value, err := claim(ctx, scope, port)

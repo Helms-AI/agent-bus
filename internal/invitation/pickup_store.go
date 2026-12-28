@@ -81,7 +81,7 @@ func openCredentials(env map[string]string, create bool) (*os.Root, error) {
 	}
 	defer base.Close()
 	if create {
-		if err := base.Mkdir("credentials", 0o700); err != nil && !errors.Is(err, os.ErrExist) {
+		if err := makeCredentials(base); err != nil && !errors.Is(err, os.ErrExist) {
 			return nil, badStorage
 		}
 	}
@@ -96,8 +96,14 @@ func openCredentials(env map[string]string, create bool) (*os.Root, error) {
 	if err != nil {
 		return nil, badStorage
 	}
+	handle, openErr := dir.Open(".")
+	if openErr != nil {
+		dir.Close()
+		return nil, badStorage
+	}
+	defer handle.Close()
 	current, err := dir.Stat(".")
-	if err != nil || !os.SameFile(info, current) || !privateCredential(current, true) {
+	if err != nil || !os.SameFile(info, current) || !privateCredential(current, true) || !privateHandle(handle, true) {
 		dir.Close()
 		return nil, badStorage
 	}
@@ -130,7 +136,7 @@ func storedValue(dir *os.Root, name string) ([]byte, error) {
 	}
 	defer f.Close()
 	current, err := f.Stat()
-	if err != nil || !os.SameFile(current, info) || !privateCredential(current, false) {
+	if err != nil || !os.SameFile(current, info) || !privateCredential(current, false) || !privateHandle(f, false) {
 		return nil, badStorage
 	}
 	value, err := io.ReadAll(io.LimitReader(f, maxPickupSize+1))
