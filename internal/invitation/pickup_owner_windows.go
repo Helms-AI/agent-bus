@@ -8,13 +8,50 @@ import (
 	"golang.org/x/sys/windows"
 )
 
-func makeCredentials(base *os.Root) error {
+func storageAttributes() (*windows.SecurityAttributes, error) {
 	user, err := windows.GetCurrentProcessToken().GetTokenUser()
 	if err != nil {
-		return err
+		return nil, err
 	}
 	sid := user.User.Sid.String()
 	sd, err := windows.SecurityDescriptorFromString("O:" + sid + "D:P(A;OICI;FA;;;" + sid + ")")
+	if err != nil {
+		return nil, err
+	}
+	attrs := windows.SecurityAttributes{SecurityDescriptor: sd}
+	attrs.Length = uint32(unsafe.Sizeof(attrs))
+	return &attrs, nil
+}
+
+func reserveCredential(dir *os.Root, name string) (*os.File, error) {
+	attrs, err := storageAttributes()
+	if err != nil {
+		return nil, err
+	}
+	path := filepath.Join(dir.Name(), name)
+	ptr, err := windows.UTF16PtrFromString(path)
+	if err != nil {
+		return nil, err
+	}
+	h, err := windows.CreateFile(ptr, windows.GENERIC_READ|windows.GENERIC_WRITE, windows.FILE_SHARE_READ, attrs, windows.CREATE_NEW, windows.FILE_ATTRIBUTE_NORMAL, 0)
+	if err == windows.ERROR_FILE_EXISTS || err == windows.ERROR_ALREADY_EXISTS {
+		return nil, os.ErrExist
+	}
+	if err != nil {
+		return nil, err
+	}
+	file := os.NewFile(uintptr(h), path)
+	actual, err := file.Stat()
+	expected, lookupErr := dir.Lstat(name)
+	if err != nil || lookupErr != nil || !os.SameFile(actual, expected) {
+		file.Close()
+		return nil, badStorage
+	}
+	return file, nil
+}
+
+func makeCredentials(base *os.Root) error {
+	attrs, err := storageAttributes()
 	if err != nil {
 		return err
 	}
@@ -22,9 +59,11 @@ func makeCredentials(base *os.Root) error {
 	if err != nil {
 		return err
 	}
-	attrs := windows.SecurityAttributes{SecurityDescriptor: sd}
-	attrs.Length = uint32(unsafe.Sizeof(attrs))
-	return windows.CreateDirectory(path, &attrs)
+	err = windows.CreateDirectory(path, attrs)
+	if err == windows.ERROR_ALREADY_EXISTS {
+		return os.ErrExist
+	}
+	return err
 }
 
 // Windows mode bits carry no ACL information. Check the open handle separately.
