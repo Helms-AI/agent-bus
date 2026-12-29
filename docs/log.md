@@ -1,5 +1,9 @@
 # Documentation Log
 
+## 2026-12-29
+
+- Updated the [verified installer](getting-started/first-exchange.md), [MCP catalog](reference/cli-and-mcp.md), SDK and Console examples for v2.19.0. Clarified Windows pickup, gateway roles, room replay and archive access.
+
 ## 2026-12-28
 
 - Prepared 2.19.0 with signed invitations, Windows device pickup, live presence and room history.

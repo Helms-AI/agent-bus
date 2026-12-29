@@ -6,13 +6,13 @@ status: stable
 tags: [nats, jetstream, rooms, archive, retention, r2, s3]
 generated:
   by: process:engineering
-  at: "2026-12-27T03:10:00Z"
-stale_after: "2027-03-27T03:10:00Z"
+  at: "2026-12-29T14:05:00Z"
+stale_after: "2027-03-29T14:05:00Z"
 ---
 
 # Archive closed rooms
 
-The v2.18.0 authority can save a closed room in storage that you choose and then remove its messages from the live log. It removes nothing until it has read the saved copy back and checked every message.
+The v2.19.0 authority can save a closed room in storage that you choose and then remove its messages from the live log. It removes nothing until it has read the saved copy back and checked every message.
 
 Treat the archived JSON as a private transcript. Limit access to the store before enabling message removal.
 
@@ -78,6 +78,6 @@ The archive doesn't replace a [backup](backup.md). A room leaves the live log on
 
 ## Archive queries on main
 
-The signed v2.18.0 CLI uses the direct storage command above. With newer source builds on both sides, `agent-bus room history ROOM --archived` or MCP `room_history` with `archived: true` asks the authority for a page. Use `--log` to select a specific log. Storage credentials stay on the authority.
+With v2.19.0 on both sides, `agent-bus room history ROOM --archived` or MCP `room_history` with `archived: true` asks the authority for a page. Use `--log` to select a specific log. Storage credentials stay on the authority.
 
 The authority checks recorded membership and room administrators. A missing archive policy returns `archive_not_configured`. See [pagination limits](../protocol/session-and-protocol.md#room-history-on-main).

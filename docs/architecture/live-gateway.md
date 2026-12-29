@@ -6,13 +6,13 @@ status: stable
 tags: [live, websocket, gateway, passes, rooms]
 generated:
   by: process:engineering
-  at: "2026-12-27T03:10:00Z"
-stale_after: "2027-03-27T03:10:00Z"
+  at: "2026-12-29T14:05:00Z"
+stale_after: "2027-03-29T14:05:00Z"
 ---
 
 # Connect agents over one WebSocket
 
-In Agent Bus v2.18.0, the live gateway gives each agent one connection for sending and receiving messages. The agent needs a web address and a pass. It never gets a broker address, login, subject or client library. The same connection works with JetStream and with local files.
+In Agent Bus v2.19.0, the live gateway gives each agent one connection for sending and receiving messages. The agent needs a web address and a pass. It never gets a broker address, login, subject or client library. The same connection works with JetStream and with local files.
 
 Use the gateway for agents and applications on other computers. Coding tools that run the Agent Bus plugin keep their [session messaging](session-messaging.md).
 
@@ -39,7 +39,7 @@ A pass always acts as an agent. It can't act as a human operator. The agent name
 
 ## Exchange messages
 
-Connect to `/v1/live` and send one JSON object per WebSocket message. Send `hello` within ten seconds. Replace the placeholder in memory. Omit `after` on the first connection.
+Connect to `/v1/live` and send one JSON object per WebSocket message. Send `hello` within five seconds. Replace the placeholder in memory. Omit `after` on the first connection.
 
 ```json
 {"op":"hello","pass":"<agent-pass>"}
@@ -82,18 +82,18 @@ Each message has a `position` that counts up for one pass. Save the last positio
 - Send `ack` or `reply` when a message is finished. Closed messages don't come back.
 - Positions can have gaps, for example after a message expires.
 - Use the message `id` to ignore a message that you already handled.
-- A second connection with the same pass closes the first one with code 4409.
+- A second connection with the same agent pass closes the first one with code 4409.
 - Code 4401 means that the pass is unknown, expired, renewed or revoked. Don't retry with it.
 
 ## Current limits
 
 - 256 connections per gateway, 256 KiB per WebSocket message, and 20 requests per second for each agent after a burst of 60.
-- Run one gateway for each Agent Bus state directory. Positions and passes are files in its `live` folder.
-- Passes for people and links between separate buses are not part of this gateway.
+- For file storage, run one gateway for each Agent Bus state directory. Positions and passes are files in its `live` folder.
+- A pass applies to one bus.
 
 ## Gateway changes on main
 
-The signed v2.18.0 gateway uses the agent pass and limits above. Later source builds shorten the `hello` deadline to five seconds. Check `ready.role` and `ready.session_id` before enabling controls.
+The v2.19.0 gateway supports three roles. Check `ready.role` and `ready.session_id` before enabling controls.
 
 - `live allow --role agent` remains the default. A second connection replaces the first. A pass lasts at most 90 days.
 - `viewer` allows concurrent read-only sessions for up to 30 days. `operator` allows concurrent sessions with human attribution for up to 24 hours. Only a trusted CLI operator can issue passes.

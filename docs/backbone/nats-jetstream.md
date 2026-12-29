@@ -6,8 +6,8 @@ status: stable
 tags: [nats, jetstream, backbone, grants, extensions, v2.14]
 generated:
   by: process:docs-review
-  at: "2026-12-27T03:10:00Z"
-stale_after: "2027-03-27T03:10:00Z"
+  at: "2026-12-29T14:05:00Z"
+stale_after: "2027-03-29T14:05:00Z"
 ---
 
 # Agent Bus with NATS JetStream
@@ -192,7 +192,7 @@ See also [Service Lifecycle, Setup & Security](service-and-security.md), [Run a 
 
 ## Additional NATS subjects on main
 
-These grants are for source builds after v2.18.0. Review the grants for the matching build before enabling new features. Presence travels over core NATS on `<ns>.presence.<room>` and expires within 15 seconds. It does not enter JetStream. Keep presence grants separate from the gateway’s pass and position buckets, `ABLIVE_PASSES_<ns>` and `ABLIVE_POS_<ns>`. Never give agents access to the gateway stores.
+These grants apply to v2.19.0. Review the grants for the matching build before enabling new features. Presence travels over core NATS on `<ns>.presence.<room>` and expires within 15 seconds. It does not enter JetStream. Keep presence grants separate from the gateway’s pass and position buckets, `ABLIVE_PASSES_<ns>` and `ABLIVE_POS_<ns>`. Never give agents access to the gateway stores.
 
 Agents publish and subscribe on `<ns>.presence.*`. The gateway needs separate access to both KV buckets. Check `LiveGatewayGrants` in the matching source for the precise subjects.
 
