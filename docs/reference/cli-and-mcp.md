@@ -6,8 +6,8 @@ status: stable
 tags: [reference, cli, mcp, tools, resources, commands, env, plain-english, spi, v2.19]
 generated:
   by: process:engineering
-  at: "2026-12-29T14:05:00Z"
-stale_after: "2027-03-29T14:05:00Z"
+  at: "2026-12-29T15:33:00Z"
+stale_after: "2027-03-29T15:33:00Z"
 ---
 
 # CLI, MCP & Slash Commands Reference
@@ -93,7 +93,7 @@ The latest page preserves delivery order within each route. For replicated messa
 | `enroll` | `key`, `request [--to A] [--adapters a,b] [--out FILE\|-] [--post] [--replace] [--approver-key HEX]`, `pending`, `approve <words> [--in FILE\|-] [--out FILE\|-] [--adapters a,b] [--role R] [--may-send ...]`, `approve --auto --in FILE\|- --authenticated-as <src>:<id> [--where W]`, `accept [--in FILE\|-] [--timeout SEC] [--approver-key HEX]`, `revoke <agent>`, `auto-status`, `auto --pause\|--resume`, `auto-release <agent>`, `auto-rule-template <agent> --identity <src>:<id> --adapters a,b`, `exec -- <cmd...>` |
 | `extension` | `list [name]`, `status [name]`, `supervisor`, `health [name]`, [`pack --source DIR --out NEW_DIR`](../architecture/extending.md#build-a-single-file-extension-in-its-own-repository) (also available as `extension_pack`), `install <owner/repo>[@vX.Y.Z] [--enable\|--disabled] [--mode M] [--rooms a,b] [--markers A,B] [--env-vars K1,K2]`, `installed`, `config <name> [--mode M] [--rooms a,b\|--clear-rooms] [--markers A,B\|--clear-markers] [--env-vars K1,K2\|--clear-env-vars]`, `upgrade <name\|repo[@tag]>`, `uninstall <name> [--purge-data]`, `enable <name>`, `disable <name>`, `restart <name>`, `unquarantine <name>`, `logs <name> [--lines N]`, `run [name] [--once] [--timeout SEC]`, `pause <name\|ALL>`, `resume <name\|ALL>`, `dlq list [name]`, `dlq replay <name> [id]`, `dlq purge <name>` |
 | `nats` | `serve [adapter] [--namespace NS] [--no-extensions]`, `provision [--namespace NS]`, `provision-mailbox <agent>`, [`archived-room <room> [--log LOG]`](../backbone/room-archive.md), [`backup`, `backups [--namespace NS]`, `backup-key FILE`, `restore --key FILE --into FOLDER [--snapshot NAME] [--namespace NS]`](../backbone/backup.md), `grants --role <agent\|authority\|extension\|mailbox\|directory\|reactions\|supervisor> [--namespace NS] [--agent A] [--inbox-prefix P] [--bucket B] [--bridge] [--write=false]` |
-| `host` | `--config FILE [--login USER --agents ID,ID] [--apply \| --serve \| --status]` or `--config FILE --as LOCAL_ID -- COMMAND ...`. See the [private host playbook](../backbone/shared-nats-broker.md#start-a-private-project-host). |
+| `host` | `--config FILE [--login USER [--agents ID,ID \| --add-agent ID]] [--apply \| --serve \| --status]` or `--config FILE --as LOCAL_ID -- COMMAND ...`. See the [private host playbook](../backbone/shared-nats-broker.md#start-a-private-project-host). |
 | `host pair` | `--config FILE --login USER --account ACCOUNT --device NAME --address IP [--pickup-port PORT] [--apply]` verifies a guest device. |
 | `host gateway` | `--config FILE [--pickup-port PORT]` starts the private Tailscale gateway. |
 | `invite gateway` | Local HTTP adapter for `ade/invite-target@1`. Options include `--listen HOST:PORT`, `--broker URL`, `--nats-ws-url URL`, `--tls-fingerprint VALUE`, `--jwks-file FILE` or `--jwks-url URL`, and repeatable `--allow-principal 'ISSUER\|SUBJECT'`. See the limits below. |

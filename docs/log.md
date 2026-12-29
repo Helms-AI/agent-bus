@@ -2,6 +2,8 @@
 
 ## 2026-12-29
 
+- Documented [adding one agent to an existing guest login](backbone/shared-nats-broker.md).
+
 - Updated the [verified installer](getting-started/first-exchange.md), [MCP catalog](reference/cli-and-mcp.md), SDK and Console examples for v2.19.0. Clarified Windows pickup, gateway roles, room replay and archive access.
 
 ## 2026-12-28

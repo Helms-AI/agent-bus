@@ -158,6 +158,34 @@ func TestPrivateHostActivation(t *testing.T) {
 	if bytes.Count(data, []byte(`"invited"`)) != 2 {
 		t.Fatal("remote identities were not both invited")
 	}
+	extend := []string{"--login", "visitor", "--add-agent", "assistant"}
+	if !bytes.Contains(run(true, extend...), []byte(`"planned"`)) {
+		t.Fatal("missing additive preview")
+	}
+	if g, err := cfg.Guest("visitor"); err != nil || !slices.Equal(g.Agents, guest.Agents) {
+		t.Fatal("preview changed binding")
+	}
+	for _, id := range []string{"observer-cli", "maintainer", "bad,id", ""} {
+		run(false, "--login", "visitor", "--add-agent", id, "--apply")
+	}
+	run(false, "--login", "missing", "--add-agent", "assistant", "--apply")
+	run(false, "--login", "visitor", "--agents", "bot", "--add-agent", "assistant")
+	ledger, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	extend = append(extend, "--apply")
+	run(true, extend...)
+	if !bytes.Contains(run(true, extend...), []byte(`"unchanged"`)) {
+		t.Fatal("additive retry changed binding")
+	}
+	if current, err := os.ReadFile(path); err != nil || !bytes.Equal(ledger, current) {
+		t.Fatal("adding a mailbox rotated login credentials")
+	}
+	data = run(true, "--as", "maintainer", "--", "invite", "status", "--room", cfg.Room, "--ids", "visitor,visitor-bot,assistant", "--json")
+	if bytes.Count(data, []byte(`"invited"`)) != 3 {
+		t.Fatal("missing invitation after extending paired guest")
+	}
 	run(true, "--as", "maintainer", "--", "send", "--to", cfg.Room, "--room", cfg.Room, "--marker", "PROGRESS", "--subject", "Check transport", "--body", "Hello", "--json")
 	var messages []struct {
 		Room, From, To string

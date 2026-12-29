@@ -17,9 +17,9 @@ import (
 )
 
 type options struct {
-	file, as, login, agents   string
-	apply, serve, status, dry bool
-	args                      []string
+	file, as, login, agents, addAgent string
+	apply, serve, status, dry         bool
+	args                              []string
 }
 
 // Status is the credential-free deployment state returned by CLI and MCP.
@@ -45,6 +45,7 @@ func parse(args []string) (options, error) {
 	f.StringVar(&o.file, "config", "", "descriptor")
 	f.StringVar(&o.login, "login", "", "remote human")
 	f.StringVar(&o.agents, "agents", "", "additional remote agents")
+	f.StringVar(&o.addAgent, "add-agent", "", "one new agent for an existing login")
 	f.StringVar(&o.as, "as", "", "local actor")
 	f.BoolVar(&o.apply, "apply", false, "commit")
 	f.BoolVar(&o.serve, "serve", false, "run server")
@@ -52,7 +53,12 @@ func parse(args []string) (options, error) {
 	f.BoolVar(&o.dry, "dry-run", false, "plan")
 	f.Bool("json", false, "machine-readable (default)")
 	if e := f.Parse(args); e != nil || o.file == "" {
-		return o, errors.New("usage: agent-bus host --config FILE [--login USER --agents IDS] [--apply | --serve | --status]")
+		return o, errors.New("usage: agent-bus host --config FILE [--login USER [--agents IDS | --add-agent ID]] [--apply | --serve | --status]")
+	}
+	seen := make(map[string]bool)
+	f.Visit(func(v *flag.Flag) { seen[v.Name] = true })
+	if seen["add-agent"] && (seen["agents"] || o.login == "" || !validName(o.addAgent)) {
+		return o, errors.New("add-agent requires an existing login and one valid agent")
 	}
 	o.args = f.Args()
 	modes := 0
@@ -79,6 +85,24 @@ func (c Config) plan(o options) (inventory, bool, error) {
 		return inventory{}, false, e
 	} else if _, e = s.passwords(); e != nil {
 		return inventory{}, false, e
+	}
+	if o.addAgent != "" {
+		if o.agents != "" {
+			return inventory{}, false, errors.New("ambiguous agent update")
+		}
+		for i := range s.Guests {
+			p := &s.Guests[i]
+			if p.Login != o.login {
+				continue
+			}
+			if slices.Contains(p.Agents, o.addAgent) {
+				return s, false, nil
+			}
+			p.Agents = append(p.Agents, o.addAgent)
+			slices.Sort(p.Agents[1:])
+			return s, true, s.validate()
+		}
+		return inventory{}, false, errors.New("add-agent requires an existing guest")
 	}
 	if o.login == "" {
 		return s, fresh, nil
@@ -237,10 +261,13 @@ func Run(ctx context.Context, args []string) error {
 
 // Only host-local operators can write this private directory. Requests are
 // declarative additions, never command lines or untrusted device metadata.
+const readyMarker = "ready:add-agent"
+
 type addition struct {
-	ID     string `json:"id"`
-	Login  string `json:"login"`
-	Agents string `json:"agents"`
+	AddAgent string `json:"add_agent,omitempty"`
+	ID       string `json:"id"`
+	Login    string `json:"login"`
+	Agents   string `json:"agents"`
 }
 type acknowledgement struct {
 	ID      string `json:"id"`
@@ -261,7 +288,14 @@ func (c Config) activateOnline(ctx context.Context, o options, _ inventory) erro
 	if !c.ready() {
 		return errors.New("host is starting or interrupted, check its local process")
 	}
-	req := addition{ID: rand.Text(), Login: o.login, Agents: o.agents}
+	// Older servers reject unknown request fields and would stop serving.
+	if o.addAgent != "" {
+		marker, err := privateRead(c.file(".serving", "ready"))
+		if err != nil || string(marker) != readyMarker {
+			return errors.New("upgrade the serving host before adding an agent")
+		}
+	}
+	req := addition{AddAgent: o.addAgent, ID: rand.Text(), Login: o.login, Agents: o.agents}
 	path := c.file(".serving", "add.json")
 	if _, e := os.Lstat(path); !os.IsNotExist(e) {
 		return errors.New("host has a pending activation")
@@ -306,7 +340,7 @@ func (c Config) serve(ctx context.Context, emit *json.Encoder) error {
 		return e
 	}
 	ready := c.file(".serving", "ready")
-	if e = replace(ready, []byte("ready")); e != nil {
+	if e = replace(ready, []byte(readyMarker)); e != nil {
 		return e
 	}
 	if e = emit.Encode(s.report("serving", true)); e != nil {
@@ -339,7 +373,7 @@ func (c Config) serve(ctx context.Context, emit *json.Encoder) error {
 			if e = os.Remove(path); e != nil {
 				return e
 			}
-			next, changed, e := c.plan(options{login: req.Login, agents: req.Agents})
+			next, changed, e := c.plan(options{login: req.Login, agents: req.Agents, addAgent: req.AddAgent})
 			if e == nil && changed {
 				if e = os.Remove(ready); e != nil {
 					return e
@@ -348,7 +382,7 @@ func (c Config) serve(ctx context.Context, emit *json.Encoder) error {
 				if h.server == nil {
 					return errors.New("host activation and recovery failed")
 				}
-				if writeErr := replace(ready, []byte("ready")); writeErr != nil {
+				if writeErr := replace(ready, []byte(readyMarker)); writeErr != nil {
 					return writeErr
 				}
 			}

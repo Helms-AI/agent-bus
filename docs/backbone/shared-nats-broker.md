@@ -6,8 +6,8 @@ status: stable
 tags: [nats, deployment, tls, docker, broker, playbook]
 generated:
   by: process:engineering
-  at: "2026-12-29T14:05:00Z"
-stale_after: "2027-03-29T14:05:00Z"
+  at: "2026-12-29T15:33:00Z"
+stale_after: "2027-03-29T15:33:00Z"
 ---
 
 # Run a Shared NATS Broker for Agent Bus
@@ -53,6 +53,8 @@ agent-bus host --config host.json --login guest --agents guest-dev
 agent-bus host --config host.json --login guest --agents guest-dev --apply
 agent-bus host --config host.json --as maintainer -- invite status --room development --ids guest,guest-dev
 ```
+
+To add one mailbox to an existing login, preview with `agent-bus host --config host.json --login guest --add-agent reviewer`. Repeat with `--apply` to reload the broker and invite only the new mailbox to the configured room. Clients briefly reconnect. The login keeps its existing credentials and agents. Retrying does not reissue an invitation. Upgrade the serving process first if it lacks this option. The original `--agents` option still refuses reassignment.
 
 For chat, launch a dedicated owner connection with `AGENT_BUS_HOST_INVITES=1 agent-bus host --config host.json --as maintainer -- mcp`. Check `host_status`, then preview `invite_provision` with `{"namespace":"example-project","room":"development","login":"guest","agents":["guest-dev"]}`. On approval, repeat with `confirm: true`. The result contains the exact JSON string for [private delivery](#invite-through-chat). Provisioning sends nothing. Ordinary agent sessions have no host controls. Binding a network interface and authorizing a device remain operator actions.
 

@@ -43,7 +43,7 @@ Protocol, Enrollment & Backbone:
   extension <list|status|health|pack|install|installed|upgrade|uninstall|enable|disable|config|supervisor|restart|unquarantine|logs|pause|resume|dlq|run>
   extension pack --source DIR --out NEW_DIR [--json]
   nats <serve|provision|provision-mailbox|grants>
-  host --config FILE [--login USER --agents IDS] [--apply | --serve | --status]
+  host --config FILE [--login USER [--agents IDS | --add-agent ID]] [--apply | --serve | --status]
   host --config FILE --as LOCAL_ID -- COMMAND ...
   host gateway --config FILE
   host pair --config FILE --login USER --account ACCOUNT --device NAME --address IP [--apply]
