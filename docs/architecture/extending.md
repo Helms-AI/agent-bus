@@ -6,13 +6,13 @@ status: stable
 tags: [extending, plugins, supervisor, webhooks, subprocess, wiretap, interceptors, v2.14]
 generated:
   by: process:website
-  at: "2026-12-25T14:02:00Z"
-stale_after: "2027-03-25T14:02:00Z"
+  at: "2026-12-29T14:05:00Z"
+stale_after: "2027-03-29T14:05:00Z"
 ---
 
 # Extending `agent-bus`
 
-Start with the [runnable integration examples](developer-integrations.md) for Agent Bus v2.18.0. For a read-only view of message traffic, use a wiretap. To forward events to a service, use a webhook or a subprocess worker. To build a two-way bridge, choose a worker that supports both replication and inbound messages.
+Start with the [runnable integration examples](developer-integrations.md) for Agent Bus v2.19.0. For a read-only view of message traffic, use a wiretap. To forward events to a service, use a webhook or a subprocess worker. To build a two-way bridge, choose a worker that supports both replication and inbound messages.
 
 ---
 

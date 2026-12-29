@@ -6,8 +6,8 @@ status: stable
 tags: [protocol, storage, permissions, posix, jetstream, acl]
 generated:
   by: antigravity/2.3.5
-  at: "2026-12-27T03:10:00Z"
-stale_after: "2027-03-27T03:10:00Z"
+  at: "2026-12-29T14:05:00Z"
+stale_after: "2027-03-29T14:05:00Z"
 ---
 
 # Shared Protocol Storage
@@ -56,7 +56,7 @@ Important least-privilege details:
 
 ## 3. Two-Phase Atomic Spend Storage (`SpendStore`)
 
-In source builds after v2.18.0, one-time enrollment requests, signed grants, and onboarding gateway pickups use a two-phase atomic spend store (`SpendStore`: `ClaimOnce` → `Finalize` / `Abort`) so concurrent redemption attempts cannot double-spend a token:
+In v2.19.0, one-time enrollment requests, signed grants, and onboarding gateway pickups use a two-phase atomic spend store (`SpendStore`: `ClaimOnce` → `Finalize` / `Abort`) so concurrent redemption attempts cannot double-spend a token:
 
 - **Local filesystem (`FileSpendStore`):** Uses POSIX `O_EXCL` (`0600`) on `<dir>/<sha256>.claim` during `ClaimOnce` and `<dir>/<sha256>.spent` during `Finalize`. Under `N` concurrent attempts for the same token, strictly `1` succeeds and `N-1` fail deterministically with `already_spent`. `Abort` releases an unfinalized `.claim` on transient failure without ever clearing a finalized `.spent` record.
 - **NATS JetStream KV (`KVSpendStore`):** Uses atomic `kv.Create` (`spend.<sha256>`) to claim a token once, `kv.Update(..., receipt.Revision)` CAS to finalize `claimed -> spent`, and CAS-guarded `kv.Delete(..., LastRevision)` on `Abort`.
