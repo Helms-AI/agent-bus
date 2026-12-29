@@ -97,8 +97,18 @@ func (h *controller) commit(ctx context.Context, next inventory) error {
 	}
 	next.generate(pass)
 	var invite []string
-	for _, g := range next.Guests[len(previous.Guests):] {
-		invite = append(invite, g.Agents...)
+	known := make(map[string]bool)
+	for _, g := range previous.Guests {
+		for _, id := range g.Agents {
+			known[id] = true
+		}
+	}
+	for _, g := range next.Guests {
+		for _, id := range g.Agents {
+			if !known[id] {
+				invite = append(invite, id)
+			}
+		}
 	}
 	online := h.server != nil
 	h.close()

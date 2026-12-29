@@ -1,5 +1,9 @@
 # Documentation Log
 
+## 2026-12-29
+
+- Documented [adding one agent to an existing guest login](backbone/shared-nats-broker.md).
+
 ## 2026-12-28
 
 - Prepared 2.19.0 with signed invitations, Windows device pickup, live presence and room history.
