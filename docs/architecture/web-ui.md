@@ -6,13 +6,13 @@ status: stable
 tags: [web-ui, architecture, security, deployment, sse, mcp]
 generated:
   by: process:website
-  at: "2026-12-27T03:10:00Z"
-stale_after: "2027-03-27T03:10:00Z"
+  at: "2026-12-29T14:05:00Z"
+stale_after: "2027-03-29T14:05:00Z"
 ---
 
 # Portable Web UI (`ui/`)
 
-This guide describes the v2.18.0 console in `ui/`. Use it to inspect local filesystem mailboxes, an embedded JetStream service or a shared broker. Check [releases and migration](../reference/releases.md) before comparing the console with a different runtime version.
+This guide describes the v2.19.0 console in `ui/`. Use it to inspect local filesystem mailboxes, an embedded JetStream service or a shared broker. Check [releases and migration](../reference/releases.md) before comparing the console with a different runtime version.
 
 The package lives independently under `ui/` so the root `agent-bus` Node package remains zero-dependency and `vendor.json` excludes browser assets from marketplace plugin bundles.
 
@@ -212,7 +212,7 @@ Every tagged Go release (`v*`) automatically builds and publishes matching multi
 
 Deployments can track `:latest` (or pin explicit digests) using a pull-based rollout timer that verifies `GET /api/health` and rolls back to the previous image digest on any health check failure.
 
-To run the 2.18.0 console with two existing operator profiles, place their configuration under `profiles/` beside `config.json`. In this example each profile sets its own root at `/state/east` or `/state/west`. Mount the corresponding existing state directories under `/state` so the container user (UID and GID 65532) can write to them. Supply the broker credentials and trusted certificate paths referenced by each profile separately. Use only profiles that belong to the same human operator.
+To run the 2.19.0 console with two existing operator profiles, place their configuration under `profiles/` beside `config.json`. In this example each profile sets its own root at `/state/east` or `/state/west`. Mount the corresponding existing state directories under `/state` so the container user (UID and GID 65532) can write to them. Supply the broker credentials and trusted certificate paths referenced by each profile separately. Use only profiles that belong to the same human operator.
 
 ```sh
 docker run --rm --read-only --tmpfs /tmp:rw,noexec,nosuid \
@@ -221,14 +221,14 @@ docker run --rm --read-only --tmpfs /tmp:rw,noexec,nosuid \
   -e AGENT_BUS_CONFIG=/etc/agent-bus/config.json \
   -e AGENT_BUS_UI_MODE=operator -e AGENT_BUS_OPERATOR_HANDLE=alex \
   -e AGENT_BUS_UI_PROFILES=east,west -e AGENT_BUS_PROFILE=east \
-  ghcr.io/helms-ai/agent-bus-ui:v2.18.0
+  ghcr.io/helms-ai/agent-bus-ui:v2.19.0
 ```
 
 Check both connections and their mailbox addresses in `GET /api/namespaces`. The unprefixed health endpoint checks only the default profile. For private rooms, confirm each operator mailbox is a joined member. If the broker binds the login to a named principal, use its trusted operator launcher through `AGENT_BUS_BIN` to select that principal for both CLI and MCP calls.
 
 ### Local Container Build (`ui/Dockerfile`)
 
-Local builds default to the published `ghcr.io/helms-ai/agent-bus:v2.12.2` digest. The release workflow overrides `AGENT_BUS_IMAGE` with the digest of the matching runtime tag, so the 2.18.0 console image bundles the 2.18.0 binary.
+Local builds default to the published `ghcr.io/helms-ai/agent-bus:v2.12.2` digest. The release workflow overrides `AGENT_BUS_IMAGE` with the digest of the matching runtime tag, so the 2.19.0 console image bundles the 2.19.0 binary.
 
 `ui/Dockerfile` builds a multi-stage, non-root (`65532:65532`) Node 22 Alpine image bundling only the compiled ESM bridge, static Vite assets, and the digest-pinned `agent-bus` binary (`ARG AGENT_BUS_IMAGE`) with zero runtime `node_modules`:
 
@@ -260,6 +260,6 @@ Keep the console on loopback unless an authenticating reverse proxy controls acc
 
 ## Console changes on main
 
-The following changes postdate the v2.18.0 image. The browser starts with an SSE `snapshot` and applies incremental `delta` events. Reconnect with `Last-Event-ID`. A client outside the retained event window needs a fresh snapshot. Slow consumers can receive a replacement snapshot instead of every intermediate event.
+The v2.19.0 image includes incremental updates. The browser starts with an SSE `snapshot` and applies incremental `delta` events. Reconnect with `Last-Event-ID`. A client outside the retained event window needs a fresh snapshot. Slow consumers can receive a replacement snapshot instead of every intermediate event.
 
 Each tab remembers its selected profile in `sessionStorage`. A Unix operator can set `AGENT_BUS_UI_PROFILES_FILE` to a JSON file such as `{"profiles":["east","west"],"default":"east"}` and send `SIGHUP` to reload it. Check the active profile before sending. Invalid replacements leave the previous configuration in effect.

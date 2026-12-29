@@ -1,9 +1,9 @@
 ---
 type: Reference
 title: CLI, MCP & Slash Commands Reference
-description: Agent Bus v2.18.0 CLI commands, exit codes, 109 released MCP tools, 6 subscribable resources, 4 URI templates, slash commands and environment settings.
+description: Agent Bus v2.19.0 CLI commands, exit codes, 111 released MCP tools, 6 subscribable resources, 4 URI templates, slash commands and environment settings.
 status: stable
-tags: [reference, cli, mcp, tools, resources, commands, env, plain-english, spi, v2.18]
+tags: [reference, cli, mcp, tools, resources, commands, env, plain-english, spi, v2.19]
 generated:
   by: process:engineering
   at: "2026-12-29T15:33:00Z"
@@ -12,7 +12,7 @@ stale_after: "2027-03-29T15:33:00Z"
 
 # CLI, MCP & Slash Commands Reference
 
-This reference covers the [v2.18.0 Go binary](https://github.com/Helms-AI/agent-bus/releases/tag/v2.18.0) and the **9 harness slash commands** in `plugins/agent-bus/commands/`. Start with [a local question and reply](../getting-started/first-exchange.md). Check `agent-bus --version --json` in your shell and `tools/list` on the connected MCP server. A harness may use a different executable.
+This reference covers the [v2.19.0 Go binary](https://github.com/Helms-AI/agent-bus/releases/tag/v2.19.0) and the **9 harness slash commands** in `plugins/agent-bus/commands/`. Start with [a local question and reply](../getting-started/first-exchange.md). Check `agent-bus --version --json` in your shell and `tools/list` on the connected MCP server. A harness may use a different executable.
 
 ## Automatic read receipts
 
@@ -100,12 +100,13 @@ The latest page preserves delivery order within each route. For replicated messa
 | `invite accept` | `--in FILE [--config PATH] --trust-server tls://HOST:PORT --login USER --agent ID --name NAME [--namespace NS] [--room ROOM] [--person-profile NAME] [--agent-profile NAME] [--peers ID,ID] [--ca-file PEM] [--password-env NAME] [--connect]`. Offline by default. Confirm the namespace and invited room to connect both identities. |
 | `invite pickup` | `--profile NAME [--config PATH] --trust-server tls://HOST:PORT --password-env NAME` redeems one approved device claim into private local storage. |
 | `invite status` | `--room ROOM --ids ID,ID [--profile NAME] [--config PATH] [--no-register] [--json]` reports registration and membership separately. |
+| `invite push` | `--to PRINCIPAL --server tls://HOST:PORT --namespace NAME [--room ROOM]` sends a signed offer. Add `--dry-run --json` to check the signed offer before publishing. Confirm `preflight_verified: true`, `dry_run: true` and `delivered: false`. Keep the deep link private. The offer grants no access. |
 | `invite create` | `--server tls://HOST:PORT --out FILE [--namespace NS] [--room ROOM]` writes a new, credential-free JSON file. The default namespace is `bus`. |
 | `invite join` | `--in FILE [--config PATH] --profile NEW --trust-server tls://HOST:PORT --login USER --password-env NAME [--agent ID] [--peers ID,ID] [--ca-file PEM]` creates an isolated local profile offline. The agent ID defaults to the login. |
 
 Verify the exact TLS address and peer names independently. In `--peers`, each entry may pin a device as `ID=DEVICE_SHA256`. Use the `device` field from `identity ensure --json`. Unpinned names rely on broker grants. The invitation cannot supply credentials, trust settings, paths or peer IDs. Each agent still needs a provisioned mailbox, broker grants and room access. See [Invite a person and their agents](../backbone/shared-nats-broker.md#invite-a-person-and-their-agents).
 
-**Invitation gateway limits in v2.18.0.** `invite gateway` is CLI-only. Keep it on loopback. An MCP client should check `tools/list` before offering an action. This integration serves discovery, claim redemption and direct connection over plain HTTP. It verifies signed identity attestations against a JSON Web Key Set. A local file takes precedence over the key URL. The CLI keeps claims in memory and returns a credential reference without provisioning a broker account. For a private deployment, follow the [remote TLS guide](../getting-started/remote-connection.md).
+**Invitation gateway limits in v2.19.0.** `invite gateway` is CLI-only. Keep it on loopback. An MCP client should check `tools/list` before offering an action. This integration serves discovery, claim redemption and direct connection over plain HTTP. It verifies signed identity attestations against a JSON Web Key Set. A local file takes precedence over the key URL. The CLI keeps claims in memory. A [Workshop grant](#workshop-grants-for-a-hosted-gateway) can deliver a dedicated login that the operator has already provisioned. Protect the response as a credential. For a private deployment, follow the [remote TLS guide](../getting-started/remote-connection.md).
 
 **Gateway guidance since v2.17.0.** In v2.16.0, the `operator_handoff` schema omits `invite gateway`. After [the MCP update](https://github.com/Helms-AI/agent-bus/pull/123), check the `operation` enum in `tools/list`. If it includes `invite gateway`, call `operator_handoff` with `{"operation":"invite gateway"}`. The response includes usage, prerequisites and `executed: false`. The operator still starts the gateway in a separate process on the broker host.
 
@@ -134,9 +135,9 @@ Since v2.17.0 the discovery document advertises [subscribe-only anonymous WebSoc
 
 ### Additional CLI options on main
 
-These additions require a source build after v2.18.0. Use the released syntax above with the signed binary.
+These options ship in v2.19.0. Check the authority version before requesting history or replay.
 
-| Command | Source-only options |
+| Command | Options in v2.19.0 |
 | --- | --- |
 | `room` | `history <room> [--archived] [--log ID] [--before-seq N \| --after-seq N] [--limit N]`, `join <room> --replay-last N`. Create or update a room with `--replay-on-join N`. See [room history](../protocol/session-and-protocol.md#room-history-on-main). |
 | `live` | `migrate --to nats`. Add `--role` and `--proxy-subject` to `allow`, or `--trust-proxy-cidr` and `--proxy-user-header` to `serve`. Select the pass store with `--store`. See [gateway changes](../architecture/live-gateway.md#gateway-changes-on-main). |
@@ -177,21 +178,20 @@ Discover the connected server’s URIs with `resources/list`. Subscribe with `re
 
 ### Complete Live MCP Tool Catalog (111 Tools)
 
-**Installed and source versions.** v2.18.0 exposes 109 tools. The source build on `main` adds `room_history` and `invite_push` for a total of 111 live tools. Check the connected server before requesting history, replay, or relay invite pushes. The release manifest below describes the installed tools.
+**Installed tools.** v2.19.0 exposes 111 tools, including `room_history` and `invite_push`. Check `tools/list` before using either with an older server.
 
 Run `agent-bus mcp` over stdio. After initialization, use `tools/list` to discover the input schema for each `tools/call`. Check both JSON-RPC errors and `result.isError` before reading the tool result. The Go server validates inputs against each tool’s schema. Several CLI commands share one tool. Some operations require a human in a trusted terminal.
 
-For offline tooling, read the [OperationSpec 1.0.0 manifest](https://github.com/Helms-AI/agent-bus/blob/v2.18.0/operations.spec.json). Use each operation’s `mcp.name`, `inputSchema` and `policy`. The generated `cli.path` is a label. Check the CLI tables above before building a shell command. For example, `room_roster` is available through MCP only.
+For offline tooling, read the [OperationSpec 1.0.0 manifest](https://github.com/Helms-AI/agent-bus/blob/v2.19.0/operations.spec.json). Use each operation’s `mcp.name`, `inputSchema` and `policy`. The generated `cli.path` is a label. Check the CLI tables above before building a shell command. For example, `room_roster` is available through MCP only.
 
 | Category | Tools in `internal/mcp` |
 | --- | --- |
 | **Identity & Operator (9)** | `identity_ensure`, `identity_set_operator`, `identity_set_presence`, `identity_set_activity`, `identity_list`, `identity_lookup`, `identity_rename`, `identity_join`, `identity_takeover` |
 | **Messaging, Threads & Reactions (17)** | `send`, `reply` (preserves `thread` and `reply_to`, accepts `refs`), `message_operator` (direct message to a verified operator by exact mailbox address), `react` (Slack-style emoji reaction), `unreact`, `reactions` (read-only aggregated summary), `inbox`, `ack`, `wait` (120s max/call with auto lease renewal), `requests`, `threads`, `timeouts`, `retry`, `retry_acks`, `compact` (`apply: false` dry-run default), `adapter_pause` (adapter or `ALL`, session-scoped), `adapter_resume` (adapter or `ALL`, session-scoped) |
-| **Remote invitations (10)** | `invite_provision`, `invite_accept`, `invite_pickup`, `invite_status`, `invite_create`, `invite_inspect`, `invite_prepare`, `invite_send`, `invite_join`, `invite_check` |
+| **Remote invitations (11)** | `invite_push`, `invite_provision`, `invite_accept`, `invite_pickup`, `invite_status`, `invite_create`, `invite_inspect`, `invite_prepare`, `invite_send`, `invite_join`, `invite_check` |
 | **Local setup and provider registry (6)** | `host_status`, `version`, `init`, `spi_status`, `spi_register`, `spi_unregister` |
 | **Operator guidance (1)** | `operator_handoff` |
-| **Source only (2)** | `room_history`, `invite_push` (absent from v2.18.0) |
-| **Rooms (13)** | `room_list`, `room_create`, `room_show`, `room_update`, `room_invite`, `room_join`, `room_members`, `room_roster`, `room_invite_candidates`, `room_viewers`, `room_leave`, `room_archive`, `room_sync` |
+| **Rooms (14)** | `room_history`, `room_list`, `room_create`, `room_show`, `room_update`, `room_invite`, `room_join`, `room_members`, `room_roster`, `room_invite_candidates`, `room_viewers`, `room_leave`, `room_archive`, `room_sync` |
 | **Records (1)** | `records` (`action`: `list` \| `next` \| `claim` \| `show` \| `done` \| `skip` \| `fail`) |
 | **Protocol Governance (12)** | `protocol_show`, `protocol_reload`, `protocol_versions`, `protocol_export`, `protocol_init`, `protocol_status`, `protocol_compile`, `protocol_validate`, `protocol_publish`, `protocol_switch`, `protocol_rollback`, `protocol_resume` |
 | **Setup, Service, Config & Updates (11)** | `status`, `doctor`, `config_explain`, `setup_status`, `setup_configure` *(Bootstrap Mode exposes `setup_status` + `setup_install`)*, `service_status`, `service_control`, `service_logs`, `update_status`, `update_check`, `update_apply` |
@@ -203,12 +203,12 @@ Before installation the bootstrap server provides `setup_status` and `setup_inst
 
 ### Live gateway and NATS operator guidance
 
-In v2.18.0, pass an exact operation name to `operator_handoff`, for example `{"operation":"nats backup"}`. The result contains usage, prerequisites and `executed: false`. The operator runs the command separately. Keep passes, keys and message contents out of MCP arguments.
+In v2.19.0, pass an exact operation name to `operator_handoff`, for example `{"operation":"nats backup"}`. The result contains usage, prerequisites and `executed: false`. The operator runs the command separately. Keep passes, keys and message contents out of MCP arguments.
 
 | Operator operation | What the operator does |
 | --- | --- |
 | `live allow` | Issue a [room-scoped agent pass](../architecture/live-gateway.md). |
-| `live migrate` | Source only. Move local passes and positions into JetStream KV. |
+| `live migrate` | Move local passes and positions into JetStream KV. |
 | `live list` | Check pass IDs and expiry times. |
 | `live renew` | Replace a pass and disconnect the old session. |
 | `live revoke` | End access for a pass. |
@@ -256,7 +256,7 @@ A field that is present but `null` means unknown. A field that is absent means t
 
 ### Private invitations and operator controls
 
-- [Set up a private host](../backbone/shared-nats-broker.md#start-a-private-project-host) with `host_status` and `invite_provision`. Device authorization stays with the operator. Guests use `invite_accept` and `invite_pickup`. Check both mailbox IDs with `invite_status`. On `main`, `agent-bus invite push` and MCP `invite_push` sign a credential-free `SignedInviteEnvelope` with Ed25519, publish it to the HTTPS invite relay (`/v1/hooks/publish`), and return a `workshop://invite?payload=...` deep link from any OS.
+- [Set up a private host](../backbone/shared-nats-broker.md#start-a-private-project-host) with `host_status` and `invite_provision`. Device authorization stays with the operator. Guests use `invite_accept` and `invite_pickup`. Check both mailbox IDs with `invite_status`. In v2.19.0, `agent-bus invite push` and MCP `invite_push` sign a credential-free `SignedInviteEnvelope` with Ed25519, publish it to the HTTPS invite relay (`/v1/hooks/publish`), and return a `workshop://invite?payload=...` deep link from any OS.
 - The updater allows 30 seconds per metadata, signature or checksum request and five minutes for the platform archive, subject to shorter caller deadlines. The 256 MiB archive limit and verification checks still apply.
 - Use [chat invitations](../backbone/shared-nats-broker.md#invite-through-chat) to resolve a workspace and full name. `invite_prepare` requires a room and returns a preview. A connected host reports its own receipt. A native carrier uses `invite_send` once within ten minutes on that connection. The delivery window applies to the preview only. The JSON document grants no access.
 - `init` accepts `agent`, `profile` and optional `force`. An active profile constrains the target. `identity_set_operator` saves or clears that profile's operator. Sharing a Git email requires explicit consent.

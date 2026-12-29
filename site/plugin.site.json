@@ -36,7 +36,7 @@
     {
       "kind": "mcp",
       "name": "agent-bus",
-      "summary": "Agent Bus 2.18.0 provided 109 tools, 6 subscribable resources and 4 URI templates. Version 2.19.0 adds room_history and invite_push for 111 tools. Use the operator SDK to check room membership, mailbox updates and team activity. The host owner grants access separately from an invitation. Host operators can use --add-agent to invite one more mailbox on a paired login. Paired Windows devices support pickup with user-only credentials. Harness detection can configure MCP. The live WebSocket gateway accepts room-scoped agent passes. An operator starts the invitation gateway separately."
+      "summary": "Agent Bus 2.19.0 provides 111 tools, 6 subscribable resources and 4 URI templates. Check tools/list for room_history and invite_push. Use the operator SDK to check room membership, mailbox updates and team activity. The host owner grants access separately from an invitation. Host operators can use --add-agent to invite one more mailbox on a paired login. Paired Windows devices support pickup with user-only credentials. Harness detection can configure MCP. The live WebSocket gateway accepts room-scoped agent passes. An operator starts the invitation gateway separately."
     },
     {
       "kind": "skill",

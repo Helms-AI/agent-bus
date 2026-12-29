@@ -64,6 +64,16 @@ describe('public interface parity', () => {
 
   const release = process.env.DOCS_RELEASE_TAG;
   if (release) {
+    it('pins the gateway, deployment and runtime guides to the published binary', () => {
+      for (const page of [
+        'architecture/live-gateway', 'architecture/go-runtime-rfc', 'backbone/service-and-security',
+        'backbone/shared-nats-broker', 'backbone/room-archive', 'backbone/backup',
+      ]) {
+        const guide = readFileSync(`../docs/${page}.md`, 'utf8');
+        expect(guide.match(/\bv\d+\.\d+\.\d+\b/)?.[0], page).toBe(release);
+      }
+    });
+
     it('matches the installed MCP catalog to the signed release tag, excluding source-only tools', () => {
       expect(release).toMatch(/^v\d+\.\d+\.\d+$/);
       const raw = execFileSync('git', ['show', release + ':operations.spec.json'], { cwd: '..', encoding: 'utf8' });
@@ -155,9 +165,9 @@ describe('public interface parity', () => {
     if (!totals) throw new Error('Missing MCP catalog counts');
     const [, toolCount, resources, templates] = totals;
     const summary = site.capabilities.find(({ kind }) => kind === 'mcp')?.summary;
-    const source = reference.match(/(\d+) live tools/);
+    const source = reference.match(/Complete Live MCP Tool Catalog \((\d+) Tools\)/);
     if (!source) throw new Error('Missing source catalog count');
-    expect(summary).toContain(`for ${source[1]} tools`);
+    expect(summary).toContain(`${source[1]} tools`);
     expect(summary).toContain(`${toolCount} tools, ${resources} subscribable resources and ${templates} URI templates`);
   });
 
