@@ -66,7 +66,12 @@ func workshopIssuer(broker, ca, source string) (localGatewayCredentialIssuer, er
 	}
 	return localGatewayCredentialIssuer{broker, ca, table}, nil
 }
-func (g localGatewayCredentialIssuer) IssueOperatorCredential(_ context.Context, req invitation.CredentialGrantRequest) (invitation.CredentialGrantResult, error) {
+func (g localGatewayCredentialIssuer) IssueOperatorCredential(ctx context.Context, req invitation.CredentialGrantRequest) (invitation.CredentialGrantResult, error) {
+	return g.LookupOperatorCredential(ctx, req, "conn-"+rand.Text())
+}
+
+// LookupOperatorCredential only reads the currently configured mailbox grant.
+func (g localGatewayCredentialIssuer) LookupOperatorCredential(_ context.Context, req invitation.CredentialGrantRequest, connectionID string) (invitation.CredentialGrantResult, error) {
 	var empty invitation.CredentialGrantResult
 	entry, ok := g.grants[grantScope{req.Principal.CanonicalKey(), req.Namespace, req.Room}]
 	if !ok || req.DevicePublicKey == "" || req.ProjectScope == "" {
@@ -76,5 +81,5 @@ func (g localGatewayCredentialIssuer) IssueOperatorCredential(_ context.Context,
 	if err != nil {
 		return empty, errWorkshopGrant
 	}
-	return invitation.CredentialGrantResult{ConnectionID: "conn-" + rand.Text(), OperatorAddress: entry.Login, CredentialRef: "ade-bootstrap:" + base64.StdEncoding.EncodeToString(data)}, nil
+	return invitation.CredentialGrantResult{ConnectionID: connectionID, OperatorAddress: entry.Login, CredentialRef: "ade-bootstrap:" + base64.StdEncoding.EncodeToString(data)}, nil
 }

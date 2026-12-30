@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/ed25519"
 	"crypto/rand"
+	"crypto/sha256"
 	"crypto/tls"
 	"crypto/x509"
 	"encoding/base64"
@@ -155,10 +156,30 @@ func restartAndRedeem(t *testing.T, broker, ca, password, issuer string) worksho
 		}
 		post(url+"/v1/invite/redeem", string(request), "", 403)
 	}
+	token := fmt.Sprintf("%x", sha256.Sum256([]byte(rand.Text())))
+	recoverBody := func(subject, project, secret string) string {
+		return fmt.Sprintf(`{"claim":%s,"attestation":{"token":%q},"projectScope":%q,"recoveryToken":%q}`, claim, proof(subject), project, secret)
+	}
+	post(url+"/v1/invite/recover", recoverBody("member", "local", token), "", 403)
+	body = strings.TrimSuffix(body, "}") + fmt.Sprintf(`,"recoveryDigest":"%x"}`, sha256.Sum256([]byte(token)))
 	response := post(url+"/v1/invite/redeem", body, "", 200)
 	stop()
 	url, stop = start(issuer + "|owner")
 	post(url+"/v1/invite/redeem", body, "", 409)
+	post(url+"/v1/invite/recover", recoverBody("member", "other", token), "", 403)
+	post(url+"/v1/invite/recover", recoverBody("other", "local", token), "", 403)
+	post(url+"/v1/invite/recover", recoverBody("member", "local", strings.Repeat("0", 64)), "", 403)
+	if !bytes.Equal(response, post(url+"/v1/invite/recover", recoverBody("member", "local", token), "", 200)) {
+		t.Fatal("recovery changed the original grant or connection")
+	}
+	stop()
+	url, stop = start(issuer + "|other")
+	post(url+"/v1/invite/recover", recoverBody("member", "local", token), "", 404)
+	stop()
+	// A changed password for the same login must not leak through a spent receipt.
+	rt.Env["AGENT_BUS_WORKSHOP_GRANTS"] = string(grants)
+	url, stop = start(issuer + "|owner")
+	post(url+"/v1/invite/recover", recoverBody("member", "local", token), "", 403)
 	stop()
 	var connection invitation.BoundInvitationConnection
 	if json.Unmarshal(response, &connection) != nil || connection.Endpoint != broker || connection.Room != "review" || connection.ProjectScope != "local" {

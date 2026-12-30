@@ -402,6 +402,16 @@ func (s *TargetService) prepareClaim(ctx context.Context, params PrepareClaimPar
 
 // RedeemClaim verifies the JWKS attestation, atomically consumes the one-use claim, and issues scoped operator credentials.
 func (s *TargetService) RedeemClaim(ctx context.Context, params RedeemClaimParams) (BoundInvitationConnection, *spi.WireError) {
+	return s.deliverClaim(ctx, deliveryParams{RedeemClaimParams: params}, false)
+}
+
+type deliveryParams struct {
+	RedeemClaimParams
+	RecoveryDigest string `json:"recoveryDigest,omitempty"`
+	RecoveryToken  string `json:"recoveryToken,omitempty"`
+}
+
+func (s *TargetService) deliverClaim(ctx context.Context, params deliveryParams, recovering bool) (BoundInvitationConnection, *spi.WireError) {
 	if s.cfg.Verifier == nil || s.cfg.Claims == nil || s.cfg.Issuer == nil {
 		return BoundInvitationConnection{}, &spi.WireError{Code: spi.ErrUnavailable, Message: "target service is not fully configured"}
 	}
@@ -417,7 +427,33 @@ func (s *TargetService) RedeemClaim(ctx context.Context, params RedeemClaimParam
 		Subject:       claims.Subject,
 		DisplayHandle: claims.DisplayHandle,
 	}
-	stored, err := s.cfg.Claims.Consume(ctx, params.Claim, verifiedPrincipal, s.nowFn().UTC())
+	req := CredentialGrantRequest{
+		Principal:       verifiedPrincipal,
+		DevicePublicKey: claims.DevicePublicKey,
+		Namespace:       params.Claim.Namespace,
+		Room:            params.Claim.Room,
+		ProjectScope:    strings.TrimSpace(params.ProjectScope),
+	}
+	var grant CredentialGrantResult
+	var stored StoredClaim
+	if recovering || params.RecoveryDigest != "" || params.RecoveryToken != "" {
+		store, ok := s.cfg.Claims.(*GatewayClaims)
+		delivery, e := newMailboxDelivery(s.cfg.Issuer, req, params, recovering)
+		if !ok || e != nil {
+			return BoundInvitationConnection{}, &spi.WireError{Code: "DENIED", Message: "receipt unavailable"}
+		}
+		stored, err = store.deliver(ctx, params.Claim, verifiedPrincipal, s.nowFn().UTC(), delivery)
+		grant = delivery.result
+	} else {
+		stored, err = s.cfg.Claims.Consume(ctx, params.Claim, verifiedPrincipal, s.nowFn().UTC())
+		if err == nil {
+			req.Namespace, req.Room = stored.Descriptor.Namespace, stored.Descriptor.Room
+			grant, err = s.cfg.Issuer.IssueOperatorCredential(ctx, req)
+			if err != nil {
+				return BoundInvitationConnection{}, &spi.WireError{Code: spi.ErrInternal, Message: err.Error()}
+			}
+		}
+	}
 	if err != nil {
 		code := spi.WireErrorCode("DENIED")
 		if errors.Is(err, ErrClaimNotFound) {
@@ -428,16 +464,6 @@ func (s *TargetService) RedeemClaim(ctx context.Context, params RedeemClaimParam
 			code = spi.WireErrorCode("CONFLICT")
 		}
 		return BoundInvitationConnection{}, &spi.WireError{Code: code, Message: err.Error()}
-	}
-	grant, err := s.cfg.Issuer.IssueOperatorCredential(ctx, CredentialGrantRequest{
-		Principal:       verifiedPrincipal,
-		DevicePublicKey: claims.DevicePublicKey,
-		Namespace:       stored.Descriptor.Namespace,
-		Room:            stored.Descriptor.Room,
-		ProjectScope:    strings.TrimSpace(params.ProjectScope),
-	})
-	if err != nil {
-		return BoundInvitationConnection{}, &spi.WireError{Code: spi.ErrInternal, Message: err.Error()}
 	}
 	return BoundInvitationConnection{
 		ConnectionID:    grant.ConnectionID,
@@ -548,20 +574,22 @@ func NewTargetHTTPHandler(svc *TargetService) http.Handler {
 		}
 		writeJSON(w, http.StatusOK, claim)
 	})
-	mux.HandleFunc("POST /v1/invite/redeem", func(w http.ResponseWriter, r *http.Request) {
-		var params RedeemClaimParams
-		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10)).Decode(&params); err != nil {
-			writeJSON(w, http.StatusBadRequest, spi.WireError{Code: spi.ErrInvalidParams, Message: "invalid JSON body"})
-			return
-		}
-		w.Header().Set("Cache-Control", "no-store")
-		conn, wErr := svc.RedeemClaim(r.Context(), params)
-		if wErr != nil {
-			writeJSON(w, httpStatusForWireError(wErr.Code), wErr)
-			return
-		}
-		writeJSON(w, http.StatusOK, conn)
-	})
+	for route, recovering := range map[string]bool{"POST /v1/invite/redeem": false, "POST /v1/invite/recover": true} {
+		mux.HandleFunc(route, func(w http.ResponseWriter, r *http.Request) {
+			var params deliveryParams
+			if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10)).Decode(&params); err != nil {
+				writeJSON(w, http.StatusBadRequest, spi.WireError{Code: spi.ErrInvalidParams, Message: "invalid JSON body"})
+				return
+			}
+			w.Header().Set("Cache-Control", "no-store")
+			conn, wErr := svc.deliverClaim(r.Context(), params, recovering)
+			if wErr != nil {
+				writeJSON(w, httpStatusForWireError(wErr.Code), wErr)
+				return
+			}
+			writeJSON(w, http.StatusOK, conn)
+		})
+	}
 	mux.HandleFunc("POST /v1/invite/direct-connect", func(w http.ResponseWriter, r *http.Request) {
 		var params DirectConnectParams
 		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10)).Decode(&params); err != nil {

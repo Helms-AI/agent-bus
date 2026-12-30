@@ -2,6 +2,8 @@ package invitation
 
 import (
 	"context"
+	"crypto/hmac"
+	"crypto/rand"
 	"crypto/sha256"
 	"encoding/binary"
 	"encoding/hex"
@@ -9,6 +11,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/Helms-AI/agent-bus/internal/config"
@@ -30,8 +33,9 @@ type GatewayClaims struct {
 	trust  ClaimPolicy
 }
 type savedOffer struct {
-	Claim StoredClaim
-	Trust string
+	Claim   StoredClaim
+	Trust   string
+	Receipt *grantReceipt `json:",omitempty"`
 }
 
 func openClaimFile(root *os.Root, name string) (*os.File, error) {
@@ -125,7 +129,7 @@ func (s *GatewayClaims) Put(ctx context.Context, claim StoredClaim) error {
 	if scope == "" {
 		return ErrClaimRecipientDenied
 	}
-	data, err := json.Marshal(savedOffer{claim, scope})
+	data, err := json.Marshal(savedOffer{Claim: claim, Trust: scope})
 	if err != nil || len(data) > maxOfferBytes {
 		return errClaimStorage
 	}
@@ -154,6 +158,75 @@ func (s *GatewayClaims) Put(ctx context.Context, claim StoredClaim) error {
 }
 
 func (s *GatewayClaims) Consume(ctx context.Context, presented TargetClaimDescriptor, recipient PrincipalRef, now time.Time) (StoredClaim, error) {
+	return s.deliver(ctx, presented, recipient, now, nil)
+}
+
+// A receipt is useless without the device secret and a fresh account proof.
+// The MAC binds even credential rotation without storing a password verifier.
+type grantReceipt struct {
+	ConnectionID string
+	MAC          []byte
+}
+
+type mailboxReader interface {
+	LookupOperatorCredential(context.Context, CredentialGrantRequest, string) (CredentialGrantResult, error)
+}
+
+type mailboxDelivery struct {
+	reader     mailboxReader
+	request    CredentialGrantRequest
+	key        []byte
+	recovering bool
+	result     CredentialGrantResult
+}
+
+func (d *mailboxDelivery) resolve(ctx context.Context, saved *savedOffer) error {
+	var id string
+	if d.recovering {
+		if !saved.Claim.Redeemed || saved.Receipt == nil || saved.Receipt.ConnectionID == "" {
+			return ErrClaimRecipientDenied
+		}
+		id = saved.Receipt.ConnectionID
+	} else {
+		id = "conn-" + rand.Text()
+	}
+	grant, err := d.reader.LookupOperatorCredential(ctx, d.request, id)
+	if err != nil || grant.ConnectionID != id {
+		return ErrClaimRecipientDenied
+	}
+	mac := hmac.New(sha256.New, d.key)
+	if json.NewEncoder(mac).Encode([5]string{saved.Claim.Descriptor.ClaimID, d.request.ProjectScope, id, grant.OperatorAddress, grant.CredentialRef}) != nil {
+		return errClaimStorage
+	}
+	if d.recovering {
+		if !hmac.Equal(mac.Sum(nil), saved.Receipt.MAC) {
+			return ErrClaimRecipientDenied
+		}
+	} else {
+		saved.Receipt = &grantReceipt{ConnectionID: id, MAC: mac.Sum(nil)}
+	}
+	d.result = grant
+	return nil
+}
+
+func newMailboxDelivery(issuer CredentialIssuer, req CredentialGrantRequest, p deliveryParams, recovering bool) (*mailboxDelivery, error) {
+	reader, ok := issuer.(mailboxReader)
+	value := p.RecoveryDigest
+	if recovering {
+		value = p.RecoveryToken
+	}
+	key, err := hex.DecodeString(value)
+	if !ok || err != nil || len(key) != sha256.Size || strings.ToLower(value) != value || (recovering && p.RecoveryDigest != "") || (!recovering && p.RecoveryToken != "") {
+		return nil, ErrClaimRecipientDenied
+	}
+	if recovering {
+		digest := sha256.Sum256([]byte(value))
+		key = digest[:]
+	}
+	return &mailboxDelivery{reader: reader, request: req, key: key, recovering: recovering}, nil
+}
+
+func (s *GatewayClaims) deliver(ctx context.Context, presented TargetClaimDescriptor, recipient PrincipalRef, now time.Time, delivery *mailboxDelivery) (StoredClaim, error) {
 	var saved savedOffer
 	err := s.db.Update(func(tx *bolt.Tx) error {
 		if err := ctx.Err(); err != nil {
@@ -180,8 +253,16 @@ func (s *GatewayClaims) Consume(ctx context.Context, presented TargetClaimDescri
 		if !saved.Claim.matches(presented, recipient) {
 			return ErrClaimRecipientDenied
 		}
+		if delivery != nil && delivery.recovering {
+			return delivery.resolve(ctx, &saved)
+		}
 		if saved.Claim.Redeemed {
 			return ErrClaimAlreadyRedeemed
+		}
+		if delivery != nil {
+			if err := delivery.resolve(ctx, &saved); err != nil {
+				return err
+			}
 		}
 		saved.Claim.Redeemed = true
 		data, err := json.Marshal(saved)

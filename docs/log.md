@@ -2,6 +2,8 @@
 
 ## 2026-12-30
 
+- Documented [single-use invitation recovery](reference/cli-and-mcp.md#workshop-grants-for-a-hosted-gateway) after a lost response.
+
 - Clarified how to [redeem a room invitation](reference/cli-and-mcp.md#workshop-grants-for-a-hosted-gateway) without losing it after a destination mismatch.
 
 - Documented how the [account gateway](reference/cli-and-mcp.md#private-invitations-and-operator-controls) preserves pending and spent invitations across restarts and rechecks access.
