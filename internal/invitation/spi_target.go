@@ -460,6 +460,8 @@ func (s *TargetService) deliverClaim(ctx context.Context, params deliveryParams,
 			code = spi.WireErrorCode("NOT_FOUND")
 		} else if errors.Is(err, ErrClaimExpired) {
 			code = spi.WireErrorCode("EXPIRED")
+		} else if errors.Is(err, errClaimUnspent) {
+			code = spi.WireErrorCode("CLAIM_UNSPENT")
 		} else if errors.Is(err, ErrClaimAlreadyRedeemed) {
 			code = spi.WireErrorCode("CONFLICT")
 		}
@@ -617,6 +619,8 @@ func httpStatusForWireError(code spi.WireErrorCode) int {
 		return http.StatusForbidden
 	case spi.WireErrorCode("NOT_FOUND"):
 		return http.StatusNotFound
+	case spi.WireErrorCode("CLAIM_UNSPENT"):
+		return http.StatusPreconditionFailed
 	case spi.WireErrorCode("CONFLICT"):
 		return http.StatusConflict
 	case spi.WireErrorCode("EXPIRED"):

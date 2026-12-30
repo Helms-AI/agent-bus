@@ -160,7 +160,14 @@ func restartAndRedeem(t *testing.T, broker, ca, password, issuer string) worksho
 	recoverBody := func(subject, project, secret string) string {
 		return fmt.Sprintf(`{"claim":%s,"attestation":{"token":%q},"projectScope":%q,"recoveryToken":%q}`, claim, proof(subject), project, secret)
 	}
-	post(url+"/v1/invite/recover", recoverBody("member", "local", token), "", 403)
+	post(url+"/v1/invite/recover", recoverBody("other", "local", token), "", 403)
+	pending := post(url+"/v1/invite/recover", recoverBody("member", "local", token), "", 412)
+	var status struct {
+		Code string `json:"code"`
+	}
+	if json.Unmarshal(pending, &status) != nil || status.Code != "CLAIM_UNSPENT" {
+		t.Fatal("recovery must distinguish an authorized unspent claim from a denial")
+	}
 	body = strings.TrimSuffix(body, "}") + fmt.Sprintf(`,"recoveryDigest":"%x"}`, sha256.Sum256([]byte(token)))
 	response := post(url+"/v1/invite/redeem", body, "", 200)
 	stop()

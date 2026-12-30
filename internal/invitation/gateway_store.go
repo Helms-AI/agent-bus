@@ -19,6 +19,8 @@ import (
 	bolt "go.etcd.io/bbolt"
 )
 
+var errClaimUnspent = errors.New("the reviewed invitation is still pending")
+
 var errClaimStorage = errors.New("private invitation storage unavailable")
 
 // ClaimPolicy returns a stable scope for an authorized offer and an empty
@@ -183,6 +185,9 @@ type mailboxDelivery struct {
 func (d *mailboxDelivery) resolve(ctx context.Context, saved *savedOffer) error {
 	var id string
 	if d.recovering {
+		if !saved.Claim.Redeemed && saved.Receipt == nil {
+			return errClaimUnspent
+		}
 		if !saved.Claim.Redeemed || saved.Receipt == nil || saved.Receipt.ConnectionID == "" {
 			return ErrClaimRecipientDenied
 		}
@@ -216,7 +221,7 @@ func newMailboxDelivery(issuer CredentialIssuer, req CredentialGrantRequest, p d
 		value = p.RecoveryToken
 	}
 	key, err := hex.DecodeString(value)
-	if !ok || err != nil || len(key) != sha256.Size || strings.ToLower(value) != value || (recovering && p.RecoveryDigest != "") || (!recovering && p.RecoveryToken != "") {
+	if !ok || req.DevicePublicKey == "" || err != nil || len(key) != sha256.Size || strings.ToLower(value) != value || (recovering && p.RecoveryDigest != "") || (!recovering && p.RecoveryToken != "") {
 		return nil, ErrClaimRecipientDenied
 	}
 	if recovering {
