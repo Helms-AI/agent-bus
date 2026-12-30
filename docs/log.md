@@ -2,6 +2,8 @@
 
 ## 2026-12-30
 
+- Updated installation checksums, MCP tools, SDK examples and the Console image to the signed 2.20.0 release.
+
 - Prepared [2.20.1](reference/releases.md) with separate Workshop room grants, sender verification and subscription retries on the same connection.
 
 - Described same-connection subscription recovery in the operator SDK and proposed resumable per-room delivery.

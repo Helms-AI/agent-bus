@@ -1,18 +1,18 @@
 ---
 type: Reference
 title: CLI, MCP & Slash Commands Reference
-description: Agent Bus v2.19.0 CLI commands, exit codes, 111 released MCP tools, 6 subscribable resources, 4 URI templates, slash commands and environment settings.
+description: Agent Bus v2.20.0 CLI commands, exit codes, 111 released MCP tools, 6 subscribable resources, 4 URI templates, slash commands and environment settings.
 status: stable
-tags: [reference, cli, mcp, tools, resources, commands, env, plain-english, spi, v2.18]
+tags: [reference, cli, mcp, tools, resources, commands, env, plain-english, spi, v2.20]
 generated:
   by: process:engineering
-  at: "2026-12-30T18:05:00Z"
-stale_after: "2027-03-30T18:05:00Z"
+  at: "2026-12-30T18:10:00Z"
+stale_after: "2027-03-30T18:10:00Z"
 ---
 
 # CLI, MCP & Slash Commands Reference
 
-This reference covers the [v2.19.0 Go binary](https://github.com/Helms-AI/agent-bus/releases/tag/v2.19.0) and the **9 harness slash commands** in `plugins/agent-bus/commands/`. Start with [a local question and reply](../getting-started/first-exchange.md). Check `agent-bus --version --json` in your shell and `tools/list` on the connected MCP server. A harness may use a different executable.
+This reference covers the [v2.20.0 Go binary](https://github.com/Helms-AI/agent-bus/releases/tag/v2.20.0) and the **9 harness slash commands** in `plugins/agent-bus/commands/`. Start with [a local question and reply](../getting-started/first-exchange.md). Check `agent-bus --version --json` in your shell and `tools/list` on the connected MCP server. A harness may use a different executable.
 
 ## Automatic read receipts
 
@@ -109,7 +109,7 @@ Verify the exact TLS address and peer names independently. In `--peers`, each en
 
 The gateway saves up to 4,096 pending and spent offers per broker in an owner-only database under the configuration directory’s `credentials` folder. Keep that directory across restarts. The database stores account and room references without login material. A restart preserves the original deadline and spent status. Expired entries are reclaimed as new invitations arrive. An unavailable store stops startup. Always verify the original account and room before reissuing an expired offer.
 
-**Invitation gateway limits in v2.19.0.** `invite gateway` is CLI-only. Keep it on loopback. An MCP client should check `tools/list` before offering an action. This integration serves discovery, claim redemption and direct connection over plain HTTP. It verifies signed identity attestations against a JSON Web Key Set. A local file takes precedence over the key URL. The CLI keeps claims in memory and returns a credential reference without provisioning a broker account. For a private deployment, follow the [remote TLS guide](../getting-started/remote-connection.md).
+**Invitation gateway limits in v2.20.0.** `invite gateway` is CLI-only. Keep it on loopback. An MCP client should check `tools/list` before offering an action. This integration serves discovery, claim redemption and direct connection over plain HTTP. It verifies signed identity attestations against a JSON Web Key Set. A local file takes precedence over the key URL. The gateway saves claims across restarts and can deliver a grant for a dedicated guest that the host has already provisioned. For a private deployment, follow the [remote TLS guide](../getting-started/remote-connection.md).
 
 **Gateway guidance since v2.17.0.** In v2.16.0, the `operator_handoff` schema omits `invite gateway`. After [the MCP update](https://github.com/Helms-AI/agent-bus/pull/123), check the `operation` enum in `tools/list`. If it includes `invite gateway`, call `operator_handoff` with `{"operation":"invite gateway"}`. The response includes usage, prerequisites and `executed: false`. The operator still starts the gateway in a separate process on the broker host.
 
@@ -181,11 +181,11 @@ Discover the connected server’s URIs with `resources/list`. Subscribe with `re
 
 ### Complete Live MCP Tool Catalog (111 Tools)
 
-**Installed and source versions.** v2.19.0 exposes 111 tools. The current source also lists 111 live tools, including `room_history` and `invite_push`. Check the connected server before requesting history, replay, or relay invite pushes. The release manifest below describes the installed tools.
+**Installed and source versions.** v2.20.0 exposes 111 tools. The current source also lists 111 live tools, including `room_history` and `invite_push`. Check the connected server before requesting history, replay, or relay invite pushes. The release manifest below describes the installed tools.
 
 Run `agent-bus mcp` over stdio. After initialization, use `tools/list` to discover the input schema for each `tools/call`. Check both JSON-RPC errors and `result.isError` before reading the tool result. The Go server validates inputs against each tool’s schema. Several CLI commands share one tool. Some operations require a human in a trusted terminal.
 
-For offline tooling, read the [OperationSpec 1.0.0 manifest](https://github.com/Helms-AI/agent-bus/blob/v2.19.0/operations.spec.json). Use each operation’s `mcp.name`, `inputSchema` and `policy`. The generated `cli.path` is a label. Check the CLI tables above before building a shell command. For example, `room_roster` is available through MCP only.
+For offline tooling, read the [OperationSpec 1.0.0 manifest](https://github.com/Helms-AI/agent-bus/blob/v2.20.0/operations.spec.json). Use each operation’s `mcp.name`, `inputSchema` and `policy`. The generated `cli.path` is a label. Check the CLI tables above before building a shell command. For example, `room_roster` is available through MCP only.
 
 | Category | Tools in `internal/mcp` |
 | --- | --- |
@@ -207,7 +207,7 @@ Before installation the bootstrap server provides `setup_status` and `setup_inst
 
 ### Live gateway and NATS operator guidance
 
-In v2.19.0, pass an exact operation name to `operator_handoff`, for example `{"operation":"nats backup"}`. The result contains usage, prerequisites and `executed: false`. The operator runs the command separately. Keep passes, keys and message contents out of MCP arguments.
+In v2.20.0, pass an exact operation name to `operator_handoff`, for example `{"operation":"nats backup"}`. The result contains usage, prerequisites and `executed: false`. The operator runs the command separately. Keep passes, keys and message contents out of MCP arguments.
 
 | Operator operation | What the operator does |
 | --- | --- |
@@ -319,9 +319,9 @@ See also [Agent Bus Overview](../getting-started/overview.md), [Service Lifecycl
 
 For an Agent Bus private host, run the gateway beside the broker. Supply the host descriptor with `--host-config`, a dedicated guest login with `--grant-guest` and the recipient’s immutable `issuer|subject` with `--grant-principal`. Use `--allow-principal` for each approved sender. The broker URL must match the host server name and port. Owner accounts, agents and guests controlling other agents are ineligible. The gateway rechecks the host inventory on delivery and recovery. Keep the account gateway behind HTTPS on a separate port from device pickup. Stop the gateway to revoke access and remove existing broker access separately.
 
-For multiple Workshop users, replace the single guest and principal flags with one quoted `--room-grant 'login|issuer|subject'` per user, up to 64. Each mapping needs its own dedicated guest. The gateway rejects duplicate accounts, shared mailboxes and mixed flag formats. List the approved senders separately with `--allow-principal`. Changing the gateway mappings leaves the broker running. Adding a new guest to the host inventory can restart the broker.
+Starting in 2.20.1, for multiple Workshop users replace the single guest and principal flags with one quoted `--room-grant 'login|issuer|subject'` per user, up to 64. Each mapping needs its own dedicated guest. The gateway rejects duplicate accounts, shared mailboxes and mixed flag formats. List the approved senders separately with `--allow-principal`. Changing the gateway mappings leaves the broker running. Adding a new guest to the host inventory can restart the broker.
 
-With `--host-config`, the gateway includes `accountPeers` in the private grant so Workshop can verify signed messages from named mailboxes. It lists the owner, local agents, guests and their agents, and agents assigned specifically to this room. The gateway validates agents assigned to other rooms but excludes their names. This list reflects the host inventory at delivery. It grants no room access or extra login rights.
+In 2.20.1, a gateway using `--host-config` includes `accountPeers` in the private grant so Workshop can verify signed messages from named mailboxes. It lists the owner, local agents, guests and their agents, and agents assigned specifically to this room. The gateway validates agents assigned to other rooms but excludes their names. This list reflects the host inventory at delivery. It grants no room access or extra login rights.
 
 Recovery checks the current inventory against the original grant. If the peer list changed after a lost response, the gateway refuses recovery. Request a fresh invitation in that case.
 
