@@ -114,6 +114,7 @@ type BoundInvitationConnection struct {
 
 // StoredClaim represents a broker-side pending one-use claim bound strictly to Recipient.
 type StoredClaim struct {
+	Inviter    PrincipalRef
 	Descriptor TargetClaimDescriptor
 	Recipient  PrincipalRef
 	ExpiresAt  time.Time
@@ -327,6 +328,11 @@ func (s *TargetService) Discovery() BrokerDiscoveryDocument {
 
 // PrepareClaim reserves a one-use, PrincipalRef-bound claim on the broker.
 func (s *TargetService) PrepareClaim(ctx context.Context, params PrepareClaimParams) (TargetClaimDescriptor, *spi.WireError) {
+	return s.prepareClaim(ctx, params, PrincipalRef{})
+}
+
+// The inviter comes only from a verified attestation, never from wire metadata.
+func (s *TargetService) prepareClaim(ctx context.Context, params PrepareClaimParams, actor PrincipalRef) (TargetClaimDescriptor, *spi.WireError) {
 	if s.cfg.Claims == nil {
 		return TargetClaimDescriptor{}, &spi.WireError{Code: spi.ErrUnavailable, Message: "claim store unavailable"}
 	}
@@ -370,11 +376,15 @@ func (s *TargetService) PrepareClaim(ctx context.Context, params PrepareClaimPar
 		ExpiresAt:      expiresAt.Format(time.RFC3339),
 	}
 	if err := s.cfg.Claims.Put(ctx, StoredClaim{
+		Inviter:    actor,
 		Descriptor: desc,
 		Recipient:  params.Recipient,
 		ExpiresAt:  expiresAt,
 	}); err != nil {
-		return TargetClaimDescriptor{}, &spi.WireError{Code: spi.ErrInternal, Message: err.Error()}
+		if errors.Is(err, ErrClaimRecipientDenied) {
+			return TargetClaimDescriptor{}, &spi.WireError{Code: "DENIED", Message: "room invitation is not authorized"}
+		}
+		return TargetClaimDescriptor{}, &spi.WireError{Code: spi.ErrInternal, Message: "could not save invitation"}
 	}
 	return desc, nil
 }
@@ -520,7 +530,7 @@ func NewTargetHTTPHandler(svc *TargetService) http.Handler {
 			w.WriteHeader(http.StatusForbidden)
 			return
 		}
-		claim, failure := svc.PrepareClaim(r.Context(), params)
+		claim, failure := svc.prepareClaim(r.Context(), params, actor)
 		if failure != nil {
 			writeJSON(w, httpStatusForWireError(failure.Code), failure)
 			return

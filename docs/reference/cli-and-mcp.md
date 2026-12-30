@@ -6,8 +6,8 @@ status: stable
 tags: [reference, cli, mcp, tools, resources, commands, env, plain-english, spi, v2.18]
 generated:
   by: process:engineering
-  at: "2026-12-27T03:10:00Z"
-stale_after: "2027-03-27T03:10:00Z"
+  at: "2026-12-30T04:13:00Z"
+stale_after: "2027-03-30T04:13:00Z"
 ---
 
 # CLI, MCP & Slash Commands Reference
@@ -104,6 +104,10 @@ The latest page preserves delivery order within each route. For replicated messa
 | `invite join` | `--in FILE [--config PATH] --profile NEW --trust-server tls://HOST:PORT --login USER --password-env NAME [--agent ID] [--peers ID,ID] [--ca-file PEM]` creates an isolated local profile offline. The agent ID defaults to the login. |
 
 Verify the exact TLS address and peer names independently. In `--peers`, each entry may pin a device as `ID=DEVICE_SHA256`. Use the `device` field from `identity ensure --json`. Unpinned names rely on broker grants. The invitation cannot supply credentials, trust settings, paths or peer IDs. Each agent still needs a provisioned mailbox, broker grants and room access. See [Invite a person and their agents](../backbone/shared-nats-broker.md#invite-a-person-and-their-agents).
+
+**Account invitations on main.** Run one `invite gateway` per broker on loopback behind HTTPS. Allow the sender with `--allow-principal` and provision the recipient’s room grant on the broker. The gateway checks both at issue and redemption. Device pickup uses a separate service. Keep each service on its own address or port.
+
+The gateway saves up to 4,096 pending and spent offers per broker in an owner-only database under the configuration directory’s `credentials` folder. Keep that directory across restarts. The database stores account and room references without login material. A restart preserves the original deadline and spent status. Expired entries are reclaimed as new invitations arrive. An unavailable store stops startup. Always verify the original account and room before reissuing an expired offer.
 
 **Invitation gateway limits in v2.18.0.** `invite gateway` is CLI-only. Keep it on loopback. An MCP client should check `tools/list` before offering an action. This integration serves discovery, claim redemption and direct connection over plain HTTP. It verifies signed identity attestations against a JSON Web Key Set. A local file takes precedence over the key URL. The CLI keeps claims in memory and returns a credential reference without provisioning a broker account. For a private deployment, follow the [remote TLS guide](../getting-started/remote-connection.md).
 

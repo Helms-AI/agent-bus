@@ -1,5 +1,9 @@
 # Documentation Log
 
+## 2026-12-30
+
+- Documented how the [account gateway](reference/cli-and-mcp.md#private-invitations-and-operator-controls) preserves pending and spent invitations across restarts and rechecks access.
+
 ## 2026-12-28
 
 - Prepared 2.19.0 with signed invitations, Windows device pickup, live presence and room history.
