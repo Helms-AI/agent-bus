@@ -23,6 +23,7 @@ type workshopGrant struct {
 	Password  string                  `json:"password"`
 }
 type workshopBootstrap struct {
+	Mailbox   string   `json:"accountMailbox"`
 	Servers   []string `json:"servers"`
 	Namespace string   `json:"namespace"`
 	Room      string   `json:"room"`
@@ -40,7 +41,7 @@ type localGatewayCredentialIssuer struct {
 }
 
 var errWorkshopGrant = errors.New("no matching Workshop broker grant")
-var validLogin = regexp.MustCompile("^[a-zA-Z0-9][a-zA-Z0-9_-]{0,62}$")
+var validLogin = regexp.MustCompile("^[a-z0-9][a-z0-9_-]{0,62}$")
 
 func workshopIssuer(broker, ca, source string) (localGatewayCredentialIssuer, error) {
 	var entries []workshopGrant
@@ -51,10 +52,10 @@ func workshopIssuer(broker, ca, source string) (localGatewayCredentialIssuer, er
 	table := map[grantScope]workshopGrant{}
 	seen := map[string]bool{}
 	for _, entry := range entries {
-		if !entry.Principal.Valid() || entry.Namespace == "" || len(entry.Rooms) == 0 || !validLogin.MatchString(entry.Login) || seen[entry.Login] || strings.TrimSpace(entry.Password) == "" {
+		if !entry.Principal.Valid() || entry.Namespace == "" || len(entry.Rooms) == 0 || !validLogin.MatchString(entry.Login) || seen[natsutil.InboxPrefixFor(entry.Login)] || strings.TrimSpace(entry.Password) == "" {
 			return empty, errWorkshopGrant
 		}
-		seen[entry.Login] = true
+		seen[natsutil.InboxPrefixFor(entry.Login)] = true
 		for _, room := range entry.Rooms {
 			key := grantScope{entry.Principal.CanonicalKey(), entry.Namespace, room}
 			if room == "" || table[key].Login != "" {
@@ -71,7 +72,7 @@ func (g localGatewayCredentialIssuer) IssueOperatorCredential(_ context.Context,
 	if !ok || req.DevicePublicKey == "" || req.ProjectScope == "" {
 		return empty, errWorkshopGrant
 	}
-	data, err := json.Marshal(workshopBootstrap{Servers: []string{g.broker}, Namespace: req.Namespace, Room: req.Room, CA: g.ca, Login: entry.Login, Name: entry.Login, User: entry.Login, Material: entry.Password, Inbox: natsutil.InboxPrefixFor(entry.Login)})
+	data, err := json.Marshal(workshopBootstrap{Mailbox: entry.Login, Servers: []string{g.broker}, Namespace: req.Namespace, Room: req.Room, CA: g.ca, Login: entry.Login, Name: entry.Login, User: entry.Login, Material: entry.Password, Inbox: natsutil.InboxPrefixFor(entry.Login)})
 	if err != nil {
 		return empty, errWorkshopGrant
 	}

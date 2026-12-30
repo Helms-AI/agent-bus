@@ -170,6 +170,12 @@ func restartAndRedeem(t *testing.T, broker, ca, password, issuer string) worksho
 	if !ok || err != nil || json.Unmarshal(data, &grant) != nil || len(grant.Servers) != 1 || grant.Servers[0] != broker || grant.Room != connection.Room || grant.Namespace != "demo" || grant.User != "guest" || grant.Material != password || grant.CA != ca {
 		t.Fatal("wrong server or stale grant")
 	}
+	var profile struct {
+		AccountMailbox string `json:"accountMailbox"`
+	}
+	if json.Unmarshal(data, &profile) != nil || profile.AccountMailbox != connection.OperatorAddress || profile.AccountMailbox != grant.User {
+		t.Fatal("the account grant must identify the invited mailbox")
+	}
 	return grant
 }
 

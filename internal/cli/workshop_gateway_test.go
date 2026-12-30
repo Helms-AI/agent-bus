@@ -2,6 +2,8 @@ package cli
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/json"
 	"github.com/Helms-AI/agent-bus/internal/invitation"
 	"strings"
 	"testing"
@@ -39,6 +41,22 @@ func TestWorkshopBindsBrokerAndPrincipal(t *testing.T) {
 		}
 		if _, err = gateway.IssueOperatorCredential(context.Background(), copy); err == nil {
 			t.Fatalf("wrong %s accepted", changed)
+		}
+	}
+}
+
+func TestAccountGrantNamesMustBeUnambiguous(t *testing.T) {
+	for _, names := range [][]string{{"Uppercase"}, {"guest-a", "guest_a"}} {
+		entries := make([]workshopGrant, 0, len(names))
+		for _, name := range names {
+			entries = append(entries, workshopGrant{invitation.PrincipalRef{Issuer: "ade", Subject: name}, "demo", []string{"review"}, name, rand.Text()})
+		}
+		raw, err := json.Marshal(entries)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := workshopIssuer("tls://test.invalid:4222", "", string(raw)); err == nil {
+			t.Fatal("accepted invalid operator or overlapping inbox scope")
 		}
 	}
 }
