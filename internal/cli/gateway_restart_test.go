@@ -19,6 +19,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Helms-AI/agent-bus/internal/adapters"
 	"github.com/Helms-AI/agent-bus/internal/invitation"
 	"github.com/Helms-AI/agent-bus/internal/natsutil"
 	"github.com/nats-io/nats.go"
@@ -184,7 +185,14 @@ func TestWorkshopGrantsOpenTwoLiveBrokers(t *testing.T) {
 	var connections []*nats.Conn
 	for _, issuer := range []string{"ade", "https://github.com"} {
 		login := rand.Text()
-		doc, certificate := guestBroker(t, t.TempDir(), login)
+		doc, certificate := guestBroker(t, t.TempDir(), login, func(owner *adapters.NatsAdapter) {
+			if _, err := owner.CreateRoom(t.Context(), adapters.CreateRoomInput{Name: "review", Private: true}); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := owner.Invite(t.Context(), "review", []string{"guest"}); err != nil {
+				t.Fatal(err)
+			}
+		})
 		ca, err := os.ReadFile(certificate)
 		if err != nil {
 			t.Fatal(err)

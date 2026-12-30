@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Helms-AI/agent-bus/internal/adapters"
 	"github.com/Helms-AI/agent-bus/internal/authority"
 	"github.com/Helms-AI/agent-bus/internal/identity"
 	"github.com/Helms-AI/agent-bus/internal/invitation"
@@ -20,7 +21,7 @@ import (
 )
 
 // A private TLS JetStream broker and authority with preprovisioned mailboxes.
-func guestBroker(t *testing.T, dir, pw string) (invitation.Document, string) {
+func guestBroker(t *testing.T, dir, pw string, setup ...func(*adapters.NatsAdapter)) (invitation.Document, string) {
 	t.Helper()
 	cert, err := tlsutil.EnsureCAAndServerCert(tlsutil.CertOptions{Dir: dir})
 	if err != nil {
@@ -83,6 +84,24 @@ func guestBroker(t *testing.T, dir, pw string) (invitation.Document, string) {
 	case <-ready:
 	case <-time.After(5 * time.Second):
 		t.Fatal("test authority did not start")
+	}
+	if len(setup) > 0 {
+		owner, err := identity.EnsureIdentity(t.Context(), identity.EnsureOptions{
+			Root: t.TempDir(), CWD: t.TempDir(), Host: "cli", Principal: "owner", Session: "test", Directory: directory,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		adapter, err := adapters.NewNatsAdapter(adapters.NatsOptions{
+			Agent: owner.Address, Principal: "owner", Config: client, Identity: owner,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { adapter.Close() })
+		for _, prepare := range setup {
+			prepare(adapter)
+		}
 	}
 	return doc, cert.CAFile
 }
