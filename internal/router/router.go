@@ -66,6 +66,7 @@ type RouteFailure struct {
 // ReceiveFilter selects inbox/room/thread messages and triage behavior.
 type ReceiveFilter struct {
 	After          map[string]string // Per-route read-only checkpoint, independent of handled floors.
+	WatchLimit     int               // Bound a single subscribed room page before admission.
 	ExactID        string            // Read-only parent lookup. The selected row still passes admission.
 	Thread         string
 	Room           *string
@@ -95,7 +96,8 @@ type ReceiveResult struct {
 	Errors   []RouteFailure `json:"errors,omitempty"`
 	// WatchAfter holds ephemeral JetStream positions for the same dry-run
 	// filter. They never change mailbox floors or a harness's inbox cursor.
-	WatchAfter map[string]string `json:"-"`
+	WatchAfter    map[string]string `json:"-"`
+	WatchOverflow bool              `json:"-"`
 }
 
 // Options wires the Router Facade and its collaborators.
@@ -983,6 +985,9 @@ func (r *Router) effectiveRoutes() []string {
 // Receive reads inbound messages across configured routes, validates/authenticates via InboundPipeline,
 // caches permanent rejections, deduplicates handled IDs, and orders via Priority or Chronological strategy.
 func (r *Router) Receive(ctx context.Context, filter ReceiveFilter) (*ReceiveResult, error) {
+	if filter.WatchLimit != 0 && (filter.WatchLimit < 1 || filter.WatchLimit > adapters.MaxRoomHistoryLimit || !filter.DryRun || filter.Room == nil || filter.After["nats"] == "" || !slices.Equal(r.effectiveRoutes(), []string{"nats"})) {
+		return nil, errors.New("usage", "invalid subscribed inbox limit")
+	}
 	if filter.Latest && (!filter.DryRun || filter.Limit <= 0) {
 		return nil, errors.New("usage", "latest inbox requires peek and a positive limit")
 	}
@@ -1022,9 +1027,14 @@ func (r *Router) Receive(ctx context.Context, filter ReceiveFilter) (*ReceiveRes
 			since, _ = r.State.Floor(ctx, r.Self, adName)
 		}
 
+		watchLimit := 0
+		if filter.WatchLimit != 0 {
+			watchLimit = filter.WatchLimit + 1
+		}
 		hist, err := ad.History(ctx, adapters.HistoryFilter{
 			Address: r.Self,
 			Box:     "inbox",
+			Limit:   watchLimit,
 			Thread:  filter.Thread,
 			Room:    filter.Room,
 			Since:   since,
@@ -1038,6 +1048,10 @@ func (r *Router) Receive(ctx context.Context, filter ReceiveFilter) (*ReceiveRes
 			continue
 		}
 
+		if watchLimit > 0 && len(hist) >= watchLimit {
+			out.WatchOverflow = true
+			return out, nil
+		}
 		canAdvanceFloor := !filter.DryRun && !filter.IncludeHandled && filter.Thread == "" && filter.Room == nil
 		// Only a complete, ordered read is safe to skip on the next wake.
 		// Retry the page if a held item or admission failure could later clear.

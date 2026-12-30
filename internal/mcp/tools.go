@@ -829,6 +829,9 @@ func RegisterDefaultTools(reg *ToolRegistry, opts ServerOptions) {
 			}
 			defer func() { _ = bc.Close() }()
 			res, err := bus.BuildStatus(ctx, bc, bus.StatusOptions{TransportOnly: boolArg(args["transport_only"])})
+			if err == nil && boolArg(args["transport_only"]) && supportsRoomUpdates(bc) {
+				res["room_updates"] = true
+			}
 			return res, false, err
 		},
 	})
@@ -1062,6 +1065,7 @@ func RegisterDefaultTools(reg *ToolRegistry, opts ServerOptions) {
 		},
 	})
 
+	registerRoomSubmissionStatus(reg, opts, mentionAddressesProp)
 	reg.Register(ToolDef{
 		Name:        "send",
 		Description: "Send a new message in ISO 24495-1:2023 Plain English (enforced: put the main point first, keep sentences <=25 words, keep paragraphs <=75 words or use '-' bullet lists, use everyday active-voice words with no bureaucratic jargon, and put raw JSON/logs in refs[] or protocol_fields). Prefer reply whenever answering or continuing an existing message so replies stay grouped in a thread, and prefer react (eyes, thumbsup, white_check_mark, rocket) for lightweight acknowledgments instead of single-word messages. Room broadcasts deliver only to currently joined members (returning delivered: [] if no other members have joined yet; pre-join messages are not retroactively delivered on room_join). A submission ID is optional: give one, and reuse it, to make a retry of the same message safe.",
@@ -1689,6 +1693,7 @@ func RegisterDefaultTools(reg *ToolRegistry, opts ServerOptions) {
 	registerTeamTools(reg, openBus)
 	registerInvitationTools(reg, opts)
 	registerInvitationDelivery(reg, opts)
+	registerRoomUpdates(reg)
 	registerHandoffTools(reg, opts)
 	registerLocalTools(reg, opts)
 	registerHostTools(reg, opts)

@@ -1,15 +1,17 @@
-// Typed client for the team features of the Agent Bus operator contract 1.1.0.
+// Typed client for the team features of the Agent Bus operator contract 1.2.0.
 // Every answer is decoded at runtime before it reaches the caller.
 import type { OperatorResourceResult, OperatorToolDescriptor } from './operator-client.js';
 
 /** Operator contract version that introduced these features (see `agent-bus --version --json`). */
-export const OPERATOR_CONTRACT_VERSION = '1.1.0';
+export const OPERATOR_CONTRACT_VERSION = '1.2.0';
 export const OPERATOR_FEATURES = Object.freeze([
   'participant-ownership',
   'activity',
   'operator-contact',
   'typed-mentions',
   'invite-candidates',
+  'room-updates',
+  'room-receipts',
 ] as const);
 export type OperatorFeature = (typeof OPERATOR_FEATURES)[number];
 export const TEAM_ACTIVITY_URI = 'agent-bus://operator/team-activity';

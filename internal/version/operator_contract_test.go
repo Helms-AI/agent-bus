@@ -37,3 +37,10 @@ func TestOperatorContractMatchesSDKAndDescriptor(t *testing.T) {
 		}
 	}
 }
+
+func TestRoomDeliveryCapabilities(t *testing.T) {
+	info := Descriptor()
+	if info.OperatorContract != "1.2.0" || !slices.Contains(info.OperatorFeatures, "room-updates") || !slices.Contains(info.OperatorFeatures, "room-receipts") {
+		t.Fatal("room delivery capabilities absent")
+	}
+}

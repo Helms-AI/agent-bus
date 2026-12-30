@@ -3,7 +3,7 @@
   "service": {
     "name": "agent-bus",
     "toolPrefix": "agent_bus",
-    "version": "2.20.1",
+    "version": "2.20.2",
     "description": "Single-binary Go inter-agent messaging bus with in-process MCP stdio server and NATS JetStream backbone."
   },
   "operations": [
@@ -1267,6 +1267,134 @@
           }
         },
         "required": [],
+        "type": "object"
+      },
+      "outputSchema": {
+        "type": "object"
+      }
+    },
+    {
+      "id": "room.sent",
+      "cli": {
+        "path": [
+          "room",
+          "sent"
+        ],
+        "summary": "Read your verified broadcast notes from the newest authorized JetStream room history page."
+      },
+      "mcp": {
+        "name": "room_sent",
+        "title": "Room Sent",
+        "description": "Read your verified broadcast notes from the newest authorized JetStream room history page. Excludes replies, direct messages and notes from other sessions. Never sends a message."
+      },
+      "policy": {
+        "access": "read",
+        "audit": true,
+        "idempotent": true
+      },
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "limit": {
+            "description": "Maximum history rows to examine.",
+            "maximum": 100,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "room": {
+            "description": "Exact joined room name.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "room",
+          "limit"
+        ],
+        "type": "object"
+      },
+      "outputSchema": {
+        "type": "object"
+      }
+    },
+    {
+      "id": "room.submission.status",
+      "cli": {
+        "path": [
+          "room",
+          "submission-status"
+        ],
+        "summary": "Check whether your exact room note was committed."
+      },
+      "mcp": {
+        "name": "room_submission_status",
+        "title": "Room Submission Status",
+        "description": "Check whether your exact room note was committed. Supply its original send arguments. Returns the original receipt only when confirmed. Never resends the note."
+      },
+      "policy": {
+        "access": "read",
+        "audit": true,
+        "idempotent": true
+      },
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "body": {
+            "description": "Original note body.",
+            "type": "string"
+          },
+          "marker": {
+            "description": "Original note marker.",
+            "enum": [
+              "PROGRESS",
+              "NOTE"
+            ],
+            "type": "string"
+          },
+          "mention_addresses": {
+            "description": "Typed mentions: alert these room members by exact mailbox address. No alias or handle lookup. Mentions grant no authority.",
+            "items": {
+              "description": "Exact mailbox address of a room member.",
+              "maxLength": 256,
+              "minLength": 1,
+              "type": "string"
+            },
+            "maxItems": 12,
+            "type": "array"
+          },
+          "needs": {
+            "description": "Room notes require none.",
+            "enum": [
+              "none"
+            ],
+            "type": "string"
+          },
+          "room": {
+            "description": "Original room name.",
+            "type": "string"
+          },
+          "subject": {
+            "description": "Original subject.",
+            "type": "string"
+          },
+          "submission_id": {
+            "description": "Exact submission ID from send.",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$",
+            "type": "string"
+          },
+          "to": {
+            "description": "Same room name as room.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "room",
+          "to",
+          "marker",
+          "subject",
+          "body",
+          "needs",
+          "submission_id"
+        ],
         "type": "object"
       },
       "outputSchema": {
@@ -4967,6 +5095,56 @@
           "preview_id",
           "recipient",
           "confirm"
+        ],
+        "type": "object"
+      },
+      "outputSchema": {
+        "type": "object"
+      }
+    },
+    {
+      "id": "room.updates",
+      "cli": {
+        "path": [
+          "room",
+          "updates"
+        ],
+        "summary": "Read the next verified posts for a joined room from this connection's subscribed NATS inbox."
+      },
+      "mcp": {
+        "name": "room_updates",
+        "title": "Room Updates",
+        "description": "Read the next verified posts for a joined room from this connection's subscribed NATS inbox. Use the latest inbox cursor. A reset requires a fresh inbox snapshot. Never marks messages read."
+      },
+      "policy": {
+        "access": "read",
+        "audit": true,
+        "idempotent": true
+      },
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "after": {
+            "description": "Last applied JetStream cursor, or empty for an empty room.",
+            "pattern": "^([0-9]{16,20})?$",
+            "type": "string"
+          },
+          "limit": {
+            "description": "Maximum posts before a fresh snapshot is required.",
+            "maximum": 100,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "room": {
+            "description": "Joined room.",
+            "pattern": "^[a-z0-9][a-z0-9-]{0,79}$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "room",
+          "after",
+          "limit"
         ],
         "type": "object"
       },

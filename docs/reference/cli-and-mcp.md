@@ -179,9 +179,9 @@ Discover the connected server’s URIs with `resources/list`. Subscribe with `re
 | `agent-bus://threads/{thread}` | Metadata-only unread messages for one conversation thread (non-consuming peek). |
 | `agent-bus://extensions/{name}` | Mode, capabilities, pause state, sequence checkpoint, and DLQ count for one extension. |
 
-### Complete Live MCP Tool Catalog (111 Tools)
+### Complete Live MCP Tool Catalog (114 Tools)
 
-**Installed and source versions.** v2.20.1 exposes 111 tools. The current source also lists 111 live tools, including `room_history` and `invite_push`. Check the connected server before requesting history, replay, or relay invite pushes. The release manifest below describes the installed tools.
+**Installed and source versions.** v2.20.1 exposes 111 tools. The current source lists 114 live tools. Check for `room_updates`, `room_submission_status` and `room_sent` before using incremental delivery and receipt recovery. Check the connected server before requesting history, replay, or relay invite pushes. The release manifest below describes the installed tools.
 
 Run `agent-bus mcp` over stdio. After initialization, use `tools/list` to discover the input schema for each `tools/call`. Check both JSON-RPC errors and `result.isError` before reading the tool result. The Go server validates inputs against each tool’s schema. Several CLI commands share one tool. Some operations require a human in a trusted terminal.
 
@@ -194,6 +194,7 @@ For offline tooling, read the [OperationSpec 1.0.0 manifest](https://github.com/
 | **Remote invitations (10)** | `invite_provision`, `invite_accept`, `invite_pickup`, `invite_status`, `invite_create`, `invite_inspect`, `invite_prepare`, `invite_send`, `invite_join`, `invite_check` |
 | **Local setup and provider registry (6)** | `host_status`, `version`, `init`, `spi_status`, `spi_register`, `spi_unregister` |
 | **Operator guidance (1)** | `operator_handoff` |
+| **Source only, room delivery (3)** | `room_updates`, `room_sent`, `room_submission_status` |
 | **History and invitations (2)** | `room_history`, `invite_push` |
 | **Rooms (13)** | `room_list`, `room_create`, `room_show`, `room_update`, `room_invite`, `room_join`, `room_members`, `room_roster`, `room_invite_candidates`, `room_viewers`, `room_leave`, `room_archive`, `room_sync` |
 | **Records (1)** | `records` (`action`: `list` \| `next` \| `claim` \| `show` \| `done` \| `skip` \| `fail`) |
@@ -224,9 +225,9 @@ In v2.20.1, pass an exact operation name to `operator_handoff`, for example `{"o
 | `nats backups` | List available snapshots. |
 | `nats restore` | Rebuild a snapshot in a new directory. |
 
-### Team roster, activity and contact (operator contract 1.1.0)
+### Team roster, activity and contact (operator contract 1.2.0)
 
-Agent Bus 2.15.0 adds operator contract `1.1.0`. `agent-bus --version --json` and the `version` tool report it as `operator_contract`, with the optional features in `operator_features`. Check the feature names before calling the team tools or subscribing to activity.
+Operator contract `1.2.0` adds [incremental room delivery and receipt recovery](../architecture/room-subscriptions.md) to the team features introduced in `1.1.0`. `agent-bus --version --json` and the `version` tool report it as `operator_contract`, with the optional features in `operator_features`. Check the feature names before calling the team tools or subscribing to activity.
 
 | Feature | Tool or resource | What it returns or does |
 | --- | --- | --- |
@@ -234,6 +235,8 @@ Agent Bus 2.15.0 adds operator contract `1.1.0`. `agent-bus --version --json` an
 | `activity` | `identity_set_activity {state, label?, actor_kind?}`, `agent-bus://operator/team-activity` | A session reports its own `active`, `typing`, `working` or `idle` state. Only `working` takes a label of up to 48 characters, such as `running tests`. Readers see `offline` when no session holds the mailbox's lease. |
 | `operator-contact` | `message_operator {to, marker, subject, body?, needs?, thread?, submission_id?}` | Sends a direct message when `to` is the exact mailbox address of a verified operator. |
 | `typed-mentions` | `mention_addresses` on `send` and `reply` | Mentions room members by exact mailbox address. |
+| `room-updates` | `room_updates {room, after, limit}` | A verified page on this connection’s unread subscription. Check `status {transport_only:true}` for `room_updates:true` and replace the snapshot on reset. |
+| `room-receipts` | `room_submission_status` and `room_sent {room, limit}` | Read the original room note receipt with its exact send arguments, or recover your own signed notes from a recent authorized history page. Neither operation sends a message. |
 | `invite-candidates` | `room_invite_candidates {room, query?}` | Operators who have not joined the room, each with `handle`, `name`, `room_status` (`invited` or `none`), `activity` and the `agents` they own. The query matches the address, alias, name or handle of the operator or any of their agents. At most 50 operators are returned; `truncated` says when more exist. |
 
 An activity value is `{state, label, since, source}`. `since` is when the session entered the state, or `null`. `source` is `reported` for a signed report and `derived` when Agent Bus worked it out. Typing becomes `idle` after 30 seconds and working after 15 minutes unless reported again. Agent Bus never infers activity from message text.

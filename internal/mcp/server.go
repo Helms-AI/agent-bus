@@ -304,6 +304,9 @@ func (s *Server) HandleRequest(ctx context.Context, req RPCRequest, env map[stri
 		}
 
 		start := time.Now()
+		if toolName == "room_updates" && subs != nil {
+			ctx = subs.bindRoomFeed(ctx, runEnv)
+		}
 		out, isErr, err := def.Handler(ctx, runEnv, args)
 		durMS := time.Since(start).Milliseconds()
 		if err != nil {
