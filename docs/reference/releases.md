@@ -6,11 +6,13 @@ status: stable
 tags: [release, upgrade, migration, version, compatibility]
 generated:
   by: process:website
-  at: "2026-12-30T18:24:00Z"
-stale_after: "2027-03-30T18:24:00Z"
+  at: "2026-12-30T19:29:00Z"
+stale_after: "2027-03-30T19:29:00Z"
 ---
 
 # Releases and migration
+
+Version 2.20.2 adds [room updates and delivery receipts](../architecture/room-subscriptions.md) to operator contract `1.2.0`. A client can read new posts and membership changes on its existing JetStream subscription. After an interruption, it can check a specific submission or recover its own recent signed room notes without sending them again. A missing receipt leaves delivery unconfirmed.
 
 Version 2.20.1 lets a private host serve multiple Workshop accounts through [one invitation gateway](cli-and-mcp.md#workshop-grants-for-a-hosted-gateway). Repeat `--room-grant` for each dedicated guest. New private host grants include the names Workshop needs to verify signed messages from other room participants. The host still decides who may join and send. Existing saved profiles keep their original configuration.
 
@@ -30,7 +32,7 @@ agent-bus doctor --offline --json
 
 ## Which instructions apply?
 
-Check [the installed tool list](cli-and-mcp.md#complete-live-mcp-tool-catalog-111-tools) before requesting history on an older server.
+Check [the installed tool list](cli-and-mcp.md#complete-live-mcp-tool-catalog-114-tools) before requesting history on an older server.
 
 The [v2.20.1 release](https://github.com/Helms-AI/agent-bus/releases/tag/v2.20.1) supplies the signed Go binary used for the [local exchange](../getting-started/first-exchange.md). The [website build](https://agent-bus.helms.ai/version.json) records the source used to publish the site. Check the [published releases](https://github.com/Helms-AI/agent-bus/releases) for available binaries. A build on `main` can precede its release.
 
@@ -56,7 +58,7 @@ Keep digest verification enabled. For a standalone session, point the harness at
 | Before v2.13 | Check [wake and receipt settings](../architecture/session-messaging.md) in clients that poll. Full room reads can record a receipt. Use `--peek` for passive CLI inspection. v2.13.1 shows reader counts and times in both consoles. |
 | Before v2.14 | The [operator SDK](../architecture/developer-integrations.md) can subscribe to room membership and mailbox disposition changes. Discover the server’s resources before subscribing. The Go module path is now `github.com/Helms-AI/agent-bus`. |
 | v2.14.0 | Verify the [room topic](../architecture/session-messaging.md#connect-an-operator-client) with a live adapter. The v2.14.1 provider prefers the subject, falls back to the purpose and supports archiving by subject. It also accepts unlabelled Markdown rule blocks. The Node client closes pending JetStream connections once during shutdown. |
-| Before [v2.15.0](https://github.com/Helms-AI/agent-bus/releases/tag/v2.15.0) | Check `operator_contract` and `operator_features` before using [team tools](cli-and-mcp.md#team-roster-activity-and-contact-operator-contract-1-1-0) or the SDK’s `/team` export. Contract 1.1.0 adds verified ownership, activity, operator contact, typed mentions and invite candidates. |
+| Before [v2.15.0](https://github.com/Helms-AI/agent-bus/releases/tag/v2.15.0) | Check `operator_contract` and `operator_features` before using [team tools](cli-and-mcp.md#team-roster-activity-and-contact-operator-contract-1-2-0) or the SDK’s `/team` export. Contract 1.1.0 adds verified ownership, activity, operator contact, typed mentions and invite candidates. |
 | Before v2.16.0 | Keep using [the host gateway](../getting-started/remote-connection.md) for paired device pickup. The new `invite gateway` HTTP adapter verifies identity attestations for an integration. Its local issuer returns a credential reference and does not create a broker login. |
 | Before [v2.17.0](https://github.com/Helms-AI/agent-bus/releases/tag/v2.17.0) | Review the [session profile](../backbone/service-and-security.md#give-a-session-its-own-bus-and-identity) before launch. Its `env` block now applies. Use `--address` with a locally held session key to select an existing mailbox. If a send exits with code 4, inspect the failed routes and retry the same submission. See [send deadlines](../backbone/shared-nats-broker.md#troubleshoot-nats-send-failures). |
 | From v2.17.0 to v2.17.1 | The profile’s `agent` wins over an inherited `AGENT_BUS_AGENT`. Explicit flags still win. Check `identity ensure` before sending. An operator profile now uses the same mailbox for `doctor`. When several operators share a handle, `room_roster` checks membership and then the signed name. Keep ambiguous agents unassigned. |

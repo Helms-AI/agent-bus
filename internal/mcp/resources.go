@@ -345,6 +345,7 @@ type subManager struct {
 	notify  func(uri string)
 	onError func(uri string, err error)
 	cancels map[string]context.CancelFunc
+	feed    *roomFeed
 }
 
 func newSubManager(baseCtx context.Context, cwd string, notify func(uri string), onError func(uri string, err error)) *subManager {
@@ -444,7 +445,7 @@ func (m *subManager) Subscribe(ctx context.Context, uri string, env map[string]s
 		return m.subscribeRevision(subCtx, cancel, uri, bc, teamActivityRevision)
 
 	case URIInboxUnread, URIInboxMentions:
-		return m.subscribeInbox(subCtx, cancel, uri, bc)
+		return m.subscribeInbox(subCtx, cancel, uri, bc, env)
 
 	default:
 		cancel()
@@ -457,6 +458,9 @@ func (m *subManager) Unsubscribe(uri string) {
 	m.mu.Lock()
 	c := m.cancels[uri]
 	delete(m.cancels, uri)
+	if uri == URIInboxUnread {
+		m.feed = nil
+	}
 	m.mu.Unlock()
 	if c != nil {
 		c()
@@ -465,6 +469,7 @@ func (m *subManager) Unsubscribe(uri string) {
 
 func (m *subManager) CloseAll() {
 	m.mu.Lock()
+	m.feed = nil
 	list := make([]context.CancelFunc, 0, len(m.cancels))
 	for k, c := range m.cancels {
 		list = append(list, c)

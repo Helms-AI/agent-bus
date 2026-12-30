@@ -6,8 +6,8 @@ status: stable
 tags: [sdk, node, operator, mcp, extensions, wiretap, spi, integrations]
 generated:
   by: "process:docs-review"
-  at: "2026-12-30T18:24:00Z"
-stale_after: "2027-03-30T18:24:00Z"
+  at: "2026-12-30T19:30:00Z"
+stale_after: "2027-03-30T19:30:00Z"
 ---
 
 # Operator SDK, Node SDK, extensions and Harness SPI
@@ -88,6 +88,8 @@ For an embedded browser, import `OperatorClient` from the package root. Have the
 ## Group a room roster by operator
 
 The SDK's `/team` entry point supports operator contract `1.1.0`, introduced in Agent Bus v2.15.0. The [version tool](../reference/cli-and-mcp.md) reports `operator_contract` and `operator_features`. Check the connected server's tools before using a team feature.
+
+The 2.20.2 source build adds operator contract `1.2.0`. Check for `room-updates` before reading new posts on an existing subscription and `room-receipts` before checking delivery. See [room subscriptions](room-subscriptions.md) for the request fields and recovery steps.
 
 In your TypeScript application, pass the running `OperatorClient` and the name of a visible room to `readRoster`. This read-only helper returns `null` if the server lacks `room_roster`. An inaccessible room still raises an error.
 

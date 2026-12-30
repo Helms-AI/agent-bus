@@ -75,7 +75,7 @@ func (s *inboxSubscription) poll(ctx context.Context, bc *bus.Context, report fu
 	return fresh, nil
 }
 
-func (m *subManager) subscribeInbox(ctx context.Context, cancel context.CancelFunc, uri string, bc *bus.Context) error {
+func (m *subManager) subscribeInbox(ctx context.Context, cancel context.CancelFunc, uri string, bc *bus.Context, env ...map[string]string) error {
 	inbox := newInboxSubscription(uri)
 	report := func(err error) {
 		if ctx.Err() == nil && m.onError != nil {
@@ -125,6 +125,12 @@ func (m *subManager) subscribeInbox(ctx context.Context, cancel context.CancelFu
 		pollDur = cfgPoll
 	}
 
+	var feed *roomFeed
+	var requests chan roomUpdateCall
+	if uri == URIInboxUnread && len(env) == 1 && supportsRoomUpdates(bc) {
+		requests = make(chan roomUpdateCall)
+		feed = &roomFeed{ctx: ctx, env: maps.Clone(env[0]), requests: requests}
+	}
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
@@ -141,6 +147,10 @@ func (m *subManager) subscribeInbox(ctx context.Context, cancel context.CancelFu
 			select {
 			case <-ctx.Done():
 				return
+			case call := <-requests:
+				page, err := readRoomUpdates(call.Ctx, bc, call.Input)
+				call.Response <- roomUpdateResponse{page, err}
+				continue
 			case <-heartbeat:
 				if err := bc.Identity.RenewLease(ctx); err != nil {
 					report(err)
@@ -167,6 +177,9 @@ func (m *subManager) subscribeInbox(ctx context.Context, cancel context.CancelFu
 	}()
 
 	m.mu.Lock()
+	if uri == URIInboxUnread {
+		m.feed = feed
+	}
 	previous := m.cancels[uri]
 	m.cancels[uri] = func() {
 		cancel()

@@ -55,7 +55,9 @@ class FakePort implements TeamPort {
 describe('team contract decoders', () => {
   it('decodes a roster into a discriminated union', () => {
     const roster = decodeRoster(rosterWire);
-    expect(OPERATOR_CONTRACT_VERSION).toBe('1.1.0');
+    expect(OPERATOR_CONTRACT_VERSION).toBe('1.2.0');
+    expect(OPERATOR_FEATURES).toContain('room-updates');
+    expect(OPERATOR_FEATURES).toContain('room-receipts');
     expect(OPERATOR_FEATURES).toContain('participant-ownership');
     expect(roster.participants.map((p) => p.kind)).toEqual(['operator', 'agent', 'agent', 'unknown']);
     const agent = roster.participants[1];

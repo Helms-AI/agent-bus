@@ -11,7 +11,7 @@ import (
 
 // Build-time variables optionally overridden via -ldflags "-X github.com/Helms-AI/agent-bus/internal/version.Version=...".
 var (
-	Version          = "2.20.1"
+	Version          = "2.20.2"
 	WireVersion      = "1.4.0"
 	WireVersions     = []string{"1.4.0", "2.0.0"}
 	DefaultWireCodec = "auto"
@@ -21,13 +21,16 @@ var (
 )
 
 // OperatorContract versions the operator-facing MCP surface (tools, resources
-// and their typed answers) that clients such as the Console and the ADE use.
+// and their typed answers) that clients such as the Console and Workshop use.
 // 1.0.0 is the 2.14.x surface. 1.1.0 adds the team features below, additively.
+// 1.2.0 adds incremental inbox delivery and verified sent-note recovery.
 // A minor bump only adds; clients feature-detect with OperatorFeatures.
-const OperatorContract = "1.1.0"
+const OperatorContract = "1.2.0"
 
 // OperatorFeatures lists optional operator-contract features this build offers.
 var OperatorFeatures = []string{
+	"room-updates",          // room_updates on a live inbox subscription
+	"room-receipts",         // room_submission_status and room_sent
 	"participant-ownership", // room_roster owner field
 	"activity",              // identity_set_activity and agent-bus://operator/team-activity
 	"operator-contact",      // message_operator

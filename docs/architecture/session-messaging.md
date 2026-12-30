@@ -6,8 +6,8 @@ status: stable
 tags: [spi, messaging, jetstream, identity, context]
 generated:
   by: process:engineering
-  at: "2026-12-30T18:01:00Z"
-stale_after: "2027-03-30T18:01:00Z"
+  at: "2026-12-30T19:29:00Z"
+stale_after: "2027-03-30T19:29:00Z"
 ---
 
 # Messaging across harness sessions
@@ -28,7 +28,9 @@ If a subscription times out or fails temporarily, the SDK keeps the connection o
 
 Subscribe to the [supported MCP resources](../reference/cli-and-mcp.md#subscribable-push-resources) needed by the interface. Use `room_list`, `room_members` and `identity_list` for discovery, `room_join` to join, and `room_invite` to invite existing endpoints. The `invite_create`, `invite_inspect` and `invite_join` tools handle the separate invitation flow for a new device. Get the exact inputs from the connected tool catalog.
 
-To show a team, use the `/team` export (Agent Bus 2.15.0 and later). `TeamClient` wraps an `OperatorClient` and decodes every answer at runtime. `roster(room)` returns a discriminated union of operator, agent and unknown participants. `groupRoster` puts each agent under its verified operator and every other row in `unassigned`. `setActivity`, `messageOperator`, `inviteCandidates` and `teamActivity` cover the rest of [operator contract 1.1.0](../reference/cli-and-mcp.md#team-roster-activity-and-contact-operator-contract-1-1-0). Call `capabilities()` first. On an older server, build the roster with `degradedRoster` from `room_members`: every row is unknown, with no owner and no activity.
+To show a team, use the `/team` export (Agent Bus 2.15.0 and later). `TeamClient` wraps an `OperatorClient` and decodes every answer at runtime. `roster(room)` returns a discriminated union of operator, agent and unknown participants. `groupRoster` puts each agent under its verified operator and every other row in `unassigned`. `setActivity`, `messageOperator`, `inviteCandidates` and `teamActivity` cover the rest of [operator contract 1.1.0](../reference/cli-and-mcp.md#team-roster-activity-and-contact-operator-contract-1-2-0). Call `capabilities()` first. On an older server, build the roster with `degradedRoster` from `room_members`: every row is unknown, with no owner and no activity.
+
+Operator contract `1.2.0` adds [room updates and receipt recovery](room-subscriptions.md). Check the connected server for the `room-updates` and `room-receipts` features. Use `room_updates` on the same subscribed connection. After a reset, take a fresh snapshot. Use `room_submission_status` with the original send arguments to check a specific note. Use `room_sent` to recover recent signed broadcasts from the same session. Neither lookup sends a message.
 
 Inbox resource updates are read hints. Use `inbox` with `peek: true`, `all: true`, `latest: true` and a positive limit for a bounded view that includes handled items. An application that needs durable catch-up beyond the bounded history can use the session’s cursored Harness SPI inbox below. Keep message IDs for deduplication and keep each cursor scoped to its provider, endpoint and filter. Use `reply` with the parent message ID for progress or a final answer. Preserve the submission ID and payload for an identical write retry.
 
