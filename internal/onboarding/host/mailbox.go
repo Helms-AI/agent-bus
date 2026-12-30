@@ -51,15 +51,23 @@ func (m RoomMailbox) current() (credentials, error) {
 			Room  string `json:"room"`
 		} `json:"room_agents,omitempty"`
 	}
-	if err != nil || decode(data, &state) != nil || !reflect.DeepEqual(c, state.Host) || state.validate() != nil {
+	if err != nil || decode(data, &state) != nil || !reflect.DeepEqual(c, state.Host) {
 		return nil, errRoomMailbox
 	}
 	for _, agent := range state.RoomAgents {
-		if agent.Login == m.login {
+		if agent.Login == m.login || agent.Room == "" {
 			return nil, errRoomMailbox
 		}
 	}
-	for _, guest := range state.Guests {
+	// Include room agents only in inventory validation and credential accounting.
+	guests := state.Guests
+	for _, agent := range state.RoomAgents {
+		state.Guests = append(state.Guests, Guest{Login: agent.Login, Agents: []string{agent.Login}})
+	}
+	if state.validate() != nil {
+		return nil, errRoomMailbox
+	}
+	for _, guest := range guests {
 		if guest.Login == m.login && len(guest.Agents) == 1 {
 			ca, _, err := invitation.ReadPublicCA(c.file("certs", "ca.pem"))
 			if err != nil || ca != m.ca {

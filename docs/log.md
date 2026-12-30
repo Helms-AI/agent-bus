@@ -2,6 +2,8 @@
 
 ## 2026-12-30
 
+- Clarified which logins qualify when a host also serves agents in other rooms.
+
 - Documented private host mailbox grants for Workshop accounts.
 
 - Prepared 2.20.0 with persistent room invitations and device recovery.

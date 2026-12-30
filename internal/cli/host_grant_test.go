@@ -32,12 +32,12 @@ func TestPrivateHostGateway(t *testing.T) {
 	if _, err = tlsutil.EnsureCAAndServerCert(tlsutil.CertOptions{Dir: filepath.Join(cfg.StateDir, "certs"), Hosts: []string{cfg.ServerName}}); err != nil {
 		t.Fatal(err)
 	}
-	guests := `{"host":` + string(raw) + `,"guests":[{"login":"guest","agents":["guest"]}]}`
+	guests := `{"host":` + string(raw) + `,"room_agents":[{"login":"observer","room":"other"}],"guests":[{"login":"guest","agents":["guest"]}]}`
 	if err = os.WriteFile(filepath.Join(cfg.StateDir, "guests.json"), []byte(guests), 0600); err != nil {
 		t.Fatal(err)
 	}
 	var fixture strings.Builder
-	for _, name := range []string{"AUTHORITY", "OWNER", "GUEST"} {
+	for _, name := range []string{"AUTHORITY", "OWNER", "GUEST", "OBSERVER"} {
 		fixture.WriteString("NATS_PASS_" + name + "=p" + strings.Repeat("0", 64) + "\n")
 	}
 	if err = os.WriteFile(filepath.Join(cfg.StateDir, "broker.env"), []byte(fixture.String()), 0600); err != nil {
@@ -55,7 +55,7 @@ func TestPrivateHostGateway(t *testing.T) {
 	if err = start("guest", broker); err != nil {
 		t.Fatalf("dedicated host grant unavailable: %v", err)
 	}
-	for _, login := range []string{"owner", "authority", "absent", ""} {
+	for _, login := range []string{"owner", "authority", "observer", "absent", ""} {
 		if start(login, broker) == nil {
 			t.Fatal("accepted unauthorized login")
 		}
