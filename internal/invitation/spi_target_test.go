@@ -199,6 +199,13 @@ func TestTargetSPIProviderAndHTTPEndpointsEndToEnd(t *testing.T) {
 		IssuedAt:        now.Unix(),
 		ExpiresAt:       now.Add(60 * time.Second).Unix(),
 	})
+	otherRoom := claim
+	otherRoom.Room = "different"
+	if _, failure := svc.RedeemClaim(t.Context(), RedeemClaimParams{
+		Claim: otherRoom, Attestation: WireAttestation{Token: ghJWT}, ProjectScope: "proj-helms-ade",
+	}); failure == nil || failure.Code != "DENIED" {
+		t.Fatal("a mismatched room must leave the reviewed invitation unspent")
+	}
 	redeemBody, _ := json.Marshal(RedeemClaimParams{
 		Claim:        claim,
 		Attestation:  WireAttestation{Token: ghJWT, Principal: ghUser, Audience: broker, DevicePublicKey: "ed25519:mac-pub-1"},

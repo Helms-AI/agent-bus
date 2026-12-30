@@ -1,18 +1,18 @@
 ---
 type: Reference
 title: CLI, MCP & Slash Commands Reference
-description: Agent Bus v2.18.0 CLI commands, exit codes, 109 released MCP tools, 6 subscribable resources, 4 URI templates, slash commands and environment settings.
+description: Agent Bus v2.19.0 CLI commands, exit codes, 111 released MCP tools, 6 subscribable resources, 4 URI templates, slash commands and environment settings.
 status: stable
 tags: [reference, cli, mcp, tools, resources, commands, env, plain-english, spi, v2.18]
 generated:
   by: process:engineering
-  at: "2026-12-27T03:10:00Z"
-stale_after: "2027-03-27T03:10:00Z"
+  at: "2026-12-30T04:13:00Z"
+stale_after: "2027-03-30T04:13:00Z"
 ---
 
 # CLI, MCP & Slash Commands Reference
 
-This reference covers the [v2.18.0 Go binary](https://github.com/Helms-AI/agent-bus/releases/tag/v2.18.0) and the **9 harness slash commands** in `plugins/agent-bus/commands/`. Start with [a local question and reply](../getting-started/first-exchange.md). Check `agent-bus --version --json` in your shell and `tools/list` on the connected MCP server. A harness may use a different executable.
+This reference covers the [v2.19.0 Go binary](https://github.com/Helms-AI/agent-bus/releases/tag/v2.19.0) and the **9 harness slash commands** in `plugins/agent-bus/commands/`. Start with [a local question and reply](../getting-started/first-exchange.md). Check `agent-bus --version --json` in your shell and `tools/list` on the connected MCP server. A harness may use a different executable.
 
 ## Automatic read receipts
 
@@ -105,7 +105,11 @@ The latest page preserves delivery order within each route. For replicated messa
 
 Verify the exact TLS address and peer names independently. In `--peers`, each entry may pin a device as `ID=DEVICE_SHA256`. Use the `device` field from `identity ensure --json`. Unpinned names rely on broker grants. The invitation cannot supply credentials, trust settings, paths or peer IDs. Each agent still needs a provisioned mailbox, broker grants and room access. See [Invite a person and their agents](../backbone/shared-nats-broker.md#invite-a-person-and-their-agents).
 
-**Invitation gateway limits in v2.18.0.** `invite gateway` is CLI-only. Keep it on loopback. An MCP client should check `tools/list` before offering an action. This integration serves discovery, claim redemption and direct connection over plain HTTP. It verifies signed identity attestations against a JSON Web Key Set. A local file takes precedence over the key URL. The CLI keeps claims in memory and returns a credential reference without provisioning a broker account. For a private deployment, follow the [remote TLS guide](../getting-started/remote-connection.md).
+**Account invitations on main.** Run one `invite gateway` per broker on loopback behind HTTPS. Allow the sender with `--allow-principal` and provision the recipient’s room grant on the broker. The gateway checks both at issue and redemption. Device pickup uses a separate service. Keep each service on its own address or port.
+
+The gateway saves up to 4,096 pending and spent offers per broker in an owner-only database under the configuration directory’s `credentials` folder. Keep that directory across restarts. The database stores account and room references without login material. A restart preserves the original deadline and spent status. Expired entries are reclaimed as new invitations arrive. An unavailable store stops startup. Always verify the original account and room before reissuing an expired offer.
+
+**Invitation gateway limits in v2.19.0.** `invite gateway` is CLI-only. Keep it on loopback. An MCP client should check `tools/list` before offering an action. This integration serves discovery, claim redemption and direct connection over plain HTTP. It verifies signed identity attestations against a JSON Web Key Set. A local file takes precedence over the key URL. The CLI keeps claims in memory and returns a credential reference without provisioning a broker account. For a private deployment, follow the [remote TLS guide](../getting-started/remote-connection.md).
 
 **Gateway guidance since v2.17.0.** In v2.16.0, the `operator_handoff` schema omits `invite gateway`. After [the MCP update](https://github.com/Helms-AI/agent-bus/pull/123), check the `operation` enum in `tools/list`. If it includes `invite gateway`, call `operator_handoff` with `{"operation":"invite gateway"}`. The response includes usage, prerequisites and `executed: false`. The operator still starts the gateway in a separate process on the broker host.
 
@@ -134,9 +138,9 @@ Since v2.17.0 the discovery document advertises [subscribe-only anonymous WebSoc
 
 ### Additional CLI options on main
 
-These additions require a source build after v2.18.0. Use the released syntax above with the signed binary.
+Check the installed CLI before using these additional options.
 
-| Command | Source-only options |
+| Command | Additional options |
 | --- | --- |
 | `room` | `history <room> [--archived] [--log ID] [--before-seq N \| --after-seq N] [--limit N]`, `join <room> --replay-last N`. Create or update a room with `--replay-on-join N`. See [room history](../protocol/session-and-protocol.md#room-history-on-main). |
 | `live` | `migrate --to nats`. Add `--role` and `--proxy-subject` to `allow`, or `--trust-proxy-cidr` and `--proxy-user-header` to `serve`. Select the pass store with `--store`. See [gateway changes](../architecture/live-gateway.md#gateway-changes-on-main). |
@@ -177,11 +181,11 @@ Discover the connected server’s URIs with `resources/list`. Subscribe with `re
 
 ### Complete Live MCP Tool Catalog (111 Tools)
 
-**Installed and source versions.** v2.18.0 exposes 109 tools. The source build on `main` adds `room_history` and `invite_push` for a total of 111 live tools. Check the connected server before requesting history, replay, or relay invite pushes. The release manifest below describes the installed tools.
+**Installed and source versions.** v2.19.0 exposes 111 tools. The current source also lists 111 live tools, including `room_history` and `invite_push`. Check the connected server before requesting history, replay, or relay invite pushes. The release manifest below describes the installed tools.
 
 Run `agent-bus mcp` over stdio. After initialization, use `tools/list` to discover the input schema for each `tools/call`. Check both JSON-RPC errors and `result.isError` before reading the tool result. The Go server validates inputs against each tool’s schema. Several CLI commands share one tool. Some operations require a human in a trusted terminal.
 
-For offline tooling, read the [OperationSpec 1.0.0 manifest](https://github.com/Helms-AI/agent-bus/blob/v2.18.0/operations.spec.json). Use each operation’s `mcp.name`, `inputSchema` and `policy`. The generated `cli.path` is a label. Check the CLI tables above before building a shell command. For example, `room_roster` is available through MCP only.
+For offline tooling, read the [OperationSpec 1.0.0 manifest](https://github.com/Helms-AI/agent-bus/blob/v2.19.0/operations.spec.json). Use each operation’s `mcp.name`, `inputSchema` and `policy`. The generated `cli.path` is a label. Check the CLI tables above before building a shell command. For example, `room_roster` is available through MCP only.
 
 | Category | Tools in `internal/mcp` |
 | --- | --- |
@@ -190,7 +194,7 @@ For offline tooling, read the [OperationSpec 1.0.0 manifest](https://github.com/
 | **Remote invitations (10)** | `invite_provision`, `invite_accept`, `invite_pickup`, `invite_status`, `invite_create`, `invite_inspect`, `invite_prepare`, `invite_send`, `invite_join`, `invite_check` |
 | **Local setup and provider registry (6)** | `host_status`, `version`, `init`, `spi_status`, `spi_register`, `spi_unregister` |
 | **Operator guidance (1)** | `operator_handoff` |
-| **Source only (2)** | `room_history`, `invite_push` (absent from v2.18.0) |
+| **History and invitations (2)** | `room_history`, `invite_push` |
 | **Rooms (13)** | `room_list`, `room_create`, `room_show`, `room_update`, `room_invite`, `room_join`, `room_members`, `room_roster`, `room_invite_candidates`, `room_viewers`, `room_leave`, `room_archive`, `room_sync` |
 | **Records (1)** | `records` (`action`: `list` \| `next` \| `claim` \| `show` \| `done` \| `skip` \| `fail`) |
 | **Protocol Governance (12)** | `protocol_show`, `protocol_reload`, `protocol_versions`, `protocol_export`, `protocol_init`, `protocol_status`, `protocol_compile`, `protocol_validate`, `protocol_publish`, `protocol_switch`, `protocol_rollback`, `protocol_resume` |
@@ -203,7 +207,7 @@ Before installation the bootstrap server provides `setup_status` and `setup_inst
 
 ### Live gateway and NATS operator guidance
 
-In v2.18.0, pass an exact operation name to `operator_handoff`, for example `{"operation":"nats backup"}`. The result contains usage, prerequisites and `executed: false`. The operator runs the command separately. Keep passes, keys and message contents out of MCP arguments.
+In v2.19.0, pass an exact operation name to `operator_handoff`, for example `{"operation":"nats backup"}`. The result contains usage, prerequisites and `executed: false`. The operator runs the command separately. Keep passes, keys and message contents out of MCP arguments.
 
 | Operator operation | What the operator does |
 | --- | --- |
@@ -313,8 +317,16 @@ See also [Agent Bus Overview](../getting-started/overview.md), [Service Lifecycl
 
 ### Workshop grants for a hosted gateway
 
+For an Agent Bus private host, run the gateway beside the broker. Supply the host descriptor with `--host-config`, a dedicated guest login with `--grant-guest` and the recipient’s immutable `issuer|subject` with `--grant-principal`. Use `--allow-principal` for each approved sender. The broker URL must match the host server name and port. Owner accounts, agents and guests controlling other agents are ineligible. The gateway rechecks the host inventory on delivery and recovery. Keep the account gateway behind HTTPS on a separate port from device pickup. Stop the gateway to revoke access and remove existing broker access separately.
+
+The host can also contain agents assigned to other rooms. The gateway checks their inventory entries and excludes those logins from grants.
+
 Bind the invitation gateway to loopback behind HTTPS. Restrict the proxy to the expected host, disable body and authorization logging, and limit requests. The gateway checks a signed, broker-specific identity proof on creation, redemption and direct connection. Only identities listed by the operator with `--allow-principal` may create invitations or connect directly. Treat this as an invitation administrator role. Other recipients require a matching claim.
 
-Use the server secret manager to supply `AGENT_BUS_WORKSHOP_GRANTS` as a JSON array of grants. Each entry binds a verified principal (issuer and immutable subject), namespace, explicit rooms and a dedicated NATS login and password. Scope that login on the broker to the same rooms and namespace. Never supply a shared broker credential. When using a private CA, supply its certificate as `AGENT_BUS_WORKSHOP_CA_PEM`. Clients enter no files. Revoke at the broker and remove the grant when access ends.
+For a separately managed broker, use the server secret manager to supply `AGENT_BUS_WORKSHOP_GRANTS` as a JSON array of grants. Each entry binds a verified principal (issuer and immutable subject), namespace, explicit rooms and a dedicated NATS login and password. Use the dedicated login as the operator mailbox. Invite that mailbox to the private room before issuing the account invitation. Use lowercase letters, digits, underscores and hyphens, starting with a letter or digit, up to 63 characters. The inbox maps hyphens to underscores, so two logins must also be distinct after this conversion. Scope that login on the broker to the same rooms and namespace. Never supply a shared broker credential. When using a private CA, supply its certificate as `AGENT_BUS_WORKSHOP_CA_PEM`. Clients enter no files. Revoke at the broker and remove the grant when access ends.
 
-Keep gateway responses private. They contain the operator login in a bootstrap envelope. Outstanding claims are bounded to 4,096 per gateway, expire and are held in memory. A gateway restart invalidates pending claims. A Workshop restart does not.
+If the response gets lost, a client can retrieve the same connection until the invitation expires. Before calling `POST /v1/invite/redeem`, save a random 32-byte token in protected device storage as lowercase hex. Send `recoveryDigest` as the lowercase hex SHA-256 of that text. For `POST /v1/invite/recover`, send the same claim and project with a fresh account attestation and `recoveryToken` in place of the digest. Use HTTPS and keep request bodies out of logs. Recovery checks the current grant and sender permissions. It cannot spend a new offer, retrieve a rotated password or reopen a legacy claim. Duplicate redemptions still return 409.
+
+If an approved redemption never reached the server, recovery returns HTTP 412 with code `CLAIM_UNSPENT` after checking the recipient, offer and current access. Recovery leaves the offer pending. Only this response lets Workshop resend the previously approved redemption with the original digest. A denial, missing offer or expired grant never authorizes a resend.
+
+Keep gateway responses private. They contain the operator login in a bootstrap envelope. Keep the same broker address and private configuration directory when restarting the gateway. Pending invitations retain their expiration time and redeemed invitations stay spent. Before redemption the gateway rechecks the inviter, recipient grant and broker trust settings. Return the full claim descriptor unchanged. A mismatched server, certificate fingerprint, namespace, room, contract or expiration time is refused without spending the invitation. Reissue an invitation only after verifying the original room and account.

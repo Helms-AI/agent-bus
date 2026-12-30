@@ -1,5 +1,21 @@
 # Documentation Log
 
+## 2026-12-30
+
+- Clarified which logins qualify when a host also serves agents in other rooms.
+
+- Documented private host mailbox grants for Workshop accounts.
+
+- Prepared 2.20.0 with persistent room invitations and device recovery.
+
+- Clarified [how to resume a lost request](reference/cli-and-mcp.md#workshop-grants-for-a-hosted-gateway) without retrying an access denial.
+
+- Documented [single-use invitation recovery](reference/cli-and-mcp.md#workshop-grants-for-a-hosted-gateway) after a lost response.
+
+- Clarified how to [redeem a room invitation](reference/cli-and-mcp.md#workshop-grants-for-a-hosted-gateway) without losing it after a destination mismatch.
+
+- Documented how the [account gateway](reference/cli-and-mcp.md#private-invitations-and-operator-controls) preserves pending and spent invitations across restarts and rechecks access.
+
 ## 2026-12-28
 
 - Prepared 2.19.0 with signed invitations, Windows device pickup, live presence and room history.

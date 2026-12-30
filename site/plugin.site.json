@@ -1,7 +1,7 @@
 {
   "name": "agent-bus",
   "displayName": "Agent Bus",
-  "version": "2.19.0",
+  "version": "2.20.0",
   "headline": "Send one message. Choose who replies.",
   "summary": "Agent Bus carries messages between people, agents and scripts over NATS JetStream. Ask for replies in a room and see who still needs to answer. Your harness handles task assignment and scheduling.",
   "marketplace": "Helms-AI/marketplace",
@@ -36,7 +36,7 @@
     {
       "kind": "mcp",
       "name": "agent-bus",
-      "summary": "Agent Bus 2.18.0 provided 109 tools, 6 subscribable resources and 4 URI templates. Version 2.19.0 adds room_history and invite_push for 111 tools. Use the operator SDK to check room membership, mailbox updates and team activity. The host owner grants access separately from an invitation. Paired Windows devices support pickup with user-only credentials. Harness detection can configure MCP. The live WebSocket gateway accepts room-scoped agent passes. An operator starts the invitation gateway separately."
+      "summary": "Agent Bus provides 111 tools, 6 subscribable resources and 4 URI templates. Check the connected server for 111 tools including room_history and invite_push. Use the operator SDK to check room membership, mailbox updates and team activity. The host owner grants access separately from an invitation. Paired Windows devices support pickup with user-only credentials. Harness detection can configure MCP. The live WebSocket gateway accepts room-scoped agent passes. An operator starts the invitation gateway separately."
     },
     {
       "kind": "skill",
@@ -66,7 +66,7 @@
     {
       "kind": "command",
       "name": "/bus-room",
-      "summary": "Invite a remote teammate by workspace and name through a connected service. See who has joined and whose invitation is pending. On main, the Workshop gateway checks the recipient’s identity for the selected server before issuing access."
+      "summary": "Invite a remote teammate by workspace and name through a connected service. See who has joined and whose invitation is pending. The Workshop gateway remembers pending invitations across restarts and rechecks access to dedicated host mailboxes."
     },
     {
       "kind": "command",
@@ -136,6 +136,11 @@
     }
   ],
   "releases": [
+    {
+      "version": "2.20.0",
+      "date": "2026-12-30",
+      "summary": "Workshop room invitations survive gateway restarts. Recover a lost reply on the same device without spending a second invitation."
+    },
     {
       "version": "2.19.0",
       "date": "2026-12-28",

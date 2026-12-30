@@ -114,16 +114,28 @@ type BoundInvitationConnection struct {
 
 // StoredClaim represents a broker-side pending one-use claim bound strictly to Recipient.
 type StoredClaim struct {
+	Inviter    PrincipalRef
 	Descriptor TargetClaimDescriptor
 	Recipient  PrincipalRef
 	ExpiresAt  time.Time
 	Redeemed   bool
 }
 
+// Check the route the recipient reviewed before spending the offer. Optional
+// display metadata is never used to choose a destination or issue a grant.
+func (s StoredClaim) matches(presented TargetClaimDescriptor, recipient PrincipalRef) bool {
+	d := s.Descriptor
+	return s.Recipient.CanonicalKey() == recipient.CanonicalKey() &&
+		d.ClaimID == presented.ClaimID && d.TargetContract == presented.TargetContract &&
+		d.Endpoint == presented.Endpoint && d.TLSFingerprint == presented.TLSFingerprint &&
+		d.Namespace == presented.Namespace && d.Room == presented.Room &&
+		d.ExpiresAt == presented.ExpiresAt
+}
+
 // ClaimStore persists and atomically consumes one-use broker claims.
 type ClaimStore interface {
 	Put(ctx context.Context, claim StoredClaim) error
-	Consume(ctx context.Context, claimID string, recipient PrincipalRef, now time.Time) (StoredClaim, error)
+	Consume(ctx context.Context, presented TargetClaimDescriptor, recipient PrincipalRef, now time.Time) (StoredClaim, error)
 }
 
 var (
@@ -163,10 +175,10 @@ func (s *MemoryClaimStore) Put(_ context.Context, claim StoredClaim) error {
 	return nil
 }
 
-func (s *MemoryClaimStore) Consume(_ context.Context, claimID string, recipient PrincipalRef, now time.Time) (StoredClaim, error) {
+func (s *MemoryClaimStore) Consume(_ context.Context, presented TargetClaimDescriptor, recipient PrincipalRef, now time.Time) (StoredClaim, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	stored, ok := s.claims[claimID]
+	stored, ok := s.claims[presented.ClaimID]
 	if !ok {
 		return StoredClaim{}, ErrClaimNotFound
 	}
@@ -176,11 +188,11 @@ func (s *MemoryClaimStore) Consume(_ context.Context, claimID string, recipient 
 	if !now.Before(stored.ExpiresAt) {
 		return StoredClaim{}, ErrClaimExpired
 	}
-	if stored.Recipient.CanonicalKey() != recipient.CanonicalKey() {
+	if !stored.matches(presented, recipient) {
 		return StoredClaim{}, ErrClaimRecipientDenied
 	}
 	stored.Redeemed = true
-	s.claims[claimID] = stored
+	s.claims[presented.ClaimID] = stored
 	return stored, nil
 }
 
@@ -327,6 +339,11 @@ func (s *TargetService) Discovery() BrokerDiscoveryDocument {
 
 // PrepareClaim reserves a one-use, PrincipalRef-bound claim on the broker.
 func (s *TargetService) PrepareClaim(ctx context.Context, params PrepareClaimParams) (TargetClaimDescriptor, *spi.WireError) {
+	return s.prepareClaim(ctx, params, PrincipalRef{})
+}
+
+// The inviter comes only from a verified attestation, never from wire metadata.
+func (s *TargetService) prepareClaim(ctx context.Context, params PrepareClaimParams, actor PrincipalRef) (TargetClaimDescriptor, *spi.WireError) {
 	if s.cfg.Claims == nil {
 		return TargetClaimDescriptor{}, &spi.WireError{Code: spi.ErrUnavailable, Message: "claim store unavailable"}
 	}
@@ -370,17 +387,31 @@ func (s *TargetService) PrepareClaim(ctx context.Context, params PrepareClaimPar
 		ExpiresAt:      expiresAt.Format(time.RFC3339),
 	}
 	if err := s.cfg.Claims.Put(ctx, StoredClaim{
+		Inviter:    actor,
 		Descriptor: desc,
 		Recipient:  params.Recipient,
 		ExpiresAt:  expiresAt,
 	}); err != nil {
-		return TargetClaimDescriptor{}, &spi.WireError{Code: spi.ErrInternal, Message: err.Error()}
+		if errors.Is(err, ErrClaimRecipientDenied) {
+			return TargetClaimDescriptor{}, &spi.WireError{Code: "DENIED", Message: "room invitation is not authorized"}
+		}
+		return TargetClaimDescriptor{}, &spi.WireError{Code: spi.ErrInternal, Message: "could not save invitation"}
 	}
 	return desc, nil
 }
 
 // RedeemClaim verifies the JWKS attestation, atomically consumes the one-use claim, and issues scoped operator credentials.
 func (s *TargetService) RedeemClaim(ctx context.Context, params RedeemClaimParams) (BoundInvitationConnection, *spi.WireError) {
+	return s.deliverClaim(ctx, deliveryParams{RedeemClaimParams: params}, false)
+}
+
+type deliveryParams struct {
+	RedeemClaimParams
+	RecoveryDigest string `json:"recoveryDigest,omitempty"`
+	RecoveryToken  string `json:"recoveryToken,omitempty"`
+}
+
+func (s *TargetService) deliverClaim(ctx context.Context, params deliveryParams, recovering bool) (BoundInvitationConnection, *spi.WireError) {
 	if s.cfg.Verifier == nil || s.cfg.Claims == nil || s.cfg.Issuer == nil {
 		return BoundInvitationConnection{}, &spi.WireError{Code: spi.ErrUnavailable, Message: "target service is not fully configured"}
 	}
@@ -396,27 +427,45 @@ func (s *TargetService) RedeemClaim(ctx context.Context, params RedeemClaimParam
 		Subject:       claims.Subject,
 		DisplayHandle: claims.DisplayHandle,
 	}
-	stored, err := s.cfg.Claims.Consume(ctx, params.Claim.ClaimID, verifiedPrincipal, s.nowFn().UTC())
+	req := CredentialGrantRequest{
+		Principal:       verifiedPrincipal,
+		DevicePublicKey: claims.DevicePublicKey,
+		Namespace:       params.Claim.Namespace,
+		Room:            params.Claim.Room,
+		ProjectScope:    strings.TrimSpace(params.ProjectScope),
+	}
+	var grant CredentialGrantResult
+	var stored StoredClaim
+	if recovering || params.RecoveryDigest != "" || params.RecoveryToken != "" {
+		store, ok := s.cfg.Claims.(*GatewayClaims)
+		delivery, e := newMailboxDelivery(s.cfg.Issuer, req, params, recovering)
+		if !ok || e != nil {
+			return BoundInvitationConnection{}, &spi.WireError{Code: "DENIED", Message: "receipt unavailable"}
+		}
+		stored, err = store.deliver(ctx, params.Claim, verifiedPrincipal, s.nowFn().UTC(), delivery)
+		grant = delivery.result
+	} else {
+		stored, err = s.cfg.Claims.Consume(ctx, params.Claim, verifiedPrincipal, s.nowFn().UTC())
+		if err == nil {
+			req.Namespace, req.Room = stored.Descriptor.Namespace, stored.Descriptor.Room
+			grant, err = s.cfg.Issuer.IssueOperatorCredential(ctx, req)
+			if err != nil {
+				return BoundInvitationConnection{}, &spi.WireError{Code: spi.ErrInternal, Message: err.Error()}
+			}
+		}
+	}
 	if err != nil {
 		code := spi.WireErrorCode("DENIED")
 		if errors.Is(err, ErrClaimNotFound) {
 			code = spi.WireErrorCode("NOT_FOUND")
 		} else if errors.Is(err, ErrClaimExpired) {
 			code = spi.WireErrorCode("EXPIRED")
+		} else if errors.Is(err, errClaimUnspent) {
+			code = spi.WireErrorCode("CLAIM_UNSPENT")
 		} else if errors.Is(err, ErrClaimAlreadyRedeemed) {
 			code = spi.WireErrorCode("CONFLICT")
 		}
 		return BoundInvitationConnection{}, &spi.WireError{Code: code, Message: err.Error()}
-	}
-	grant, err := s.cfg.Issuer.IssueOperatorCredential(ctx, CredentialGrantRequest{
-		Principal:       verifiedPrincipal,
-		DevicePublicKey: claims.DevicePublicKey,
-		Namespace:       stored.Descriptor.Namespace,
-		Room:            stored.Descriptor.Room,
-		ProjectScope:    strings.TrimSpace(params.ProjectScope),
-	})
-	if err != nil {
-		return BoundInvitationConnection{}, &spi.WireError{Code: spi.ErrInternal, Message: err.Error()}
 	}
 	return BoundInvitationConnection{
 		ConnectionID:    grant.ConnectionID,
@@ -520,27 +569,29 @@ func NewTargetHTTPHandler(svc *TargetService) http.Handler {
 			w.WriteHeader(http.StatusForbidden)
 			return
 		}
-		claim, failure := svc.PrepareClaim(r.Context(), params)
+		claim, failure := svc.prepareClaim(r.Context(), params, actor)
 		if failure != nil {
 			writeJSON(w, httpStatusForWireError(failure.Code), failure)
 			return
 		}
 		writeJSON(w, http.StatusOK, claim)
 	})
-	mux.HandleFunc("POST /v1/invite/redeem", func(w http.ResponseWriter, r *http.Request) {
-		var params RedeemClaimParams
-		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10)).Decode(&params); err != nil {
-			writeJSON(w, http.StatusBadRequest, spi.WireError{Code: spi.ErrInvalidParams, Message: "invalid JSON body"})
-			return
-		}
-		w.Header().Set("Cache-Control", "no-store")
-		conn, wErr := svc.RedeemClaim(r.Context(), params)
-		if wErr != nil {
-			writeJSON(w, httpStatusForWireError(wErr.Code), wErr)
-			return
-		}
-		writeJSON(w, http.StatusOK, conn)
-	})
+	for route, recovering := range map[string]bool{"POST /v1/invite/redeem": false, "POST /v1/invite/recover": true} {
+		mux.HandleFunc(route, func(w http.ResponseWriter, r *http.Request) {
+			var params deliveryParams
+			if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10)).Decode(&params); err != nil {
+				writeJSON(w, http.StatusBadRequest, spi.WireError{Code: spi.ErrInvalidParams, Message: "invalid JSON body"})
+				return
+			}
+			w.Header().Set("Cache-Control", "no-store")
+			conn, wErr := svc.deliverClaim(r.Context(), params, recovering)
+			if wErr != nil {
+				writeJSON(w, httpStatusForWireError(wErr.Code), wErr)
+				return
+			}
+			writeJSON(w, http.StatusOK, conn)
+		})
+	}
 	mux.HandleFunc("POST /v1/invite/direct-connect", func(w http.ResponseWriter, r *http.Request) {
 		var params DirectConnectParams
 		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10)).Decode(&params); err != nil {
@@ -568,6 +619,8 @@ func httpStatusForWireError(code spi.WireErrorCode) int {
 		return http.StatusForbidden
 	case spi.WireErrorCode("NOT_FOUND"):
 		return http.StatusNotFound
+	case spi.WireErrorCode("CLAIM_UNSPENT"):
+		return http.StatusPreconditionFailed
 	case spi.WireErrorCode("CONFLICT"):
 		return http.StatusConflict
 	case spi.WireErrorCode("EXPIRED"):
