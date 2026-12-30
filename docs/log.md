@@ -2,6 +2,14 @@
 
 ## 2026-12-30
 
+- Prepared [2.20.1](reference/releases.md) with separate Workshop room grants, sender verification and subscription retries on the same connection.
+
+- Described same-connection subscription recovery in the operator SDK and proposed resumable per-room delivery.
+
+- Explained how [private host grants](reference/cli-and-mcp.md#workshop-grants-for-a-hosted-gateway) identify the room's mailboxes for message verification.
+
+- Documented separate private room guest mappings for multiple Workshop accounts.
+
 - Clarified which logins qualify when a host also serves agents in other rooms.
 
 - Documented private host mailbox grants for Workshop accounts.

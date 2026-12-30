@@ -13,6 +13,30 @@ export function readTimeout(name: string): number {
   return name === 'inbox' ? 30000 : 12000;
 }
 
+const subscriptionDelays = [1000, 2000, 4000, 8000, 16000, 30000] as const;
+
+class RpcError extends Error {
+  constructor(message: string, readonly code: number | undefined) {
+    super(message);
+  }
+}
+
+function subscriptionUnsupported(error: unknown): boolean {
+  return error instanceof RpcError && (
+    error.code === -32002 || error.code === -32601 || error.code === -32602 ||
+    error.message === 'resource does not support subscription' ||
+    error.message === 'Subscription requires a live MCP connection.'
+  );
+}
+
+function subscriptionsDisabled(result: unknown): boolean {
+  if (!result || typeof result !== 'object' || !('capabilities' in result)) return false;
+  const capabilities = result.capabilities;
+  if (!capabilities || typeof capabilities !== 'object' || !('resources' in capabilities)) return false;
+  const resources = capabilities.resources;
+  return typeof resources === 'object' && resources !== null && 'subscribe' in resources && resources.subscribe === false;
+}
+
 interface PendingRpc {
   readonly resolve: (value: unknown) => void;
   readonly reject: (err: Error) => void;
@@ -108,6 +132,7 @@ export class OperatorClient {
   private ready = false;
   private stopped = false;
   private readyPromise: Promise<void> | null = null;
+  private subscriptionTimer: ReturnType<typeof setTimeout> | null = null;
   private restartTimer: ReturnType<typeof setTimeout> | null = null;
 
   constructor(options: OperatorClientOptions) {
@@ -229,6 +254,10 @@ export class OperatorClient {
   private disconnect(error: Error): void {
     const transport = this.transport;
     this.transport = null;
+    if (this.subscriptionTimer !== null) {
+      clearTimeout(this.subscriptionTimer);
+      this.subscriptionTimer = null;
+    }
     this.subscriptions.clear();
     this.readyPromise = null;
     this.rejectAllPending(error);
@@ -252,7 +281,7 @@ export class OperatorClient {
     });
     this.transport = transport;
 
-    await this.rpc(
+    const initialized = await this.rpc(
       'initialize',
       {
         protocolVersion: '2025-11-25',
@@ -265,16 +294,34 @@ export class OperatorClient {
     if (this.transport !== transport) throw new Error('MCP session closed');
     this.notify('notifications/initialized', {});
 
-    // Subscribe to push resources (best effort; non-fatal if mode is local or unconfigured)
-    for (const uri of this.options.resources) {
-      if (this.transport !== transport) throw new Error('MCP session closed');
+    if (!subscriptionsDisabled(initialized)) {
+      await this.subscribe(transport, new Set(this.options.resources), 0);
+    }
+  }
+
+  // Keep a single retry timer per transport. A partial handshake must not
+  // replace the session, reissue a write or resubscribe a healthy resource.
+  private async subscribe(transport: OperatorTransport, resources: ReadonlySet<string>, attempt: number): Promise<void> {
+    const missing = new Set<string>();
+    for (const uri of resources) {
+      if (this.transport !== transport) return;
       try {
         await this.rpc('resources/subscribe', { uri }, 5000);
-        if (this.transport === transport) this.subscriptions.add(uri);
-      } catch {
-        // Subscription optional when broker lacks push support
+      } catch (error) {
+        if (!subscriptionUnsupported(error)) missing.add(uri);
+        continue;
       }
+      if (this.transport !== transport) return;
+      this.subscriptions.add(uri);
+      // An update could have arrived before the server established its baseline.
+      if (attempt > 0) this.resourceUpdated(uri);
     }
+    const delay = subscriptionDelays[attempt];
+    if (this.transport !== transport || !missing.size || delay === undefined) return;
+    this.subscriptionTimer = setTimeout(() => {
+      this.subscriptionTimer = null;
+      void this.subscribe(transport, missing, attempt + 1);
+    }, delay);
   }
 
   private notify(method: string, params: Record<string, unknown>): void {
@@ -319,7 +366,7 @@ export class OperatorClient {
       method?: string;
       params?: { uri?: string };
       result?: unknown;
-      error?: { message?: string };
+      error?: { message?: string; code?: unknown };
     };
     try {
       msg = JSON.parse(line) as typeof msg;
@@ -336,7 +383,8 @@ export class OperatorClient {
       this.pending.delete(msg.id);
       if (msg.error) {
         const message = scrubText(msg.error.message ?? 'MCP error');
-        slot.reject(message === 'Unknown tool' ? new UnsupportedTool(message) : new Error(message));
+        const code = typeof msg.error.code === 'number' ? msg.error.code : undefined;
+        slot.reject(message === 'Unknown tool' ? new UnsupportedTool(message) : new RpcError(message, code));
       } else {
         slot.resolve(msg.result);
       }
@@ -344,13 +392,16 @@ export class OperatorClient {
     }
 
     if (msg.method === 'notifications/resources/updated' && typeof msg.params?.uri === 'string') {
-      const uri = msg.params.uri;
-      for (const listener of this.listeners) {
-        try {
-          listener(uri);
-        } catch {
-          // isolate subscriber faults
-        }
+      this.resourceUpdated(msg.params.uri);
+    }
+  }
+
+  private resourceUpdated(uri: string): void {
+    for (const listener of this.listeners) {
+      try {
+        listener(uri);
+      } catch {
+        // Isolate subscriber faults.
       }
     }
   }

@@ -6,11 +6,15 @@ status: stable
 tags: [release, upgrade, migration, version, compatibility]
 generated:
   by: process:website
-  at: "2026-12-27T03:10:00Z"
-stale_after: "2027-03-27T03:10:00Z"
+  at: "2026-12-30T18:05:00Z"
+stale_after: "2027-03-30T18:05:00Z"
 ---
 
 # Releases and migration
+
+Version 2.20.1 lets a private host serve multiple Workshop accounts through [one invitation gateway](cli-and-mcp.md#workshop-grants-for-a-hosted-gateway). Repeat `--room-grant` for each dedicated guest. New private host grants include the names Workshop needs to verify signed messages from other room participants. The host still decides who may join and send. Existing saved profiles keep their original configuration.
+
+The [operator SDK](../architecture/session-messaging.md) retries temporary subscription failures on the current connection and signals the client to catch up after recovery. It keeps working subscriptions in place and never resends a post during this process.
 
 Version 2.20.0 preserves pending and spent room invitations across gateway restarts. A Workshop device can recover an interrupted acceptance after the gateway rechecks the sender, recipient and room grant. Keep the gateway claim store on persistent storage.
 

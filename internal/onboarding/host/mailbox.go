@@ -4,7 +4,9 @@ import (
 	"errors"
 	"net"
 	"reflect"
+	"slices"
 
+	"github.com/Helms-AI/agent-bus/internal/envelope"
 	"github.com/Helms-AI/agent-bus/internal/invitation"
 )
 
@@ -37,11 +39,18 @@ func (c Config) OpenRoomMailbox(broker, login string) (RoomMailbox, error) {
 // PublicCA identifies the broker reviewed when the gateway was started.
 func (m RoomMailbox) PublicCA() string { return m.ca }
 
-// Read only committed host state. Never use room-specific agents or multi-agent logins.
-func (m RoomMailbox) current() (credentials, error) {
+type mailboxDelivery struct {
+	material string
+	peers    []string
+}
+
+// Read the credential and peer names from one committed inventory. Only a
+// dedicated guest can receive a grant, even when other agents can send to it.
+func (m RoomMailbox) current() (mailboxDelivery, error) {
+	var empty mailboxDelivery
 	c := m.config
 	if privateDir(c.StateDir, false) != nil {
-		return nil, errRoomMailbox
+		return empty, errRoomMailbox
 	}
 	data, err := privateRead(c.file("guests.json"))
 	var state struct {
@@ -52,35 +61,46 @@ func (m RoomMailbox) current() (credentials, error) {
 		} `json:"room_agents,omitempty"`
 	}
 	if err != nil || decode(data, &state) != nil || !reflect.DeepEqual(c, state.Host) {
-		return nil, errRoomMailbox
+		return empty, errRoomMailbox
 	}
-	for _, agent := range state.RoomAgents {
-		if agent.Login == m.login || agent.Room == "" {
-			return nil, errRoomMailbox
+	peers := c.local()
+	dedicated := false
+	for _, guest := range state.Guests {
+		if guest.Login == m.login && len(guest.Agents) == 1 {
+			dedicated = true
 		}
+		peers = append(peers, guest.Agents...)
 	}
-	// Include room agents only in inventory validation and credential accounting.
-	guests := state.Guests
+	// Validate all logins, but only share names assigned to this room.
 	for _, agent := range state.RoomAgents {
+		if !envelope.RoomRe.MatchString(agent.Room) {
+			return empty, errRoomMailbox
+		}
+		if agent.Room == c.Room {
+			peers = append(peers, agent.Login)
+		}
 		state.Guests = append(state.Guests, Guest{Login: agent.Login, Agents: []string{agent.Login}})
 	}
-	if state.validate() != nil {
-		return nil, errRoomMailbox
+	if !dedicated || state.validate() != nil {
+		return empty, errRoomMailbox
 	}
-	for _, guest := range guests {
-		if guest.Login == m.login && len(guest.Agents) == 1 {
-			ca, _, err := invitation.ReadPublicCA(c.file("certs", "ca.pem"))
-			if err != nil || ca != m.ca {
-				return nil, errRoomMailbox
-			}
-			return state.passwords()
-		}
+	ca, _, err := invitation.ReadPublicCA(c.file("certs", "ca.pem"))
+	if err != nil || ca != m.ca {
+		return empty, errRoomMailbox
 	}
-	return nil, errRoomMailbox
+	current, err := state.passwords()
+	if err != nil {
+		return empty, errRoomMailbox
+	}
+	slices.Sort(peers)
+	return mailboxDelivery{material: current[m.login], peers: peers}, nil
 }
 
+// MailboxEncoder receives the dedicated guest credential and public mailbox names.
+type MailboxEncoder func(material string, peers []string) ([]byte, error)
+
 // Encode revalidates the room and guest immediately before a verified delivery.
-func (m RoomMailbox) Encode(namespace, room, login string, encode func(string) ([]byte, error)) ([]byte, error) {
+func (m RoomMailbox) Encode(namespace, room, login string, encode MailboxEncoder) ([]byte, error) {
 	if namespace != m.config.Namespace || room != m.config.Room || login != m.login {
 		return nil, errRoomMailbox
 	}
@@ -88,5 +108,5 @@ func (m RoomMailbox) Encode(namespace, room, login string, encode func(string) (
 	if err != nil {
 		return nil, errRoomMailbox
 	}
-	return encode(current[login])
+	return encode(current.material, current.peers)
 }

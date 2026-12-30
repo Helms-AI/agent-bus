@@ -6,8 +6,8 @@ status: stable
 tags: [reference, cli, mcp, tools, resources, commands, env, plain-english, spi, v2.18]
 generated:
   by: process:engineering
-  at: "2026-12-30T04:13:00Z"
-stale_after: "2027-03-30T04:13:00Z"
+  at: "2026-12-30T18:05:00Z"
+stale_after: "2027-03-30T18:05:00Z"
 ---
 
 # CLI, MCP & Slash Commands Reference
@@ -319,7 +319,11 @@ See also [Agent Bus Overview](../getting-started/overview.md), [Service Lifecycl
 
 For an Agent Bus private host, run the gateway beside the broker. Supply the host descriptor with `--host-config`, a dedicated guest login with `--grant-guest` and the recipient’s immutable `issuer|subject` with `--grant-principal`. Use `--allow-principal` for each approved sender. The broker URL must match the host server name and port. Owner accounts, agents and guests controlling other agents are ineligible. The gateway rechecks the host inventory on delivery and recovery. Keep the account gateway behind HTTPS on a separate port from device pickup. Stop the gateway to revoke access and remove existing broker access separately.
 
-The host can also contain agents assigned to other rooms. The gateway checks their inventory entries and excludes those logins from grants.
+For multiple Workshop users, replace the single guest and principal flags with one quoted `--room-grant 'login|issuer|subject'` per user, up to 64. Each mapping needs its own dedicated guest. The gateway rejects duplicate accounts, shared mailboxes and mixed flag formats. List the approved senders separately with `--allow-principal`. Changing the gateway mappings leaves the broker running. Adding a new guest to the host inventory can restart the broker.
+
+With `--host-config`, the gateway includes `accountPeers` in the private grant so Workshop can verify signed messages from named mailboxes. It lists the owner, local agents, guests and their agents, and agents assigned specifically to this room. The gateway validates agents assigned to other rooms but excludes their names. This list reflects the host inventory at delivery. It grants no room access or extra login rights.
+
+Recovery checks the current inventory against the original grant. If the peer list changed after a lost response, the gateway refuses recovery. Request a fresh invitation in that case.
 
 Bind the invitation gateway to loopback behind HTTPS. Restrict the proxy to the expected host, disable body and authorization logging, and limit requests. The gateway checks a signed, broker-specific identity proof on creation, redemption and direct connection. Only identities listed by the operator with `--allow-principal` may create invitations or connect directly. Treat this as an invitation administrator role. Other recipients require a matching claim.
 
