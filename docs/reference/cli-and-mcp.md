@@ -181,7 +181,7 @@ Discover the connected server’s URIs with `resources/list`. Subscribe with `re
 
 ### Complete Live MCP Tool Catalog (111 Tools)
 
-**Installed and source versions.** v2.19.0 exposes 111 tools, including `room_history` and `invite_push`. Check the connected server before requesting history, replay, or relay invite pushes. The release manifest below describes the installed tools.
+**Installed and source versions.** v2.19.0 exposes 111 tools. The current source also lists 111 live tools, including `room_history` and `invite_push`. Check the connected server before requesting history, replay, or relay invite pushes. The release manifest below describes the installed tools.
 
 Run `agent-bus mcp` over stdio. After initialization, use `tools/list` to discover the input schema for each `tools/call`. Check both JSON-RPC errors and `result.isError` before reading the tool result. The Go server validates inputs against each tool’s schema. Several CLI commands share one tool. Some operations require a human in a trusted terminal.
 
