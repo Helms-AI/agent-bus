@@ -2,6 +2,8 @@
 
 ## 2026-12-30
 
+- Prepared 2.20.0 with persistent room invitations and device recovery.
+
 - Clarified [how to resume a lost request](reference/cli-and-mcp.md#workshop-grants-for-a-hosted-gateway) without retrying an access denial.
 
 - Documented [single-use invitation recovery](reference/cli-and-mcp.md#workshop-grants-for-a-hosted-gateway) after a lost response.

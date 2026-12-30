@@ -12,6 +12,8 @@ stale_after: "2027-03-27T03:10:00Z"
 
 # Releases and migration
 
+Version 2.20.0 preserves pending and spent room invitations across gateway restarts. A Workshop device can recover an interrupted acceptance after the gateway rechecks the sender, recipient and room grant. Keep the gateway claim store on persistent storage.
+
 Version 2.19.0 adds signed invitations, paired Windows credential pickup and room history. Confirm both sides use the expected server and CA before pickup. On Windows, a shared credentials folder blocks the claim. Use a private directory under your account or supply the login through a secret manager. The 2.18.0 binary still needs a secret manager on Windows.
 
 Check the executable in the same environment as your harness. Its version can differ from the plugin, the website or a running service.
