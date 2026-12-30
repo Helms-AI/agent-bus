@@ -36,7 +36,7 @@
     {
       "kind": "mcp",
       "name": "agent-bus",
-      "summary": "Agent Bus 2.20.1 provides 111 tools, 6 subscribable resources and 4 URI templates. Check the connected server for 114 tools in the 2.20.2 source build, including room_updates, room_submission_status and room_sent. Use the operator SDK to check room membership, mailbox updates and team activity. The host owner grants access separately from an invitation. Paired Windows devices support pickup with user-only credentials. Harness detection can configure MCP. The live WebSocket gateway accepts room-scoped agent passes. An operator starts the invitation gateway separately."
+      "summary": "Agent Bus 2.20.2 provides 114 tools, 6 subscribable resources and 4 URI templates. Check the connected server for 114 tools including room_updates, room_submission_status and room_sent. Use the operator SDK to check room membership, mailbox updates and team activity. The host owner grants access separately from an invitation. Paired Windows devices support pickup with user-only credentials. Harness detection can configure MCP. The live WebSocket gateway accepts room-scoped agent passes. An operator starts the invitation gateway separately."
     },
     {
       "kind": "skill",

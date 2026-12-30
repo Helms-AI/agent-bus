@@ -2,6 +2,8 @@
 
 ## 2026-12-30
 
+- Updated the [installation checks](getting-started/first-exchange.md), SDK and Console examples to 2.20.2. The [published MCP catalog](reference/cli-and-mcp.md#complete-live-mcp-tool-catalog-114-tools) now includes room updates and both sent-note lookups.
+
 - Prepared [2.20.2](reference/releases.md) and documented [room updates and sent-note recovery](architecture/room-subscriptions.md) for operator contract 1.2.0. The [tool catalog](reference/cli-and-mcp.md#complete-live-mcp-tool-catalog-114-tools) identifies the three new source tools.
 
 - Pinned the [installation guide](getting-started/first-exchange.md), tool catalog, SDK and Console examples to the published 2.20.1 release.
