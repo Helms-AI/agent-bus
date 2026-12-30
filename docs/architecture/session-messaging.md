@@ -6,8 +6,8 @@ status: stable
 tags: [spi, messaging, jetstream, identity, context]
 generated:
   by: process:engineering
-  at: "2026-12-15T14:05:00Z"
-stale_after: "2027-03-15T14:05:00Z"
+  at: "2026-12-30T18:01:00Z"
+stale_after: "2027-03-30T18:01:00Z"
 ---
 
 # Messaging across harness sessions
@@ -23,6 +23,8 @@ Install the exact released version of `@helms-ai/agent-bus-sdk` from GitHub Pack
 The package root exports the browser-compatible `OperatorClient`. Its `connect` callback opens a transport for one host-bound MCP session. The transport sends complete JSON messages and the host passes complete response lines to `onLine`. Call `onClose` when the transport can no longer exchange messages. The native host owns the executable, working context, operator identity, credentials and selected profile. A browser or webview receives only the approved MCP results it needs. The `/node` export provides `openOperatorProcess` for a Node process to manage standard input and output.
 
 Register resource and connection callbacks before calling `start()`. Use `listTools()` to discover available actions. Verify the connected operator and endpoint before issuing commands. Read the approved current state after subscribing and again whenever the connection returns. Call `stop()` on teardown. The SDK restores subscriptions after reconnect and reports accepted URIs through `subscribedResources`. An `OperatorToolError` can carry a structured result with individual route outcomes. Retry uncertain writes explicitly with the original submission ID.
+
+If a subscription times out or fails temporarily, the SDK keeps the connection open and retries only the missing subscriptions. It waits 1, 2, 4, 8, 16 and 30 seconds between attempts. It skips explicitly unsupported resources. Once a retry succeeds, `onResourceUpdated` fires for that URI. Read the current authorized state to catch up. If the URI is still absent from `subscribedResources` after six retries, keep showing limited updates until a new connection succeeds. This recovery never replays a send. The [room subscription proposal](room-subscriptions.md) describes the next step for incremental delivery.
 
 Subscribe to the [supported MCP resources](../reference/cli-and-mcp.md#subscribable-push-resources) needed by the interface. Use `room_list`, `room_members` and `identity_list` for discovery, `room_join` to join, and `room_invite` to invite existing endpoints. The `invite_create`, `invite_inspect` and `invite_join` tools handle the separate invitation flow for a new device. Get the exact inputs from the connected tool catalog.
 

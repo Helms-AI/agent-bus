@@ -27,6 +27,7 @@ func TestWorkshopBindsBrokerAndPrincipal(t *testing.T) {
 	if err != nil || !strings.HasPrefix(grant.CredentialRef, "ade-bootstrap:") {
 		t.Fatal("missing usable Workshop bootstrap")
 	}
+	checkAccountPeers(t, grant)
 	for _, changed := range []string{"room", "issuer", "subject", "namespace"} {
 		copy := request
 		switch changed {

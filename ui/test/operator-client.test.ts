@@ -14,7 +14,13 @@ interface RequestFrame {
   readonly params: { readonly uri?: string };
 }
 
+interface SubscriptionFailure {
+  readonly code: number;
+  readonly message: string;
+}
+
 class TestTransport implements OperatorTransport {
+  readonly failedSubscriptions = new Map<string, SubscriptionFailure | 'timeout'>();
   readonly requests: RequestFrame[] = [];
   readonly replies = new Map<string, unknown>();
   readonly errors = new Map<string, string>();
@@ -28,6 +34,13 @@ class TestTransport implements OperatorTransport {
     const request = JSON.parse(line) as RequestFrame;
     this.requests.push(request);
     if (request.id === undefined) return;
+    if (request.method === 'resources/subscribe' && request.params.uri !== undefined) {
+      const failure = this.failedSubscriptions.get(request.params.uri);
+      if (failure) {
+        if (failure !== 'timeout') this.observer.onLine(JSON.stringify({ id: request.id, error: failure }));
+        return;
+      }
+    }
     const message = this.errors.get(request.method);
     if (message !== undefined) {
       this.observer.onLine(JSON.stringify({ id: request.id, error: { message } }));
@@ -66,6 +79,34 @@ class TestTransport implements OperatorTransport {
   close(): void {
     this.closed = true;
   }
+}
+
+interface SubscriptionFixture {
+  readonly client: OperatorClient;
+  readonly servers: TestTransport[];
+  readonly first: TestTransport;
+}
+
+function subscriptions(resources: readonly string[], setup: (server: TestTransport) => void): SubscriptionFixture {
+  const servers: TestTransport[] = [];
+  const client = new OperatorClient({
+    resources,
+    connect(observer) {
+      const server = new TestTransport(observer);
+      servers.push(server);
+      setup(server);
+      return server;
+    },
+  });
+  return {
+    client,
+    servers,
+    get first(): TestTransport {
+      const server = servers[0];
+      if (!server) throw new Error('Transport missing');
+      return server;
+    },
+  };
 }
 
 describe('host-injected operator SDK', () => {
@@ -129,6 +170,117 @@ describe('host-injected operator SDK', () => {
     }
     await vi.advanceTimersByTimeAsync(5000);
     expect(transports).toHaveLength(2);
+  });
+
+  it('restores only missing subscriptions, invalidates once and never replays a write', async () => {
+    vi.useFakeTimers();
+    const members = 'agent-bus://operator/room-membership';
+    const updated = vi.fn();
+    const changed = vi.fn();
+    const fixture = subscriptions([members, inbox, members], server => {
+      server.failedSubscriptions.set(inbox, { code: -32603, message: 'Temporary outage' });
+    });
+    const { client } = fixture;
+    client.onResourceUpdated(updated);
+    client.onConnectionChanged(changed);
+    try {
+      await client.start();
+      const server = fixture.first;
+      await client.callTool('send');
+      expect(client.subscribedResources).toEqual([members]);
+      server.failedSubscriptions.clear();
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(client.subscribedResources).toEqual([members, inbox]);
+      expect(updated).toHaveBeenCalledExactlyOnceWith(inbox);
+      expect(changed.mock.calls).toEqual([[true]]);
+      await vi.advanceTimersByTimeAsync(120_000);
+      expect(fixture.servers).toHaveLength(1);
+      expect(server.requests.filter(r => r.method === 'tools/call')).toHaveLength(1);
+      expect(server.requests.filter(r => r.method === 'resources/subscribe').map(r => r.params.uri))
+        .toEqual([members, inbox, inbox]);
+    } finally {
+      await client.stop();
+    }
+  });
+
+  it('backs off transient failures, bounds retries and leaves unsupported resources alone', async () => {
+    vi.useFakeTimers();
+    const transient = { code: -32603, message: 'Authority unavailable' };
+    const unsupported = 'agent-bus://unsupported';
+    const unknown = 'agent-bus://unknown';
+    const fixture = subscriptions([inbox, unsupported, unknown], server => {
+      server.failedSubscriptions.set(inbox, transient);
+      server.failedSubscriptions.set(unsupported, { code: -32603, message: 'resource does not support subscription' });
+      server.failedSubscriptions.set(unknown, { code: -32002, message: 'Unknown Agent Bus resource' });
+    });
+    const { client } = fixture;
+    try {
+      await client.start();
+      const server = fixture.first;
+      const requests = (): number => server.requests.filter(r => r.params.uri === inbox).length;
+      await vi.advanceTimersByTimeAsync(999);
+      expect(requests()).toBe(1);
+      await vi.advanceTimersByTimeAsync(2000);
+      expect(requests()).toBe(2);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(requests()).toBe(3);
+      await vi.advanceTimersByTimeAsync(120_000);
+      expect(requests()).toBe(7);
+      expect(server.requests.filter(r => r.params.uri === unknown || r.params.uri === unsupported)).toHaveLength(2);
+      expect(client.subscribedResources).toEqual([]);
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      await client.stop();
+    }
+  });
+
+  it('skips push when the server explicitly disables subscriptions', async () => {
+    vi.useFakeTimers();
+    const fixture = subscriptions([inbox], server => {
+      server.replies.set('initialize', { capabilities: { resources: { subscribe: false } } });
+    });
+    const { client } = fixture;
+    try {
+      await client.start();
+      await vi.advanceTimersByTimeAsync(120_000);
+      expect(client.connected).toBe(true);
+      expect(client.subscribedResources).toEqual([]);
+      expect(fixture.first.requests.map(r => r.method))
+        .toEqual(['initialize', 'notifications/initialized']);
+    } finally {
+      await client.stop();
+    }
+  });
+
+  it('ignores late subscription replies and cancels pending retries on stop', async () => {
+    vi.useFakeTimers();
+    const updated = vi.fn();
+    const fixture = subscriptions([inbox], server => {
+      server.failedSubscriptions.set(inbox, 'timeout');
+    });
+    const { client } = fixture;
+    client.onResourceUpdated(updated);
+    try {
+      const ready = client.start();
+      await vi.advanceTimersByTimeAsync(5000);
+      await ready;
+      const server = fixture.first;
+      const first = server.requests.at(-1)?.id;
+      await vi.advanceTimersByTimeAsync(1000);
+      const retry = server.requests.at(-1)?.id;
+      expect(retry).not.toBe(first);
+      server.line(JSON.stringify({ id: first, result: {} }));
+      expect(client.subscribedResources).toEqual([]);
+      await client.stop();
+      server.line(JSON.stringify({ id: retry, result: {} }));
+      await vi.advanceTimersByTimeAsync(120_000);
+      expect(updated).not.toHaveBeenCalled();
+      expect(client.subscribedResources).toEqual([]);
+      expect(fixture.servers).toHaveLength(1);
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      await client.stop();
+    }
   });
 
   it('validates discovered tools and leaves an unsupported subscription out of the active set', async () => {

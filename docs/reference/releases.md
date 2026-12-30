@@ -6,11 +6,15 @@ status: stable
 tags: [release, upgrade, migration, version, compatibility]
 generated:
   by: process:website
-  at: "2026-12-27T03:10:00Z"
-stale_after: "2027-03-27T03:10:00Z"
+  at: "2026-12-30T18:10:00Z"
+stale_after: "2027-03-30T18:10:00Z"
 ---
 
 # Releases and migration
+
+Version 2.20.1 lets a private host serve multiple Workshop accounts through [one invitation gateway](cli-and-mcp.md#workshop-grants-for-a-hosted-gateway). Repeat `--room-grant` for each dedicated guest. New private host grants include the names Workshop needs to verify signed messages from other room participants. The host still decides who may join and send. Existing saved profiles keep their original configuration.
+
+The [operator SDK](../architecture/session-messaging.md) retries temporary subscription failures on the current connection and signals the client to catch up after recovery. It keeps working subscriptions in place and never resends a post during this process.
 
 Version 2.20.0 preserves pending and spent room invitations across gateway restarts. A Workshop device can recover an interrupted acceptance after the gateway rechecks the sender, recipient and room grant. Keep the gateway claim store on persistent storage.
 
@@ -28,9 +32,9 @@ agent-bus doctor --offline --json
 
 Check [the installed tool list](cli-and-mcp.md#complete-live-mcp-tool-catalog-111-tools) before requesting history on an older server.
 
-The [v2.19.0 release](https://github.com/Helms-AI/agent-bus/releases/tag/v2.19.0) supplies the signed Go binary used for the [local exchange](../getting-started/first-exchange.md). The [website build](https://agent-bus.helms.ai/version.json) records the source used to publish the site. Check the [published releases](https://github.com/Helms-AI/agent-bus/releases) for available binaries. A build on `main` can precede its release.
+The [v2.20.0 release](https://github.com/Helms-AI/agent-bus/releases/tag/v2.20.0) supplies the signed Go binary used for the [local exchange](../getting-started/first-exchange.md). The [website build](https://agent-bus.helms.ai/version.json) records the source used to publish the site. Check the [published releases](https://github.com/Helms-AI/agent-bus/releases) for available binaries. A build on `main` can precede its release.
 
-The [v2.19.0 launcher](https://github.com/Helms-AI/agent-bus/blob/v2.19.0/plugins/agent-bus/scripts/locate-binary.mjs) requires a binary at least **v2.19.0** with `wire_version` set to `1.4.0`. The [marketplace](https://github.com/Helms-AI/marketplace) publishes the thin plugin after its release compatibility checks pass. The catalog was renamed to `helms-ai`. If Claude Code lists the old name, refresh the catalog from `Helms-AI/marketplace` and use `claude plugin install agent-bus@helms-ai`.
+The [v2.20.0 launcher](https://github.com/Helms-AI/agent-bus/blob/v2.20.0/plugins/agent-bus/scripts/locate-binary.mjs) requires a binary at least **v2.20.0** with `wire_version` set to `1.4.0`. The [marketplace](https://github.com/Helms-AI/marketplace) publishes the thin plugin after its release compatibility checks pass. The catalog was renamed to `helms-ai`. If Claude Code lists the old name, refresh the catalog from `Helms-AI/marketplace` and use `claude plugin install agent-bus@helms-ai`.
 
 If MCP exposes only `setup_status` and `setup_install`, check the [launcher's setup status](../architecture/go-runtime-rfc.md#3-thin-text-only-marketplace-plugin-plugins-agent-bus), the executable on its trusted path and the signature check. Confirm the connected server's tool list with `tools/list` after installation. The standalone binary can also serve MCP directly with `agent-bus mcp`.
 
@@ -64,7 +68,7 @@ The [v2.16.0 invitation target](https://github.com/Helms-AI/agent-bus/blob/v2.16
 
 ## Harness detection since v2.17.0
 
-The repository includes [`scripts/harness-detection-sync.mjs`](https://github.com/Helms-AI/agent-bus/blob/v2.19.0/scripts/harness-detection-sync.mjs). This handler is absent from the v2.16.0 tag. Installing the signed CLI alone does not register a subscriber. For v2.16.0, configure the harness to launch the [verified executable](../getting-started/first-exchange.md) with the argument `mcp`.
+The repository includes [`scripts/harness-detection-sync.mjs`](https://github.com/Helms-AI/agent-bus/blob/v2.20.0/scripts/harness-detection-sync.mjs). This handler is absent from the v2.16.0 tag. Installing the signed CLI alone does not register a subscriber. For v2.16.0, configure the harness to launch the [verified executable](../getting-started/first-exchange.md) with the argument `mcp`.
 
 Supported IDs are `copilot`, `cursor`, `gemini-cli`, `kiro`, `opencode` and `pi`.
 
