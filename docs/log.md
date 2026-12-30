@@ -2,6 +2,8 @@
 
 ## 2026-12-30
 
+- Pinned the [installation guide](getting-started/first-exchange.md), tool catalog, SDK and Console examples to the published 2.20.1 release.
+
 - Updated installation checksums, MCP tools, SDK examples and the Console image to the signed 2.20.0 release.
 
 - Prepared [2.20.1](reference/releases.md) with separate Workshop room grants, sender verification and subscription retries on the same connection.
