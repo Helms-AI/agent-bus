@@ -54,7 +54,7 @@ func cmdInviteGateway(ctx context.Context, rt *Runtime, flags ParsedFlags) error
 		}
 	}
 
-	issuer, err := workshopIssuer(broker, rt.Env["AGENT_BUS_WORKSHOP_CA_PEM"], rt.Env["AGENT_BUS_WORKSHOP_GRANTS"])
+	issuer, err := gatewayIssuer(rt, flags, broker)
 	if err != nil {
 		return buserr.New("bad_config", "configure scoped Workshop grants on the broker")
 	}

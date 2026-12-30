@@ -11,6 +11,7 @@ import (
 
 	"github.com/Helms-AI/agent-bus/internal/invitation"
 	"github.com/Helms-AI/agent-bus/internal/natsutil"
+	"github.com/Helms-AI/agent-bus/internal/onboarding/host"
 )
 
 // Broker administrators provision one isolated NATS login per principal and
@@ -38,6 +39,7 @@ type grantScope struct{ principal, namespace, room string }
 type localGatewayCredentialIssuer struct {
 	broker, ca string
 	grants     map[grantScope]workshopGrant
+	mailbox    *host.RoomMailbox
 }
 
 var errWorkshopGrant = errors.New("no matching Workshop broker grant")
@@ -64,7 +66,7 @@ func workshopIssuer(broker, ca, source string) (localGatewayCredentialIssuer, er
 			table[key] = entry
 		}
 	}
-	return localGatewayCredentialIssuer{broker, ca, table}, nil
+	return localGatewayCredentialIssuer{broker: broker, ca: ca, grants: table}, nil
 }
 func (g localGatewayCredentialIssuer) IssueOperatorCredential(ctx context.Context, req invitation.CredentialGrantRequest) (invitation.CredentialGrantResult, error) {
 	return g.LookupOperatorCredential(ctx, req, "conn-"+rand.Text())
@@ -77,9 +79,48 @@ func (g localGatewayCredentialIssuer) LookupOperatorCredential(_ context.Context
 	if !ok || req.DevicePublicKey == "" || req.ProjectScope == "" {
 		return empty, errWorkshopGrant
 	}
-	data, err := json.Marshal(workshopBootstrap{Mailbox: entry.Login, Servers: []string{g.broker}, Namespace: req.Namespace, Room: req.Room, CA: g.ca, Login: entry.Login, Name: entry.Login, User: entry.Login, Material: entry.Password, Inbox: natsutil.InboxPrefixFor(entry.Login)})
+	encode := func(material string) ([]byte, error) {
+		return json.Marshal(workshopBootstrap{Mailbox: entry.Login, Servers: []string{g.broker}, Namespace: req.Namespace, Room: req.Room, CA: g.ca, Login: entry.Login, Name: entry.Login, User: entry.Login, Material: material, Inbox: natsutil.InboxPrefixFor(entry.Login)})
+	}
+	var data []byte
+	var err error
+	if g.mailbox != nil {
+		data, err = g.mailbox.Encode(req.Namespace, req.Room, entry.Login, encode)
+	} else {
+		data, err = encode(entry.Password)
+	}
 	if err != nil {
 		return empty, errWorkshopGrant
 	}
 	return invitation.CredentialGrantResult{ConnectionID: connectionID, OperatorAddress: entry.Login, CredentialRef: "ade-bootstrap:" + base64.StdEncoding.EncodeToString(data)}, nil
+}
+
+func gatewayIssuer(rt *Runtime, flags ParsedFlags, broker string) (localGatewayCredentialIssuer, error) {
+	file, login, recipient := flags.Str("host-config"), flags.Str("grant-guest"), flags.Str("grant-principal")
+	source, ca := rt.Env["AGENT_BUS_WORKSHOP_GRANTS"], rt.Env["AGENT_BUS_WORKSHOP_CA_PEM"]
+	if file == "" && login == "" && recipient == "" {
+		return workshopIssuer(broker, ca, source)
+	}
+	var empty localGatewayCredentialIssuer
+	issuer, subject, ok := strings.Cut(recipient, "|")
+	principal := invitation.PrincipalRef{Issuer: issuer, Subject: subject}
+	if !ok || !principal.Valid() || strings.Contains(subject, "|") || source != "" || ca != "" || file == "" || login == "" {
+		return empty, errWorkshopGrant
+	}
+	for _, flag := range []string{"host-config", "grant-guest", "grant-principal"} {
+		if len(flags.Strs(flag)) != 1 {
+			return empty, errWorkshopGrant
+		}
+	}
+	c, err := host.Load(invitePath(rt.CWD, file))
+	if err != nil {
+		return empty, errWorkshopGrant
+	}
+	mailbox, err := c.OpenRoomMailbox(broker, login)
+	if err != nil {
+		return empty, errWorkshopGrant
+	}
+	key := grantScope{principal.CanonicalKey(), c.Namespace, c.Room}
+	entry := workshopGrant{Principal: principal, Namespace: c.Namespace, Rooms: []string{c.Room}, Login: login}
+	return localGatewayCredentialIssuer{broker: broker, ca: mailbox.PublicCA(), grants: map[grantScope]workshopGrant{key: entry}, mailbox: &mailbox}, nil
 }

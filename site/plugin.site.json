@@ -66,7 +66,7 @@
     {
       "kind": "command",
       "name": "/bus-room",
-      "summary": "Invite a remote teammate by workspace and name through a connected service. See who has joined and whose invitation is pending. The Workshop gateway remembers pending invitations across restarts and checks sender and recipient access before granting entry."
+      "summary": "Invite a remote teammate by workspace and name through a connected service. See who has joined and whose invitation is pending. The Workshop gateway remembers pending invitations across restarts and rechecks access to dedicated host mailboxes."
     },
     {
       "kind": "command",
