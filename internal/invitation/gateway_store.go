@@ -153,7 +153,7 @@ func (s *GatewayClaims) Put(ctx context.Context, claim StoredClaim) error {
 	})
 }
 
-func (s *GatewayClaims) Consume(ctx context.Context, claimID string, recipient PrincipalRef, now time.Time) (StoredClaim, error) {
+func (s *GatewayClaims) Consume(ctx context.Context, presented TargetClaimDescriptor, recipient PrincipalRef, now time.Time) (StoredClaim, error) {
 	var saved savedOffer
 	err := s.db.Update(func(tx *bolt.Tx) error {
 		if err := ctx.Err(); err != nil {
@@ -163,12 +163,12 @@ func (s *GatewayClaims) Consume(ctx context.Context, claimID string, recipient P
 		if b == nil {
 			return ErrClaimNotFound
 		}
-		id := []byte(claimID)
+		id := []byte(presented.ClaimID)
 		raw := b.Get(id)
 		if raw == nil {
 			return ErrClaimNotFound
 		}
-		if json.Unmarshal(raw, &saved) != nil || saved.Claim.Descriptor.ClaimID != claimID || saved.Claim.Descriptor.Endpoint != s.broker {
+		if json.Unmarshal(raw, &saved) != nil || saved.Claim.Descriptor.ClaimID != presented.ClaimID || saved.Claim.Descriptor.Endpoint != s.broker {
 			return errClaimStorage
 		}
 		if saved.Trust == "" || saved.Trust != s.trust(ctx, saved.Claim) {
@@ -177,7 +177,7 @@ func (s *GatewayClaims) Consume(ctx context.Context, claimID string, recipient P
 		if !now.Before(saved.Claim.ExpiresAt) {
 			return ErrClaimExpired
 		}
-		if saved.Claim.Recipient.CanonicalKey() != recipient.CanonicalKey() {
+		if !saved.Claim.matches(presented, recipient) {
 			return ErrClaimRecipientDenied
 		}
 		if saved.Claim.Redeemed {

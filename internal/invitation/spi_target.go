@@ -121,10 +121,21 @@ type StoredClaim struct {
 	Redeemed   bool
 }
 
+// Check the route the recipient reviewed before spending the offer. Optional
+// display metadata is never used to choose a destination or issue a grant.
+func (s StoredClaim) matches(presented TargetClaimDescriptor, recipient PrincipalRef) bool {
+	d := s.Descriptor
+	return s.Recipient.CanonicalKey() == recipient.CanonicalKey() &&
+		d.ClaimID == presented.ClaimID && d.TargetContract == presented.TargetContract &&
+		d.Endpoint == presented.Endpoint && d.TLSFingerprint == presented.TLSFingerprint &&
+		d.Namespace == presented.Namespace && d.Room == presented.Room &&
+		d.ExpiresAt == presented.ExpiresAt
+}
+
 // ClaimStore persists and atomically consumes one-use broker claims.
 type ClaimStore interface {
 	Put(ctx context.Context, claim StoredClaim) error
-	Consume(ctx context.Context, claimID string, recipient PrincipalRef, now time.Time) (StoredClaim, error)
+	Consume(ctx context.Context, presented TargetClaimDescriptor, recipient PrincipalRef, now time.Time) (StoredClaim, error)
 }
 
 var (
@@ -164,10 +175,10 @@ func (s *MemoryClaimStore) Put(_ context.Context, claim StoredClaim) error {
 	return nil
 }
 
-func (s *MemoryClaimStore) Consume(_ context.Context, claimID string, recipient PrincipalRef, now time.Time) (StoredClaim, error) {
+func (s *MemoryClaimStore) Consume(_ context.Context, presented TargetClaimDescriptor, recipient PrincipalRef, now time.Time) (StoredClaim, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	stored, ok := s.claims[claimID]
+	stored, ok := s.claims[presented.ClaimID]
 	if !ok {
 		return StoredClaim{}, ErrClaimNotFound
 	}
@@ -177,11 +188,11 @@ func (s *MemoryClaimStore) Consume(_ context.Context, claimID string, recipient 
 	if !now.Before(stored.ExpiresAt) {
 		return StoredClaim{}, ErrClaimExpired
 	}
-	if stored.Recipient.CanonicalKey() != recipient.CanonicalKey() {
+	if !stored.matches(presented, recipient) {
 		return StoredClaim{}, ErrClaimRecipientDenied
 	}
 	stored.Redeemed = true
-	s.claims[claimID] = stored
+	s.claims[presented.ClaimID] = stored
 	return stored, nil
 }
 
@@ -406,7 +417,7 @@ func (s *TargetService) RedeemClaim(ctx context.Context, params RedeemClaimParam
 		Subject:       claims.Subject,
 		DisplayHandle: claims.DisplayHandle,
 	}
-	stored, err := s.cfg.Claims.Consume(ctx, params.Claim.ClaimID, verifiedPrincipal, s.nowFn().UTC())
+	stored, err := s.cfg.Claims.Consume(ctx, params.Claim, verifiedPrincipal, s.nowFn().UTC())
 	if err != nil {
 		code := spi.WireErrorCode("DENIED")
 		if errors.Is(err, ErrClaimNotFound) {

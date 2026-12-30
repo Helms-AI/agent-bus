@@ -32,20 +32,20 @@ func TestGatewayRestarts(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, other := range []*GatewayClaims{open("tls://second.example.org:4222", "one"), open(broker, "two")} {
-		if _, err := other.Consume(ctx, offer.ClaimID, recipient, now); !errors.Is(err, ErrClaimNotFound) {
+		if _, err := other.Consume(ctx, offer, recipient, now); !errors.Is(err, ErrClaimNotFound) {
 			t.Fatalf("scope leaked %v", err)
 		}
 		other.Close()
 	}
 	s = open(broker, "one")
-	if _, err := s.Consume(ctx, offer.ClaimID, PrincipalRef{Issuer: "ade", Subject: "other"}, now); !errors.Is(err, ErrClaimRecipientDenied) {
+	if _, err := s.Consume(ctx, offer, PrincipalRef{Issuer: "ade", Subject: "other"}, now); !errors.Is(err, ErrClaimRecipientDenied) {
 		t.Fatalf("wrong recipient or pending claim lost on restart: %v", err)
 	}
 	var accepted atomic.Int32
 	var wg sync.WaitGroup
 	for range 10 {
 		wg.Go(func() {
-			got, err := s.Consume(ctx, offer.ClaimID, recipient, now.Add(2*time.Hour))
+			got, err := s.Consume(ctx, offer, recipient, now.Add(2*time.Hour))
 			if err == nil && got.Descriptor.Room == "research" {
 				accepted.Add(1)
 			} else if !errors.Is(err, ErrClaimAlreadyRedeemed) {
@@ -62,7 +62,7 @@ func TestGatewayRestarts(t *testing.T) {
 	}
 	s = open(broker, "one")
 	defer s.Close()
-	if _, err := s.Consume(ctx, offer.ClaimID, recipient, now.Add(3*time.Hour)); !errors.Is(err, ErrClaimAlreadyRedeemed) {
+	if _, err := s.Consume(ctx, offer, recipient, now.Add(3*time.Hour)); !errors.Is(err, ErrClaimAlreadyRedeemed) {
 		t.Fatalf("spent receipt lost: %v", err)
 	}
 }
@@ -99,10 +99,10 @@ func TestGatewayRejectsInvalidOffers(t *testing.T) {
 	}
 	cancelled, cancel := context.WithCancel(ctx)
 	cancel()
-	if _, err := s.Consume(cancelled, "pending", item.Recipient, now); !errors.Is(err, context.Canceled) {
+	if _, err := s.Consume(cancelled, item.Descriptor, item.Recipient, now); !errors.Is(err, context.Canceled) {
 		t.Fatal("ignored cancellation")
 	}
-	if _, err := s.Consume(ctx, "pending", item.Recipient, item.ExpiresAt); !errors.Is(err, ErrClaimExpired) {
+	if _, err := s.Consume(ctx, item.Descriptor, item.Recipient, item.ExpiresAt); !errors.Is(err, ErrClaimExpired) {
 		t.Fatal("accepted expired claim")
 	}
 }
