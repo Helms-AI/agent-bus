@@ -62,6 +62,25 @@ describe('public interface parity', () => {
   const packageName = sdk.match(/name: '([^']+)'/)?.[1];
   if (!packageName) throw new Error('Missing operator SDK package name');
 
+  it('matches integration source links and harness prompts to the installer', () => {
+    const guide = readFileSync('../docs/getting-started/first-exchange.md', 'utf8');
+    const tag = guide.match(/\/releases\/download\/(v\d+\.\d+\.\d+)$/m)?.[1];
+    if (!tag) throw new Error('Missing installer tag');
+    const pins = Array.from(integrations.matchAll(/\/(?:tree|blob)\/(v\d+\.\d+\.\d+)\//g), match => match[1]);
+    expect([...new Set(pins)]).toEqual([tag]);
+    const prompts = readFileSync('command-examples.json', 'utf8');
+    for (const label of ['operator SDK and CLI', 'source root', 'Go source', 'Go CLI and jq']) {
+      expect(prompts).toContain(`${tag} ${label}`);
+    }
+  });
+
+  it('links the runtime architecture to the current MCP catalog', () => {
+    const architecture = readFileSync('../docs/architecture/go-runtime-rfc.md', 'utf8');
+    const count = reference.match(/(\d+) live tools/)?.[1];
+    if (!count) throw new Error('Missing live catalog count');
+    expect(architecture).toContain(`[${count} tools](../reference/cli-and-mcp.md#complete-live-mcp-tool-catalog-${count}-tools)`);
+  });
+
   const release = process.env.DOCS_RELEASE_TAG;
   if (release) {
     it('matches the installed MCP catalog to the signed release tag, excluding source-only tools', () => {

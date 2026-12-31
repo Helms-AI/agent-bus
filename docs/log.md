@@ -2,6 +2,8 @@
 
 ## 2026-12-31
 
+- Aligned the [integration examples](architecture/developer-integrations.md) and harness prompts with v2.20.5. Corrected the [runtime catalog](architecture/go-runtime-rfc.md), Windows pickup requirements, gateway roles, history and replay guidance.
+
 - Updated the [installation checksum](getting-started/first-exchange.md), [tool catalog](reference/cli-and-mcp.md), SDK and Console examples to the signed 2.20.5 release.
 
 - Documented [signed private room chat](architecture/room-subscriptions.md#restrict-a-sender-to-signed-room-chat) and how pending room reads are scheduled in 2.20.5.

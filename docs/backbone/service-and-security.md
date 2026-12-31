@@ -6,13 +6,13 @@ status: stable
 tags: [service, setup, security, secrets, updater, doctor, hooks, v2.14]
 generated:
   by: antigravity/2.3.0
-  at: "2026-12-27T03:10:00Z"
-stale_after: "2027-03-27T03:10:00Z"
+  at: "2026-12-31T14:06:00Z"
+stale_after: "2027-03-31T14:06:00Z"
 ---
 
 # Service Lifecycle, Setup & Security
 
-The v2.18.0 Go CLI can use a local filesystem, manage a background service or connect to an existing broker. This guide covers setup, configuration, secret handling, diagnostics and signed updates.
+The Go CLI can use a local filesystem, manage a background service or connect to an existing broker. This guide covers setup, configuration, secret handling, diagnostics and signed updates.
 
 ## 1. Setup and mode selection
 
@@ -131,7 +131,7 @@ Secrets are **hard-blocked** (`secret_detected`) before persistence or transport
 - Outbound and inbound message `subject`, `body`, and **`refs[]`** (`v2.2.7+`, emitting `message.secret_blocked`)
 - Room creation and updates across `purpose`, `subject`, and **`refs[]`** (`v2.2.7+`, emitting `room.secret_blocked`)
 - Human `operator` display name and email fields (`v2.3.0+`)
-- External NATS URLs supplied to MCP `setup_configure` or `service_control`. The v2.18.0 CLI `setup` lacks this MCP check. Embedded credentials could be written to disk or displayed in setup output.
+- External NATS URLs supplied to MCP `setup_configure` or `service_control`. The CLI `setup` lacks this MCP check. Embedded credentials could be written to disk or displayed in setup output.
 
 ### When a scanner does not answer
 
@@ -158,7 +158,7 @@ agent-bus enroll exec -- agent-bus doctor  # Injects OS Keychain-enrolled creden
 The thin plugin (`plugins/agent-bus/hooks/`) wires two cross-harness lifecycle hooks for Claude Code (`hooks/claude.json`), OpenAI Codex (`hooks/codex.json`), and Google Antigravity (`hooks.json`):
 
 - **`SessionStart` (`hooks/session-start.mjs`):** Verifies the installed signed binary, runs first-run auto-setup if needed, reports connectivity (`agent-bus is ready and connected`), and surfaces actionable unread counts and cached update notices.
-- **`PreCompact` (`hooks/pre-compact.mjs`):** Runs read-only probes (8 seconds per probe in v2.18.0) for unhandled `needs=answer` questions and active claimed `records` leases, reminding the agent to preserve IDs/leases before context compaction.
+- **`PreCompact` (`hooks/pre-compact.mjs`):** Runs read-only probes (8 seconds per probe) for unhandled `needs=answer` questions and active claimed `records` leases, reminding the agent to preserve IDs/leases before context compaction.
 
 ## 6. Ed25519-Verified Binary Updates
 
@@ -181,4 +181,4 @@ See also [NATS JetStream Backbone](nats-jetstream.md), [Go v2 Runtime Architectu
 
 ## Invitation checks on main
 
-After v2.18.0, enrollment grants, standing rules and private room invitations can record their issuer in `issued_by`. Redemption checks the issuer’s authority again. If the issuer’s device key is revoked or the issuer loses the required approver or room administrator role, redemption can fail with `inviter_revoked`. Older records without issuer information retain their legacy behavior. The [two-phase store](../protocol/storage-and-permissions.md) coordinates concurrent claims. A public connection file still grants no access.
+Since v2.19.0, enrollment grants, standing rules and private room invitations can record their issuer in `issued_by`. Redemption checks the issuer’s authority again. If the issuer’s device key is revoked or the issuer loses the required approver or room administrator role, redemption can fail with `inviter_revoked`. Older records without issuer information retain their legacy behavior. The [two-phase store](../protocol/storage-and-permissions.md) coordinates concurrent claims. A public connection file still grants no access.

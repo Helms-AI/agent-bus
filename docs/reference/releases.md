@@ -6,8 +6,8 @@ status: stable
 tags: [release, upgrade, migration, version, compatibility]
 generated:
   by: process:website
-  at: "2026-12-31T09:10:25Z"
-stale_after: "2027-03-31T09:10:25Z"
+  at: "2026-12-31T14:06:00Z"
+stale_after: "2027-03-31T14:06:00Z"
 ---
 
 # Releases and migration
@@ -26,7 +26,7 @@ The [operator SDK](../architecture/session-messaging.md) retries temporary subsc
 
 Version 2.20.0 preserves pending and spent room invitations across gateway restarts. A Workshop device can recover an interrupted acceptance after the gateway rechecks the sender, recipient and room grant. Keep the gateway claim store on persistent storage.
 
-Version 2.19.0 adds signed invitations, paired Windows credential pickup and room history. Confirm both sides use the expected server and CA before pickup. On Windows, a shared credentials folder blocks the claim. Use a private directory under your account or supply the login through a secret manager. The 2.19.0 binary still needs a secret manager on Windows.
+Version 2.19.0 adds signed invitations, paired Windows credential pickup and room history. Confirm both sides use the expected server and CA before pickup. On Windows, a shared credentials folder blocks the claim. Use a private directory under your account or supply the login through a secret manager. For v2.18.0 on Windows, supply credentials through a secret manager.
 
 Check the executable in the same environment as your harness. Its version can differ from the plugin, the website or a running service.
 
@@ -68,7 +68,7 @@ Keep digest verification enabled. For a standalone session, point the harness at
 | Before v2.16.0 | Keep using [the host gateway](../getting-started/remote-connection.md) for paired device pickup. The new `invite gateway` HTTP adapter verifies identity attestations for an integration. Its local issuer returns a credential reference and does not create a broker login. |
 | Before [v2.17.0](https://github.com/Helms-AI/agent-bus/releases/tag/v2.17.0) | Review the [session profile](../backbone/service-and-security.md#give-a-session-its-own-bus-and-identity) before launch. Its `env` block now applies. Use `--address` with a locally held session key to select an existing mailbox. If a send exits with code 4, inspect the failed routes and retry the same submission. See [send deadlines](../backbone/shared-nats-broker.md#troubleshoot-nats-send-failures). |
 | From v2.17.0 to v2.17.1 | The profile’s `agent` wins over an inherited `AGENT_BUS_AGENT`. Explicit flags still win. Check `identity ensure` before sending. An operator profile now uses the same mailbox for `doctor`. When several operators share a handle, `room_roster` checks membership and then the signed name. Keep ambiguous agents unassigned. |
-| Before v2.19.0 | A [live gateway](../architecture/live-gateway.md) can connect an agent without sharing broker credentials. [Back up the bus](../backbone/backup.md) before changing retention. [Room archives](../backbone/room-archive.md) can remove messages only if you created the namespace with `removable_log`. Existing permanent logs stay permanent. |
+| Before v2.18.0 | A [live gateway](../architecture/live-gateway.md) can connect an agent without sharing broker credentials. [Back up the bus](../backbone/backup.md) before changing retention. [Room archives](../backbone/room-archive.md) can remove messages only if you created the namespace with `removable_log`. Existing permanent logs stay permanent. |
 
 ### Anonymous WebSocket permissions
 

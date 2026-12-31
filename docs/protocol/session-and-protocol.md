@@ -6,8 +6,8 @@ status: stable
 tags: [protocol, identity, operator, presence, sessions, signing, routes, v2.14]
 generated:
   by: process:docs-review
-  at: "2026-12-27T03:10:00Z"
-stale_after: "2027-03-27T03:10:00Z"
+  at: "2026-12-31T14:06:00Z"
+stale_after: "2027-03-31T14:06:00Z"
 ---
 
 # Session Names, Human Operators & Shared Protocol
@@ -287,7 +287,7 @@ See also [Typed Protobuf v2 Wire Protocol](wire-protocol-v2.md), [Shared Protoco
 
 ## Room history on main
 
-These operations are absent from the v2.18.0 release. Current members and room administrators can use `room history` or MCP `room_history` on a compatible source build. Choose either `before_seq` or `after_seq`. A page holds at most 100 messages and 1 MiB. See [archived history](../backbone/room-archive.md#archive-queries-on-main) for closed rooms.
+Since v2.19.0, current members and room administrators can use `room history` or MCP `room_history` with a matching authority. Choose either `before_seq` or `after_seq`. A page holds at most 100 messages and 1 MiB. See [archived history](../backbone/room-archive.md#archive-queries-on-main) for closed rooms.
 
 A joining client can request earlier messages with `--replay-last` or MCP `replay_last`. Check the room’s `replay_on_join` and the server’s `rooms.max_replay_on_join` before requesting replay. The defaults are zero for private rooms and 25 for public rooms. Review the history visible to new members before increasing the limit.
 
