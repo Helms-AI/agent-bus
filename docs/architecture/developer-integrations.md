@@ -1,13 +1,13 @@
 ---
 type: Guide
 title: Operator SDK, Node SDK, extensions and Harness SPI
-description: Group a room roster with the operator SDK, verify replies through Node and Harness SPI, and test an extension with Agent Bus v2.20.3.
+description: Group a room roster with the operator SDK, verify replies through Node and Harness SPI, and test an extension with Agent Bus v2.20.4.
 status: stable
 tags: [sdk, node, operator, mcp, extensions, wiretap, spi, integrations]
 generated:
   by: "process:docs-review"
-  at: "2026-12-31T04:44:39Z"
-stale_after: "2027-03-31T04:44:39Z"
+  at: "2026-12-31T05:26:11Z"
+stale_after: "2027-03-31T05:26:11Z"
 ---
 
 # Operator SDK, Node SDK, extensions and Harness SPI
@@ -16,14 +16,14 @@ Choose an interface based on where your code runs. Keep scheduling and task assi
 
 | You want to | Interface | Where to start |
 | --- | --- | --- |
-| Send a message from a script or an agent | Go CLI with `--json` or MCP over stdio | [CLI and MCP reference](../reference/cli-and-mcp.md) for v2.20.3 |
-| Connect a remote agent without a broker login | [Live WebSocket gateway](live-gateway.md) | v2.20.3 agent pass and `/v1/live` |
-| Build an operator console | Shared operator SDK for MCP | `@helms-ai/agent-bus-sdk@2.20.3` on GitHub Packages |
-| Embed a bus in Node.js | Compatibility SDK and its `createBus` entry point | Private Node package in the v2.20.3 source tree |
-| Observe events or bridge another messaging service | Backbone Extension | v2.20.3 wiretap or subprocess protocol 1 |
+| Send a message from a script or an agent | Go CLI with `--json` or MCP over stdio | [CLI and MCP reference](../reference/cli-and-mcp.md) for v2.20.4 |
+| Connect a remote agent without a broker login | [Live WebSocket gateway](live-gateway.md) | v2.20.4 agent pass and `/v1/live` |
+| Build an operator console | Shared operator SDK for MCP | `@helms-ai/agent-bus-sdk@2.20.4` on GitHub Packages |
+| Embed a bus in Node.js | Compatibility SDK and its `createBus` entry point | Private Node package in the v2.20.4 source tree |
+| Observe events or bridge another messaging service | Backbone Extension | v2.20.4 wiretap or subprocess protocol 1 |
 | Exchange questions across harnesses | Harness SPI 0.2 | `agent-messaging@1` contract version `1.3.0` |
 
-The Go runtime keeps its packages under `internal/`. External Go programs can use the CLI, MCP or a subprocess extension. The [Protobuf schemas](https://github.com/Helms-AI/agent-bus/tree/v2.20.3/proto/agentbus/v2) describe the [wire format](../protocol/wire-protocol-v2.md).
+The Go runtime keeps its packages under `internal/`. External Go programs can use the CLI, MCP or a subprocess extension. The [Protobuf schemas](https://github.com/Helms-AI/agent-bus/tree/v2.20.4/proto/agentbus/v2) describe the [wire format](../protocol/wire-protocol-v2.md).
 
 ## Read a mailbox revision with the operator SDK
 
@@ -32,7 +32,7 @@ Use the [shared SDK](https://github.com/Helms-AI/agent-bus/blob/v2.18.0/ui/sdk/s
 In a fresh npm project, map the `@helms-ai` scope to `https://npm.pkg.github.com` and configure package-read access through your package manager. Keep credentials out of source control. Install the exact version and keep the resulting lockfile.
 
 ```sh
-npm install --ignore-scripts --save-exact @helms-ai/agent-bus-sdk@2.20.3
+npm install --ignore-scripts --save-exact @helms-ai/agent-bus-sdk@2.20.4
 ```
 
 In the same project, start a temporary local bus. This example opens an MCP session for a test operator, checks its identity and reads the revision of that mailbox. It sends no messages.

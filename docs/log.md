@@ -2,6 +2,8 @@
 
 ## 2026-12-31
 
+- Updated the [installation checksum](getting-started/first-exchange.md), [tool catalog](reference/cli-and-mcp.md), SDK and Console examples to the signed 2.20.4 release.
+
 - Explained how the [room journal](architecture/room-subscriptions.md#confirm-sent-notes) saves a receipt without a second lookup and handles an intervening write.
 
 - Updated the [installation checksum](getting-started/first-exchange.md), [tool catalog](reference/cli-and-mcp.md), SDK and Console examples to the signed 2.20.3 release.
