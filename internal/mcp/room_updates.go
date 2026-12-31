@@ -64,9 +64,10 @@ type roomUpdateCall struct {
 // A feed belongs to one live authenticated inbox. Requests and polls are
 // serialized by its owning goroutine. There is no new broker login per hint.
 type roomFeed struct {
-	ctx      context.Context
-	env      map[string]string
-	requests chan roomUpdateCall
+	ctx       context.Context
+	env       map[string]string
+	requests  chan roomUpdateCall
+	transport *bus.Context
 }
 
 type roomFeedKey struct{}

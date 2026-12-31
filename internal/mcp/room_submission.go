@@ -9,6 +9,16 @@ import (
 	"github.com/Helms-AI/agent-bus/internal/state"
 )
 
+// Borrow only a connection. Each command keeps its original open mode,
+// including no enrollment or renewal for confirmation reads.
+func roomSessionOptions(ctx context.Context, cwd string, env map[string]string) bus.OpenOptions {
+	opts := bus.OpenOptions{CWD: cwd, Env: env}
+	if feed, _ := ctx.Value(roomFeedKey{}).(*roomFeed); feed != nil {
+		opts.SessionTransport = feed.transport
+	}
+	return opts
+}
+
 func registerRoomSubmissionStatus(reg *ToolRegistry, opts ServerOptions, addresses map[string]any) {
 	registerTypedTool(reg, ToolDef{
 		Name:        "room_sent",
@@ -19,7 +29,8 @@ func registerRoomSubmissionStatus(reg *ToolRegistry, opts ServerOptions, address
 		}, "room", "limit"),
 		Annotations: map[string]any{"readOnlyHint": true},
 	}, func(ctx context.Context, env map[string]string, query router.SentRoomQuery) (router.SentRoomPage, error) {
-		return bus.RoomSent(ctx, bus.OpenOptions{CWD: opts.CWD, Env: env}, query)
+		open := roomSessionOptions(ctx, opts.CWD, env)
+		return bus.RoomSent(ctx, open, query)
 	})
 	registerTypedTool(reg, ToolDef{
 		Name:        "room_submission_status",
@@ -36,6 +47,7 @@ func registerRoomSubmissionStatus(reg *ToolRegistry, opts ServerOptions, address
 		}, "room", "to", "marker", "subject", "body", "needs", "submission_id"),
 		Annotations: map[string]any{"readOnlyHint": true},
 	}, func(ctx context.Context, env map[string]string, note router.RoomNoteSubmission) (bus.ConfirmedRoomNote, error) {
-		return bus.RoomSubmissionStatus(ctx, bus.OpenOptions{CWD: opts.CWD, Env: env}, note)
+		open := roomSessionOptions(ctx, opts.CWD, env)
+		return bus.RoomSubmissionStatus(ctx, open, note)
 	})
 }

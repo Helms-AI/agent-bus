@@ -6,6 +6,7 @@ import (
 	"crypto/x509"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"os"
 	"sort"
 	"strings"
@@ -545,9 +546,11 @@ func classifyNatsErr(err error, op string) error {
 
 // ConnectionPool caches shared JetStream client handles keyed by canonical broker target + credentials.
 type ConnectionPool struct {
-	lookup  CredentialLookup
-	mu      sync.Mutex
-	clients map[string]*poolEntry
+	owner    *ConnectionPool
+	borrowed map[string]*poolEntry
+	lookup   CredentialLookup
+	mu       sync.Mutex
+	clients  map[string]*poolEntry
 }
 
 type poolEntry struct {
@@ -616,8 +619,26 @@ func (p *ConnectionPool) ActiveConnections() int {
 	return len(p.clients)
 }
 
+// BorrowConnected shares only already authenticated connections. The owner
+// retains their lifetime. Closing a borrowed pool must not close the owner.
+// The caller supplies a new credential lookup for the current operation.
+// Never reuse the original lookup, which may cache an expired grant.
+func (p *ConnectionPool) BorrowConnected(lookup CredentialLookup) *ConnectionPool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return &ConnectionPool{owner: p, borrowed: maps.Clone(p.clients), lookup: lookup}
+}
+
+func (p *ConnectionPool) retain(key string, entry *poolEntry) (*JSClient, func(), error) {
+	entry.refs++
+	return entry.client, sync.OnceFunc(func() { p.release(key, entry) }), nil
+}
+
 // Acquire returns a shared or fresh JSClient plus a release callback.
 func (p *ConnectionPool) Acquire(ctx context.Context, cfg ClientConfig, env map[string]string) (*JSClient, func(), error) {
+	if err := ctx.Err(); err != nil {
+		return nil, nil, err
+	}
 	if p.lookup != nil && cfg.Password == "" && envLookup(env, cfg.PasswordEnv) == "" {
 		pw, err := p.lookup(cfg)
 		if err != nil {
@@ -626,11 +647,19 @@ func (p *ConnectionPool) Acquire(ctx context.Context, cfg ClientConfig, env map[
 		cfg.Password = pw
 	}
 	key := poolKey(cfg, env)
+	if owner := p.owner; owner != nil {
+		owner.mu.Lock()
+		defer owner.mu.Unlock()
+		ent := owner.clients[key]
+		if (owner.lookup == nil) != (p.lookup == nil) || ent == nil || p.borrowed[key] != ent || ent.client == nil || ent.client.Conn == nil || !ent.client.Conn.IsConnected() {
+			return nil, nil, errors.New("network", "the authenticated connection is no longer active")
+		}
+		return owner.retain(key, ent)
+	}
 	p.mu.Lock()
 	if ent, ok := p.clients[key]; ok && ent.client != nil && ent.client.Conn != nil && !ent.client.Conn.IsClosed() {
-		ent.refs++
-		p.mu.Unlock()
-		return ent.client, func() { p.release(key) }, nil
+		defer p.mu.Unlock()
+		return p.retain(key, ent)
 	}
 	p.mu.Unlock()
 
@@ -643,18 +672,18 @@ func (p *ConnectionPool) Acquire(ctx context.Context, cfg ClientConfig, env map[
 	defer p.mu.Unlock()
 	if ent, ok := p.clients[key]; ok && ent.client != nil && ent.client.Conn != nil && !ent.client.Conn.IsClosed() {
 		client.Close()
-		ent.refs++
-		return ent.client, func() { p.release(key) }, nil
+		return p.retain(key, ent)
 	}
-	p.clients[key] = &poolEntry{client: client, refs: 1}
-	return client, func() { p.release(key) }, nil
+	ent := &poolEntry{client: client}
+	p.clients[key] = ent
+	return p.retain(key, ent)
 }
 
-func (p *ConnectionPool) release(key string) {
+func (p *ConnectionPool) release(key string, expected *poolEntry) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	ent, ok := p.clients[key]
-	if !ok {
+	if !ok || ent != expected {
 		return
 	}
 	ent.refs--
@@ -668,6 +697,12 @@ func (p *ConnectionPool) release(key string) {
 
 // CloseAll immediately closes every pooled NATS connection.
 func (p *ConnectionPool) CloseAll() {
+	if p.owner != nil {
+		p.owner.mu.Lock()
+		p.borrowed = nil
+		p.owner.mu.Unlock()
+		return
+	}
 	p.mu.Lock()
 	entries := p.clients
 	p.clients = make(map[string]*poolEntry)

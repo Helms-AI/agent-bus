@@ -396,8 +396,40 @@ func (n *NatsAdapter) noReplyError(op string, err error) error {
 	return errors.New("nats_unavailable", msg)
 }
 
-// RPC invokes a NATS authority operation cleanly using nc.RTT() liveness probe,
-// dual-codec wire negotiation (protobuf-v2 / json-v1), and optional Curve sealing.
+// Only explicit reads may rely on their own reply for liveness. A connection
+// that was reconnecting at entry must still pass the probe before publishing.
+func (n *NatsAdapter) awaitRPCConnection(ctx context.Context, nc *nats.Conn, op string) error {
+	switch op {
+	case "health", "history", "archived_history", "tail", "lookup", "list", "members":
+		if nc.Status() == nats.CONNECTED {
+			if err := ctx.Err(); err != nil {
+				return n.noReplyError(op, err)
+			}
+			return nil
+		}
+	}
+	for {
+		if _, err := nc.RTT(); err == nil {
+			return nil
+		}
+		if nc.IsClosed() || ctx.Err() != nil {
+			if nc.IsClosed() {
+				n.mu.Lock()
+				n.js = nil
+				n.mu.Unlock()
+			}
+			return errors.New("nats_unavailable", "NATS connection is unavailable")
+		}
+		select {
+		case <-ctx.Done():
+			return errors.New("nats_unavailable", "NATS authority timed out on RTT")
+		case <-time.After(50 * time.Millisecond):
+		}
+	}
+}
+
+// RPC invokes a NATS authority operation with dual-codec wire negotiation
+// (protobuf-v2 / json-v1) and optional Curve sealing.
 func (n *NatsAdapter) RPC(ctx context.Context, op string, input any) (json.RawMessage, error) {
 	if n.agent == "" {
 		return nil, errors.New("no_agent", "a NATS agent identity is required")
@@ -411,24 +443,8 @@ func (n *NatsAdapter) RPC(ctx context.Context, op string, input any) (json.RawMe
 	rpcCtx, cancel := context.WithTimeout(ctx, n.rpcTimeout(op))
 	defer cancel()
 
-	// Core NATS liveness check prior to mutating/request RPC.
-	for {
-		if _, err := nc.RTT(); err == nil {
-			break
-		}
-		if nc.IsClosed() || rpcCtx.Err() != nil {
-			if nc.IsClosed() {
-				n.mu.Lock()
-				n.js = nil
-				n.mu.Unlock()
-			}
-			return nil, errors.New("nats_unavailable", "NATS connection is unavailable")
-		}
-		select {
-		case <-rpcCtx.Done():
-			return nil, errors.New("nats_unavailable", "NATS authority timed out on RTT")
-		case <-time.After(50 * time.Millisecond):
-		}
+	if err := n.awaitRPCConnection(rpcCtx, nc, op); err != nil {
+		return nil, err
 	}
 
 	n.mu.Lock()

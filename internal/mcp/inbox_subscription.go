@@ -130,6 +130,10 @@ func (m *subManager) subscribeInbox(ctx context.Context, cancel context.CancelFu
 	if uri == URIInboxUnread && len(env) == 1 && supportsRoomUpdates(bc) {
 		requests = make(chan roomUpdateCall)
 		feed = &roomFeed{ctx: ctx, env: maps.Clone(env[0]), requests: requests}
+		// Each room operation resolves its own grant before borrowing.
+		if bc.Identity.ActorKind == "operator" {
+			feed.transport = bc
+		}
 	}
 	done := make(chan struct{})
 	go func() {

@@ -304,8 +304,14 @@ func (s *Server) HandleRequest(ctx context.Context, req RPCRequest, env map[stri
 		}
 
 		start := time.Now()
-		if toolName == "room_updates" && subs != nil {
+		if subs != nil && usesRoomFeed(toolName, args) {
 			ctx = subs.bindRoomFeed(ctx, runEnv)
+			if feed, _ := ctx.Value(roomFeedKey{}).(*roomFeed); feed != nil {
+				call, cancel := context.WithCancel(ctx)
+				stop := context.AfterFunc(feed.ctx, cancel)
+				defer func() { stop(); cancel() }()
+				ctx = call
+			}
 		}
 		out, isErr, err := def.Handler(ctx, runEnv, args)
 		durMS := time.Since(start).Milliseconds()
