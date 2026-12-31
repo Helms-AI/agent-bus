@@ -6,13 +6,13 @@ status: stable
 tags: [nats, jetstream, storage, backup, restore, r2, s3]
 generated:
   by: process:engineering
-  at: "2026-12-25T14:02:00Z"
-stale_after: "2027-03-25T14:02:00Z"
+  at: "2026-12-31T14:06:00Z"
+stale_after: "2027-03-31T14:06:00Z"
 ---
 
 # Store and back up a bus
 
-Agent Bus v2.18.0 can save a copy of a running bus and rebuild the bus from it. Backups and [room archives](room-archive.md) use the same storage settings, and they can share one place with other buses.
+Agent Bus can save a copy of a running bus and rebuild the bus from it. Backups and [room archives](room-archive.md) use the same storage settings, and they can share one place with other buses.
 
 ## Choose the storage
 

@@ -6,8 +6,8 @@ status: stable
 tags: [reference, cli, mcp, tools, resources, commands, env, plain-english, spi, v2.20]
 generated:
   by: process:engineering
-  at: "2026-12-31T09:10:25Z"
-stale_after: "2027-03-31T09:10:25Z"
+  at: "2026-12-31T14:06:00Z"
+stale_after: "2027-03-31T14:06:00Z"
 ---
 
 # CLI, MCP & Slash Commands Reference
@@ -100,12 +100,13 @@ The latest page preserves delivery order within each route. For replicated messa
 | `invite accept` | `--in FILE [--config PATH] --trust-server tls://HOST:PORT --login USER --agent ID --name NAME [--namespace NS] [--room ROOM] [--person-profile NAME] [--agent-profile NAME] [--peers ID,ID] [--ca-file PEM] [--password-env NAME] [--connect]`. Offline by default. Confirm the namespace and invited room to connect both identities. |
 | `invite pickup` | `--profile NAME [--config PATH] --trust-server tls://HOST:PORT --password-env NAME` redeems one approved device claim into private local storage. |
 | `invite status` | `--room ROOM --ids ID,ID [--profile NAME] [--config PATH] [--no-register] [--json]` reports registration and membership separately. |
+| `invite push` | `--to PRINCIPAL --server tls://HOST:PORT --namespace NAME [--room ROOM]` sends a signed offer. Add `--dry-run --json` to check the signed offer before publishing. Confirm `preflight_verified: true`, `dry_run: true` and `delivered: false`. Keep the deep link private. The offer grants no access. |
 | `invite create` | `--server tls://HOST:PORT --out FILE [--namespace NS] [--room ROOM]` writes a new, credential-free JSON file. The default namespace is `bus`. |
 | `invite join` | `--in FILE [--config PATH] --profile NEW --trust-server tls://HOST:PORT --login USER --password-env NAME [--agent ID] [--peers ID,ID] [--ca-file PEM]` creates an isolated local profile offline. The agent ID defaults to the login. |
 
 Verify the exact TLS address and peer names independently. In `--peers`, each entry may pin a device as `ID=DEVICE_SHA256`. Use the `device` field from `identity ensure --json`. Unpinned names rely on broker grants. The invitation cannot supply credentials, trust settings, paths or peer IDs. Each agent still needs a provisioned mailbox, broker grants and room access. See [Invite a person and their agents](../backbone/shared-nats-broker.md#invite-a-person-and-their-agents).
 
-**Account invitations on main.** Run one `invite gateway` per broker on loopback behind HTTPS. Allow the sender with `--allow-principal` and provision the recipient’s room grant on the broker. The gateway checks both at issue and redemption. Device pickup uses a separate service. Keep each service on its own address or port.
+**Account invitations since v2.20.0.** Run one `invite gateway` per broker on loopback behind HTTPS. Allow the sender with `--allow-principal` and provision the recipient’s room grant on the broker. The gateway checks both at issue and redemption. Device pickup uses a separate service. Keep each service on its own address or port.
 
 The gateway saves up to 4,096 pending and spent offers per broker in an owner-only database under the configuration directory’s `credentials` folder. Keep that directory across restarts. The database stores account and room references without login material. A restart preserves the original deadline and spent status. Expired entries are reclaimed as new invitations arrive. An unavailable store stops startup. Always verify the original account and room before reissuing an expired offer.
 
@@ -213,7 +214,7 @@ In v2.20.5, pass an exact operation name to `operator_handoff`, for example `{"o
 | Operator operation | What the operator does |
 | --- | --- |
 | `live allow` | Issue a [room-scoped agent pass](../architecture/live-gateway.md). |
-| `live migrate` | Source only. Move local passes and positions into JetStream KV. |
+| `live migrate` | Move local passes and positions into JetStream KV. |
 | `live list` | Check pass IDs and expiry times. |
 | `live renew` | Replace a pass and disconnect the old session. |
 | `live revoke` | End access for a pass. |
@@ -263,7 +264,7 @@ A field that is present but `null` means unknown. A field that is absent means t
 
 ### Private invitations and operator controls
 
-- [Set up a private host](../backbone/shared-nats-broker.md#start-a-private-project-host) with `host_status` and `invite_provision`. Device authorization stays with the operator. Guests use `invite_accept` and `invite_pickup`. Check both mailbox IDs with `invite_status`. On `main`, `agent-bus invite push` and MCP `invite_push` sign a credential-free `SignedInviteEnvelope` with Ed25519, publish it to the HTTPS invite relay (`/v1/hooks/publish`), and return a `workshop://invite?payload=...` deep link from any OS.
+- [Set up a private host](../backbone/shared-nats-broker.md#start-a-private-project-host) with `host_status` and `invite_provision`. Device authorization stays with the operator. Guests use `invite_accept` and `invite_pickup`. Check both mailbox IDs with `invite_status`. Since v2.19.0, `agent-bus invite push` and MCP `invite_push` sign a credential-free `SignedInviteEnvelope` with Ed25519, publish it to the HTTPS invite relay (`/v1/hooks/publish`), and return a `workshop://invite?payload=...` deep link from any OS.
 - The updater allows 30 seconds per metadata, signature or checksum request and five minutes for the platform archive, subject to shorter caller deadlines. The 256 MiB archive limit and verification checks still apply.
 - Use [chat invitations](../backbone/shared-nats-broker.md#invite-through-chat) to resolve a workspace and full name. `invite_prepare` requires a room and returns a preview. A connected host reports its own receipt. A native carrier uses `invite_send` once within ten minutes on that connection. The delivery window applies to the preview only. The JSON document grants no access.
 - `init` accepts `agent`, `profile` and optional `force`. An active profile constrains the target. `identity_set_operator` saves or clears that profile's operator. Sharing a Git email requires explicit consent.
