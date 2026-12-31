@@ -1096,7 +1096,10 @@ func RegisterDefaultTools(reg *ToolRegistry, opts ServerOptions) {
 			"turn":          strProp("Optional next-turn agent or side name (or none) for the machine header.", map[string]any{"pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$"}),
 		}, "to", "marker", "subject"),
 		Handler: func(ctx context.Context, env map[string]string, args map[string]any) (any, bool, error) {
-			bc, err := openBus(ctx, env)
+			ctx, open, finish := roomSessionOptions(ctx, opts.CWD, env)
+			defer finish()
+			open.NeedProtocol = true
+			bc, err := bus.Open(ctx, open)
 			if err != nil {
 				return nil, false, err
 			}

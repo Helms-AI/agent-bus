@@ -130,6 +130,10 @@ func (m *subManager) subscribeInbox(ctx context.Context, cancel context.CancelFu
 	if uri == URIInboxUnread && len(env) == 1 && supportsRoomUpdates(bc) {
 		requests = make(chan roomUpdateCall)
 		feed = &roomFeed{ctx: ctx, env: maps.Clone(env[0]), requests: requests}
+		// File-backed grants must be resolved independently on every open.
+		if bc.Config.Profile == "" && bc.Env["AGENT_BUS_INVITE_SERVER"] == "" && bc.Identity.ActorKind == "operator" {
+			feed.transport = bc
+		}
 	}
 	done := make(chan struct{})
 	go func() {

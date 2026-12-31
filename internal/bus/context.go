@@ -6,8 +6,10 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"sync"
@@ -57,15 +59,18 @@ type OpenOptions struct {
 	SkipIdentity    bool
 	NoRegister      bool
 	NeedProtocol    bool
-	ReadOnly        bool
-	IdentityWrite   bool
-	Offline         bool
-	Now             func() time.Time
-	Events          *events.BusEventBus
-	Directory       identity.Directory
-	State           state.Store
-	Sink            state.RecordSinkSPI
-	Adapters        map[string]adapters.Adapter
+	// SessionTransport borrows only a matching live NATS connection.
+	// Each invocation still opens its normal identity, policy and stores.
+	SessionTransport *Context
+	ReadOnly         bool
+	IdentityWrite    bool
+	Offline          bool
+	Now              func() time.Time
+	Events           *events.BusEventBus
+	Directory        identity.Directory
+	State            state.Store
+	Sink             state.RecordSinkSPI
+	Adapters         map[string]adapters.Adapter
 }
 
 type hostActorKey struct{}
@@ -156,6 +161,13 @@ func Open(ctx context.Context, opts OpenOptions) (*Context, error) {
 		lookup = invitation.GuestLookup(env, cwd, cfg.Profile)
 	}
 	pool := natsutil.NewCredentialPool(lookup)
+	if source := opts.SessionTransport; source != nil {
+		if lookup != nil || source.Pool == nil || cwd != source.CWD || !maps.Equal(env, source.Env) ||
+			!reflect.DeepEqual(cfg, source.Config) || opts.Offline || opts.SkipIdentity {
+			return nil, buserr.New("forbidden", "room operation requires its original session")
+		}
+		pool = source.Pool.BorrowConnected()
+	}
 	var releases []func()
 	cleanupPartial := func(dir identity.Directory) {
 		if dir != nil {
@@ -324,6 +336,11 @@ func Open(ctx context.Context, opts OpenOptions) (*Context, error) {
 		}
 	}
 
+	if source := opts.SessionTransport; source != nil &&
+		(sess == nil || source.Identity == nil || sess.ID != source.Identity.ID || endpoint != source.Endpoint || sess.IsViewer()) {
+		cleanupPartial(dir)
+		return nil, buserr.New("forbidden", "room session changed")
+	}
 	st := opts.State
 	sink := opts.Sink
 	if st == nil || sink == nil {

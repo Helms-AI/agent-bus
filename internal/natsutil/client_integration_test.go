@@ -209,3 +209,61 @@ func TestNatsValidationPreservesStructuredErrors(t *testing.T) {
 		t.Fatalf("successful broker operation produced an error: %v", err)
 	}
 }
+
+func TestLateReleaseCannotCloseTheReplacementConnection(t *testing.T) {
+	cfg := coverageBroker(t)
+	pool := NewConnectionPool()
+	t.Cleanup(pool.CloseAll)
+	previous, releasePrevious, err := pool.Acquire(t.Context(), cfg, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	previous.Close()
+	current, releaseCurrent, err := pool.Acquire(t.Context(), cfg, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer releaseCurrent()
+	releasePrevious()
+	if current.Conn.IsClosed() || pool.ActiveConnections() != 1 {
+		t.Fatal("closing an obsolete reader disconnected the active subscription")
+	}
+}
+
+func TestBorrowedConnectionsStayWithTheirAuthenticatedSession(t *testing.T) {
+	cfg := coverageBroker(t)
+	owner := NewConnectionPool()
+	t.Cleanup(owner.CloseAll)
+	client, release, err := owner.Acquire(t.Context(), cfg, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer release()
+	view := owner.BorrowConnected()
+	same, done, err := view.Acquire(t.Context(), cfg, nil)
+	if err != nil || same != client {
+		t.Fatal("did not reuse the live connection", err)
+	}
+	done()
+	done()
+	if client.Conn.IsClosed() {
+		t.Fatal("duplicate cleanup disconnected the client")
+	}
+	other := cfg
+	other.User = "different-operator"
+	if _, _, err := view.Acquire(t.Context(), other, nil); err == nil {
+		t.Fatal("borrowed a connection across users")
+	}
+	owner.CloseAll()
+	if _, _, err := view.Acquire(t.Context(), cfg, nil); err == nil {
+		t.Fatal("readback redialed after shutdown")
+	}
+	_, finish, err := owner.Acquire(t.Context(), cfg, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer finish()
+	if _, _, err := view.Acquire(t.Context(), cfg, nil); err == nil {
+		t.Fatal("stale readback acquired a replacement session")
+	}
+}

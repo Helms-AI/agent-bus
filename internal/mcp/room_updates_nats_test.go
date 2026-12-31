@@ -6,12 +6,14 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/Helms-AI/agent-bus/internal/authority"
 	"github.com/Helms-AI/agent-bus/internal/identity"
 	"github.com/Helms-AI/agent-bus/internal/natsutil"
+	"github.com/Helms-AI/mcp-kit-go/guards"
 	natsserver "github.com/nats-io/nats-server/v2/server"
 )
 
@@ -131,7 +133,77 @@ func TestRoomUpdatesFromSubscribedNATSMailbox(t *testing.T) {
 	if sub.bindRoomFeed(ctx, owner.env).Value(roomFeedKey{}) != nil {
 		t.Fatal("subscription escaped the session")
 	}
+	// An operator posting through the subscribed MCP session must keep the
+	// broker connection, and still honor write guards and room revocation.
+	connections := func() uint64 {
+		t.Helper()
+		stats, err := broker.Varz(nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return stats.TotalConnections
+	}
+	post := func(id string, readOnly, allowed bool) string {
+		t.Helper()
+		args := map[string]any{"room": "review", "to": "review", "marker": "PROGRESS", "needs": "none", "subject": "A note", "body": "Please read this note.", "submission_id": id}
+		params := map[string]any{"name": "send", "arguments": args}
+		if readOnly {
+			params["_meta"] = map[string]any{"headers": map[string]any{guards.ReadOnlyHeader: "true"}}
+		}
+		response := reader.server.HandleRequest(ctx, RPCRequest{JSONRPC: "2.0", ID: 1, Method: "tools/call", Params: params}, reader.env, sub)
+		result, ok := response["result"].(map[string]any)
+		if !ok || result["isError"] == allowed {
+			t.Fatalf("send allowed=%v: %v", allowed, response)
+		}
+		if !allowed {
+			return ""
+		}
+		var ack struct {
+			Envelope struct {
+				ID string `json:"id"`
+			} `json:"envelope"`
+		}
+		raw := result["content"].([]map[string]any)[0]["text"].(string)
+		if err := json.Unmarshal([]byte(raw), &ack); err != nil || ack.Envelope.ID == "" {
+			t.Fatalf("missing sender receipt %s", raw)
+		}
+		return ack.Envelope.ID
+	}
+	count := connections()
+	post("blocked", true, false)
+	firstID := post("warm", false, true)
+	if id := post("warm", false, true); id != firstID {
+		t.Fatal("one submission produced two messages")
+	}
+	if got := connections(); got != count {
+		t.Errorf("two subscribed note sends opened %d extra broker connections", got-count)
+	}
+	for _, readback := range []struct {
+		name string
+		args map[string]any
+	}{
+		{"room_sent", map[string]any{"room": "review", "limit": float64(1)}},
+		{"room_submission_status", map[string]any{"room": "review", "to": "review", "marker": "PROGRESS", "needs": "none", "subject": "A note", "body": "Please read this note.", "submission_id": "warm"}},
+	} {
+		response := reader.server.HandleRequest(ctx, RPCRequest{JSONRPC: "2.0", ID: 2, Method: "tools/call", Params: map[string]any{"name": readback.name, "arguments": readback.args}}, reader.env, sub)
+		res, ok := response["result"].(map[string]any)
+		if !ok || res["isError"] != false || !strings.Contains(res["content"].([]map[string]any)[0]["text"].(string), firstID) {
+			t.Fatalf("%s did not recover the note: %v", readback.name, response)
+		}
+		if got := connections(); got != count {
+			t.Errorf("%s opened another connection", readback.name)
+			count = got
+		}
+	}
+	if err := os.WriteFile(filepath.Join(reader.env["HOME"], "registry.json"), []byte(`{"agents":{"other":{}}}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	post("stale", false, false)
+	if err := os.Remove(filepath.Join(reader.env["HOME"], "registry.json")); err != nil {
+		t.Fatal(err)
+	}
 	reader.success("room_leave", room)
+	post("revoked", false, false)
 	read(next.Cursor, 100, false)
 	sub.Unsubscribe(URIInboxUnread)
 	read(next.Cursor, 100, false)
