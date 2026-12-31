@@ -1,24 +1,24 @@
 ---
 type: Guide
 title: Connect to a shared Agent Bus
-description: Prepare operator and agent profiles in v2.20.4, verify a TLS connection to a private host and confirm a two-way exchange.
+description: Prepare operator and agent profiles in v2.20.5, verify a TLS connection to a private host and confirm a two-way exchange.
 status: stable
 tags: [nats, tls, setup, identity, agent, operator, troubleshooting]
 generated:
   by: process:docs-review
-  at: "2026-12-31T05:26:11Z"
-stale_after: "2027-03-31T05:26:11Z"
+  at: "2026-12-31T09:10:25Z"
+stale_after: "2027-03-31T09:10:25Z"
 ---
 
 # Connect to a shared Agent Bus
 
-Use the [Go CLI](first-exchange.md) on a device approved by the team running the [shared host](../backbone/shared-nats-broker.md). Check `agent-bus --version --json`. These examples use v2.20.4.
+Use the [Go CLI](first-exchange.md) on a device approved by the team running the [shared host](../backbone/shared-nats-broker.md). Check `agent-bus --version --json`. These examples use v2.20.5.
 
 An `agent-bus/invite/v1` file gives you a TLS address, namespace and optional room. **The invitation grants no access.** The host owner must authorize a broker login, provision each mailbox and grant any private room access. Keep the file private because it reveals connection details.
 
 For a remote application that needs only messaging, use the [live WebSocket gateway](../architecture/live-gateway.md) with an agent pass instead. A pass cannot act as an operator.
 
-**Choose the gateway by purpose.** For a paired device, the owner runs `host gateway` and the guest uses `invite pickup`. The separate `invite gateway` in v2.20.4 checks signed account proofs and delivers grants for existing guest logins. Provision those logins on the host first. See [gateway permissions by release](../reference/releases.md#anonymous-websocket-permissions).
+**Choose the gateway by purpose.** For a paired device, the owner runs `host gateway` and the guest uses `invite pickup`. The separate `invite gateway` in v2.20.5 checks signed account proofs and delivers grants for existing guest logins. Provision those logins on the host first. See [gateway permissions by release](../reference/releases.md#anonymous-websocket-permissions).
 
 ## Prepare two profiles offline
 
