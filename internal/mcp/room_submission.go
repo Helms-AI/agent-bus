@@ -11,16 +11,12 @@ import (
 
 // Borrow only a connection. Each command keeps its original open mode,
 // including no enrollment or renewal for confirmation reads.
-func roomSessionOptions(ctx context.Context, cwd string, env map[string]string) (context.Context, bus.OpenOptions, func()) {
+func roomSessionOptions(ctx context.Context, cwd string, env map[string]string) bus.OpenOptions {
 	opts := bus.OpenOptions{CWD: cwd, Env: env}
-	feed, _ := ctx.Value(roomFeedKey{}).(*roomFeed)
-	if feed == nil || feed.transport == nil {
-		return ctx, opts, func() {}
+	if feed, _ := ctx.Value(roomFeedKey{}).(*roomFeed); feed != nil {
+		opts.SessionTransport = feed.transport
 	}
-	opts.SessionTransport = feed.transport
-	read, cancel := context.WithCancel(ctx)
-	stop := context.AfterFunc(feed.ctx, cancel)
-	return read, opts, func() { stop(); cancel() }
+	return opts
 }
 
 func registerRoomSubmissionStatus(reg *ToolRegistry, opts ServerOptions, addresses map[string]any) {
@@ -33,9 +29,8 @@ func registerRoomSubmissionStatus(reg *ToolRegistry, opts ServerOptions, address
 		}, "room", "limit"),
 		Annotations: map[string]any{"readOnlyHint": true},
 	}, func(ctx context.Context, env map[string]string, query router.SentRoomQuery) (router.SentRoomPage, error) {
-		read, open, closeRead := roomSessionOptions(ctx, opts.CWD, env)
-		defer closeRead()
-		return bus.RoomSent(read, open, query)
+		open := roomSessionOptions(ctx, opts.CWD, env)
+		return bus.RoomSent(ctx, open, query)
 	})
 	registerTypedTool(reg, ToolDef{
 		Name:        "room_submission_status",
@@ -52,8 +47,7 @@ func registerRoomSubmissionStatus(reg *ToolRegistry, opts ServerOptions, address
 		}, "room", "to", "marker", "subject", "body", "needs", "submission_id"),
 		Annotations: map[string]any{"readOnlyHint": true},
 	}, func(ctx context.Context, env map[string]string, note router.RoomNoteSubmission) (bus.ConfirmedRoomNote, error) {
-		read, open, closeRead := roomSessionOptions(ctx, opts.CWD, env)
-		defer closeRead()
-		return bus.RoomSubmissionStatus(read, open, note)
+		open := roomSessionOptions(ctx, opts.CWD, env)
+		return bus.RoomSubmissionStatus(ctx, open, note)
 	})
 }

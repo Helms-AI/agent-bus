@@ -127,13 +127,15 @@ func metaProp() map[string]any {
 // safe enrollment, and NATS provisioning/grants).
 func RegisterDefaultTools(reg *ToolRegistry, opts ServerOptions) {
 	openBus := func(ctx context.Context, env map[string]string, extra ...func(*bus.OpenOptions)) (*bus.Context, error) {
-		o := bus.OpenOptions{
-			CWD:          opts.CWD,
-			Env:          env,
-			NeedProtocol: true,
-		}
+		o := roomSessionOptions(ctx, opts.CWD, env)
+		o.NeedProtocol = true
 		for _, fn := range extra {
 			fn(&o)
+		}
+		if o.SessionTransport != nil && o.SkipIdentity {
+			// A scoped directory read verifies the existing operator without
+			// registering, renewing, or changing the session.
+			o.SkipIdentity, o.ExistingSession, o.ReadOnly = false, true, true
 		}
 		return bus.Open(ctx, o)
 	}
@@ -1096,8 +1098,7 @@ func RegisterDefaultTools(reg *ToolRegistry, opts ServerOptions) {
 			"turn":          strProp("Optional next-turn agent or side name (or none) for the machine header.", map[string]any{"pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$"}),
 		}, "to", "marker", "subject"),
 		Handler: func(ctx context.Context, env map[string]string, args map[string]any) (any, bool, error) {
-			ctx, open, finish := roomSessionOptions(ctx, opts.CWD, env)
-			defer finish()
+			open := roomSessionOptions(ctx, opts.CWD, env)
 			open.NeedProtocol = true
 			bc, err := bus.Open(ctx, open)
 			if err != nil {

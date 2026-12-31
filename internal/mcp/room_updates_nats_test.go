@@ -185,6 +185,29 @@ func checkRoomSubscription(t *testing.T, paired bool) {
 		}
 		return ack.Envelope.ID
 	}
+	// A room switch and the idle roster check use the same subscription.
+	for _, check := range []struct {
+		tool string
+		args map[string]any
+	}{
+		{"room_list", map[string]any{}},
+		{"room_members", room},
+		{"room_roster", room},
+		{"room_invite_candidates", room},
+		{"inbox", map[string]any{"room": "review", "peek": true, "all": true, "latest": true, "limit": 50}},
+		{"reactions", room},
+		{"identity_list", map[string]any{"actor_kind": "operator"}},
+	} {
+		before := connections()
+		response := reader.server.HandleRequest(ctx, RPCRequest{JSONRPC: "2.0", ID: 3, Method: "tools/call", Params: map[string]any{"name": check.tool, "arguments": check.args}}, reader.env, sub)
+		result, ok := response["result"].(map[string]any)
+		if !ok || result["isError"] != false {
+			t.Fatalf("%s failed: %v", check.tool, response)
+		}
+		if got := connections(); got != before {
+			t.Errorf("%s opened %d extra connections during refresh", check.tool, got-before)
+		}
+	}
 	count := connections()
 	post("blocked", true, false)
 	firstID := post("warm", false, true)
