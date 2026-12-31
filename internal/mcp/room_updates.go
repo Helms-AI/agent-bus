@@ -150,9 +150,6 @@ func readRoomUpdates(ctx context.Context, bc *bus.Context, in roomUpdateRequest)
 	if _, err := bc.Protocol.ReadyForWork(ctx); err != nil {
 		return roomUpdatePage{}, err
 	}
-	if paused, err := bc.State.IsPaused(ctx, "nats"); err != nil || paused {
-		return roomUpdatePage{}, buserr.New("unavailable", "room transport paused or unavailable")
-	}
 	room := in.Room
 	batch, err := bc.Router.Receive(ctx, router.ReceiveFilter{
 		After: map[string]string{"nats": in.After}, Room: &room, DryRun: true, IncludeHandled: true,

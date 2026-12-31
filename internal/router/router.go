@@ -672,7 +672,9 @@ func (r *Router) Send(ctx context.Context, req SendRequest) (*SendResult, error)
 
 	routeNames := r.effectiveRoutes()
 	for _, rn := range routeNames {
-		if paused, _ := r.State.IsPaused(ctx, rn); paused {
+		if paused, err := r.State.IsPaused(ctx, rn); err != nil {
+			return nil, err
+		} else if paused {
 			return nil, errors.New("paused", fmt.Sprintf("route %s is paused", rn))
 		}
 	}
@@ -1017,7 +1019,17 @@ func (r *Router) Receive(ctx context.Context, filter ReceiveFilter) (*ReceiveRes
 		if ad == nil {
 			continue
 		}
-		if paused, _ := r.State.IsPaused(ctx, adName); paused {
+		paused, pauseErr := r.State.IsPaused(ctx, adName)
+		// A subscribed room has one route. A blocked read must never look
+		// like a successful empty page to its cursor owner.
+		if filter.WatchLimit > 0 && (pauseErr != nil || paused) {
+			return nil, errors.New("unavailable", "room transport paused or unavailable")
+		}
+		if pauseErr != nil {
+			out.Errors = append(out.Errors, RouteFailure{Adapter: adName, Code: errors.Classify(pauseErr).Code, Error: pauseErr.Error()})
+			continue
+		}
+		if paused {
 			continue
 		}
 		var since string
@@ -1249,7 +1261,7 @@ func (r *Router) MarkHandled(ctx context.Context, items []InboxItem, how ...stri
 		if ad == nil {
 			continue
 		}
-		if paused, _ := r.State.IsPaused(ctx, adName); paused {
+		if paused, err := r.State.IsPaused(ctx, adName); err != nil || paused {
 			continue
 		}
 		baseline, _ := r.State.Floor(ctx, r.Self, adName)
