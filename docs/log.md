@@ -1,5 +1,9 @@
 # Documentation Log
 
+## 2026-12-31
+
+- Documented how [room subscriptions](architecture/room-subscriptions.md) carry notes and receipt checks in [2.20.3](reference/releases.md).
+
 ## 2026-12-30
 
 - Updated the [installation checks](getting-started/first-exchange.md), SDK and Console examples to 2.20.2. The [published MCP catalog](reference/cli-and-mcp.md#complete-live-mcp-tool-catalog-114-tools) now includes room updates and both sent-note lookups.

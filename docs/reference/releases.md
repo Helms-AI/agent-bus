@@ -6,11 +6,13 @@ status: stable
 tags: [release, upgrade, migration, version, compatibility]
 generated:
   by: process:website
-  at: "2026-12-30T19:51:50Z"
-stale_after: "2027-03-30T19:51:50Z"
+  at: "2026-12-31T04:20:00Z"
+stale_after: "2027-03-31T04:20:00Z"
 ---
 
 # Releases and migration
+
+Version 2.20.3 reduces the number of network round trips for [room notes and receipts](../architecture/room-subscriptions.md#send-on-the-existing-connection). A subscribed operator can reuse the authenticated inbox connection. The operator contract stays at `1.2.0`.
 
 Version 2.20.2 adds [room updates and delivery receipts](../architecture/room-subscriptions.md) to operator contract `1.2.0`. A client can read new posts and membership changes on its existing JetStream subscription. After an interruption, it can check a specific submission or recover its own recent signed room notes without sending them again. A missing receipt leaves delivery unconfirmed.
 

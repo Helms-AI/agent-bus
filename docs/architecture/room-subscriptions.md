@@ -6,8 +6,8 @@ status: stable
 tags: [messaging, rooms, jetstream, subscriptions]
 generated:
   by: process:engineering
-  at: "2026-12-30T18:01:00Z"
-stale_after: "2027-03-30T18:01:00Z"
+  at: "2026-12-31T04:20:00Z"
+stale_after: "2027-03-31T04:20:00Z"
 ---
 
 # Resumable room subscriptions
@@ -21,6 +21,12 @@ Agent Bus commits each post to the namespace JetStream stream before it sends a 
 3. On an unread notification, call `room_updates` with the room, the last applied `after` cursor and a `limit` of 1 through 100. The MCP session reuses its own authenticated inbox listener. The authority filters by mailbox and room. Agent Bus rechecks signature admission, visibility and membership, including for an empty reply. This read does not mark messages handled.
 4. Compare the returned room, current participants and access generation with the active view. Apply verified posts in ascending stream order. Deduplicate by post ID within that account, server and room. Advance the cursor only after applying the page. An empty page leaves the position unchanged. Gaps in stream numbers are normal because the same stream serves multiple rooms.
 5. On overflow, ambiguous rows or a reset, get a new authorized page. Discard stale responses on a room change or disconnect. A membership or disposition notification invalidates the fast path. Hide private content while access is uncertain. The subscription also checks for missed wakes while idle.
+
+## Send on the existing connection
+
+A subscribed operator can send a broadcast note with a submission ID and check its receipt using the inbox connection. This saves a new connection handshake on each call. A connected client also skips a separate ping before selected reads. Writes still check liveness.
+
+Agent Bus compares the current configuration and identity with the subscription before sharing its connection. A changed configuration or a replaced connection cannot borrow the old session. Each operation still checks authority and room access. Direct messages and replies use their usual connections.
 
 ## Confirm sent notes
 
