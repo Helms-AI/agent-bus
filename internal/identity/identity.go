@@ -79,7 +79,8 @@ type DirRow struct {
 
 // EnsureOptions parameterizes EnsureIdentity.
 type EnsureOptions struct {
-	ExistingOnly    bool // Resolve a verified local binding without creating keys or refreshing its lease.
+	Subscription    *Session // Require a fresh match to this active operator, without enrolling a new identity.
+	ExistingOnly    bool     // Resolve a verified local binding without creating keys or refreshing its lease.
 	Root            string
 	CWD             string
 	Principal       string
@@ -145,10 +146,11 @@ type Session struct {
 	existingOnly bool
 	now          func() int64
 
-	leaseMu  sync.Mutex
-	mu       sync.RWMutex
-	rows     map[string]*DirRow // indexed by cert session id (hex) and address
-	rowsFull bool               // true once full Directory.List has been loaded into rows
+	subscriptionSig string // Guard renewals against changes since the verified scan. Protected by leaseMu.
+	leaseMu         sync.Mutex
+	mu              sync.RWMutex
+	rows            map[string]*DirRow // indexed by cert session id (hex) and address
+	rowsFull        bool               // true once full Directory.List has been loaded into rows
 }
 
 type localDeviceKey struct {
@@ -179,7 +181,8 @@ func EnsureIdentity(ctx context.Context, opts EnsureOptions) (*Session, error) {
 		dir = NewFileDirectory(dirPath)
 	}
 
-	devKP, devID, err := loadOrCreateDeviceKey(filepath.Join(opts.Root, "identity", "device"), opts.ExistingOnly)
+	requireBinding := opts.ExistingOnly || opts.Subscription != nil
+	devKP, devID, err := loadOrCreateDeviceKey(filepath.Join(opts.Root, "identity", "device"), requireBinding)
 	if err != nil {
 		return nil, err
 	}
@@ -243,7 +246,7 @@ func EnsureIdentity(ctx context.Context, opts EnsureOptions) (*Session, error) {
 		bindKeyHash, standalone = selected.key, selected.row.Data.Legacy
 	}
 	bindFile := filepath.Join(opts.Root, "identity", "device", "sessions", bindKeyHash+".json")
-	bind, err := loadOrCreateSessionBinding(bindFile, devKP, opts.Principal, opts.ExistingOnly)
+	bind, err := loadOrCreateSessionBinding(bindFile, devKP, opts.Principal, requireBinding)
 	if err != nil {
 		return nil, err
 	}
@@ -328,10 +331,12 @@ func EnsureIdentity(ctx context.Context, opts EnsureOptions) (*Session, error) {
 		rows:         make(map[string]*DirRow),
 	}
 
-	if opts.ExistingOnly {
-		if err := sess.Refresh(ctx, false); err != nil {
+	if requireBinding {
+		sess.rows, err = readVerifiedSessions(ctx, sess.dir, opts.Subscription != nil)
+		if err != nil {
 			return nil, err
 		}
+		sess.rowsFull = true
 		row := sess.rows[sess.ID]
 		if row == nil || row.Data.ID != sess.ID || row.Data.Address == "" || row.Data.NeedsName ||
 			row.DeviceID != devID || row.Cert.Session != bind.Cert.Session ||
@@ -346,8 +351,24 @@ func EnsureIdentity(ctx context.Context, opts EnsureOptions) (*Session, error) {
 		if err := verifiedMailboxOwners(sess.rows).check(sess, row, row.Data.Mailbox, row.Data.Legacy); err != nil {
 			return nil, err
 		}
+		if opts.Subscription != nil {
+			if !devKP.PrivateKey.Public().(ed25519.PublicKey).Equal(devKP.PublicKey) {
+				return nil, errors.New("bad_signature", "device key does not match the subscription")
+			}
+			if err := sess.checkSubscription(opts, row); err != nil {
+				return nil, err
+			}
+			sess.subscriptionSig = row.Sig
+			sess.Writable = !opts.ExistingOnly
+		}
 		sess.applyCommittedDataLocked(row.Data)
 		sess.LeaseUntil = row.Data.Lease.Until
+		// The subscription already heartbeats every third of its lease.
+		if sess.Writable && sess.LeaseRemaining() <= sess.LeaseTTL()/3 {
+			if err := sess.RenewLease(ctx); err != nil {
+				return nil, err
+			}
+		}
 		return sess, nil
 	}
 	if err := sess.upsertAndRefresh(ctx, policy, defaultAddr, baseAlias, opts.Rename, opts.Join, opts.Takeover, true, opts.HasMetadata || opts.Metadata != nil, opts.ClearMeta, opts.HasPresence || opts.Presence != "", opts.HasViewingRoom || opts.ViewingRoom != ""); err != nil {
@@ -823,6 +844,15 @@ func (s *Session) writeLeaseRefresh(ctx context.Context, wopts leaseWriteOptions
 	var nextUntil int64
 	committed, err := s.dir.Change(ctx, "sessions."+s.ID, func(cur map[string]any) (map[string]any, any, error) {
 		now := s.now()
+		if s.subscriptionSig != "" {
+			if err := ctx.Err(); err != nil {
+				return nil, nil, err
+			}
+			current, err := parseAndVerifyDirRow(cur)
+			if err != nil || current.Sig != s.subscriptionSig || current.Data.Lease.Until <= now {
+				return nil, nil, errors.New("lease_held", "subscribed session changed before renewal")
+			}
+		}
 		data := snap
 		data.Operator = CloneOperator(snap.Operator)
 		data.Metadata = cloneStringMap(snap.Metadata)
@@ -917,6 +947,12 @@ func (s *Session) writeLeaseRefresh(ctx context.Context, wopts leaseWriteOptions
 		if v, vErr := parseAndVerifyDirRow(rawRow); vErr == nil {
 			verifiedSelf = v
 		}
+	}
+	if s.subscriptionSig != "" {
+		if verifiedSelf == nil {
+			return errors.New("bad_signature", "unverified subscription renewal")
+		}
+		s.subscriptionSig = verifiedSelf.Sig
 	}
 	s.mu.Lock()
 	s.LeaseUntil = nextUntil
@@ -1591,15 +1627,33 @@ func ImportBinding(root, host, sessionToken, principal, srcPath string) error {
 }
 
 func loadVerifiedRows(ctx context.Context, dir Directory) (map[string]*DirRow, error) {
+	return readVerifiedSessions(ctx, dir, false)
+}
+
+func readVerifiedSessions(ctx context.Context, dir Directory, subscribed bool) (map[string]*DirRow, error) {
+	var guard *subscriptionReads
+	if n, ok := dir.(*NatsDirectory); subscribed && ok {
+		guard = &subscriptionReads{KVRows: n.rows}
+		dir = NewNatsDirectory(guard)
+	}
 	rawRows, err := dir.List(ctx, "sessions.")
 	if err != nil {
 		return nil, err
 	}
+	if subscribed && ctx.Err() != nil {
+		return nil, ctx.Err()
+	}
+	if guard != nil && guard.err != nil {
+		return nil, errors.Wrap("identity_unavailable", "incomplete subscription directory", guard.err)
+	}
 	out := make(map[string]*DirRow, len(rawRows)*2)
-	for _, raw := range rawRows {
+	for key, raw := range rawRows {
 		row, err := parseAndVerifyDirRow(raw)
 		if err != nil || row == nil {
 			continue
+		}
+		if subscribed && key != "sessions."+row.Data.ID {
+			return nil, errors.New("bad_signature", "subscription record key mismatch")
 		}
 		out[row.Data.ID] = row
 		if row.Data.Address != "" {

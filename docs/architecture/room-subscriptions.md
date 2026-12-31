@@ -6,8 +6,8 @@ status: stable
 tags: [messaging, rooms, jetstream, subscriptions]
 generated:
   by: process:engineering
-  at: "2026-12-31T04:20:00Z"
-stale_after: "2027-03-31T04:20:00Z"
+  at: "2026-12-31T05:11:00Z"
+stale_after: "2027-03-31T05:11:00Z"
 ---
 
 # Resumable room subscriptions
@@ -26,9 +26,13 @@ Agent Bus commits each post to the namespace JetStream stream before it sends a 
 
 A subscribed operator can send a broadcast note with a submission ID and check its receipt using the inbox connection. Room switches also reuse that connection for the room list, membership, activity, directory, latest inbox page and reactions. This saves a new connection handshake on each call. A connected client also skips a separate ping before selected reads. Writes still check liveness.
 
-Agent Bus compares the current configuration and identity with the subscription before sharing its connection. A changed configuration or a replaced connection cannot borrow the old session. For a paired profile, each operation reads the current invitation grant and requires a match with the connected account. Each operation still checks authority and room access. Direct messages and replies use their usual connections.
+Agent Bus compares the current configuration and identity with the subscription before sharing its connection. A changed configuration or a replaced connection cannot borrow the old session. For a paired profile, each operation reads the current invitation grant and requires a match with the connected account. Each operation still checks authority and room access. The subscribed operator still needs its verified local binding, a complete directory read and an active lease for the same mailbox. The listener renews the lease. A send can skip another write while the lease has more than one third of its lifetime left. Direct messages and replies use their usual connections.
 
 ## Confirm sent notes
+
+For a new submission, Agent Bus creates the outbox entry in JetStream and keeps the revision returned by that write. It saves the receipt against that revision. If another client changed the entry, Agent Bus reads it again and preserves any successful receipt. A reused submission ID must still match the original intent.
+
+A subscribed read checks the global and route pause settings concurrently. If either check fails, the read cannot advance the room cursor.
 
 Room broadcasts exclude the sender’s inbox. For an ordinary note, Workshop keeps the original submission ID and intent. When delivery is uncertain, `room_submission_status` checks those exact send arguments under the current authenticated session. An incomplete local receipt can be checked against up to four recent NATS history pages using the original signed envelope. The client never repeats the write to obtain an acknowledgment. A missing or ambiguous receipt stays unconfirmed.
 

@@ -594,17 +594,25 @@ func (k *KVState) RemoveAck(ctx context.Context, agent, id string) error {
 }
 
 func (k *KVState) IsPaused(ctx context.Context, adapter string) (bool, error) {
+	keys := []string{"pause.all"}
 	if adapter != "" && adapter != "ALL" {
-		if all, _ := k.IsPaused(ctx, "ALL"); all {
-			return true, nil
+		keys = append(keys, "pause."+adapter)
+	}
+	// Read both switches together on every call. A failed read must block
+	// delivery even for consumers that only inspect the pause flag.
+	read := PrefetchDispositions(ctx, k, len(keys), func(i int) (bool, error) {
+		value, err := k.rows.Value(ctx, keys[i])
+		return value != nil, err
+	})
+	paused := false
+	for i := range keys {
+		set, err := read(i)
+		if err != nil {
+			return true, err
 		}
+		paused = paused || set
 	}
-	key := "pause.all"
-	if adapter != "" && adapter != "ALL" {
-		key = "pause." + adapter
-	}
-	v, err := k.rows.Value(ctx, key)
-	return v != nil, err
+	return paused, nil
 }
 
 func (k *KVState) SetPaused(ctx context.Context, adapter string, paused bool, reason ...string) error {
@@ -810,7 +818,8 @@ func (o *KVOutbox) Submit(ctx context.Context, key string, input any, envelope m
 	}
 	sig := crypto.SHA256Hex(canonIn)
 
-	claimAny, err := o.kv.rows.Change(ctx, kvKey, func(old any) (any, bool, any, error) {
+	journal := submissionJournal{rows: o.kv.rows, key: kvKey}
+	claimAny, err := journal.change(ctx, func(old any) (any, bool, any, error) {
 		if oldMap, ok := old.(map[string]any); ok && oldMap != nil {
 			if oldSig, _ := oldMap["signature"].(string); oldSig != sig {
 				return nil, true, nil, errors.New("submission_conflict", "this submission ID already identifies a different message")
@@ -856,10 +865,10 @@ func (o *KVOutbox) Submit(ctx context.Context, key string, input any, envelope m
 			} else {
 				routeRes = map[string]any{"ok": true}
 			}
-			updated, updateErr := o.kv.rows.Change(ctx, kvKey, func(old any) (any, bool, any, error) {
+			updated, updateErr := journal.change(ctx, func(old any) (any, bool, any, error) {
 				cur, _ := old.(map[string]any)
-				if cur == nil {
-					cur = rec
+				if current, _ := cur["signature"].(string); current != sig {
+					return nil, true, nil, errors.New("submission_conflict", "the outbox claim changed before receipt confirmation")
 				}
 				d, _ := cur["destinations"].(map[string]any)
 				if d == nil {

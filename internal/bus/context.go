@@ -162,7 +162,7 @@ func Open(ctx context.Context, opts OpenOptions) (*Context, error) {
 	}
 	pool := natsutil.NewCredentialPool(lookup)
 	if source := opts.SessionTransport; source != nil {
-		if source.Pool == nil || cwd != source.CWD || !maps.Equal(env, source.Env) ||
+		if source.Pool == nil || source.Identity == nil || cwd != source.CWD || !maps.Equal(env, source.Env) ||
 			!reflect.DeepEqual(cfg, source.Config) || opts.Offline || opts.SkipIdentity {
 			return nil, buserr.New("forbidden", "room operation requires its original session")
 		}
@@ -291,7 +291,12 @@ func Open(ctx context.Context, opts OpenOptions) (*Context, error) {
 			hasViewingRoom = true
 		}
 
+		var subscription *identity.Session
+		if opts.SessionTransport != nil {
+			subscription = opts.SessionTransport.Identity
+		}
 		sess, err = identity.EnsureIdentity(ctx, identity.EnsureOptions{
+			Subscription:    subscription,
 			ExistingOnly:    opts.ExistingSession,
 			Root:            root,
 			CWD:             cwd,
