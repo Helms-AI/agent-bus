@@ -147,13 +147,16 @@ func (m *subManager) subscribeInbox(ctx context.Context, cancel context.CancelFu
 			defer ticker.Stop()
 			heartbeat = ticker.C
 		}
+		readRoom := func(call roomUpdateCall) {
+			page, err := readRoomUpdates(call.Ctx, bc, call.Input)
+			call.Response <- roomUpdateResponse{page, err}
+		}
 		for ctx.Err() == nil {
 			select {
 			case <-ctx.Done():
 				return
 			case call := <-requests:
-				page, err := readRoomUpdates(call.Ctx, bc, call.Input)
-				call.Response <- roomUpdateResponse{page, err}
+				readRoom(call)
 				continue
 			case <-heartbeat:
 				if err := bc.Identity.RenewLease(ctx); err != nil {
@@ -165,6 +168,23 @@ func (m *subManager) subscribeInbox(ctx context.Context, cancel context.CancelFu
 				continue
 			case <-wakes:
 			case <-idle.C:
+			}
+			// The select can pick a wake or timer over a waiting room read.
+			// Give one queued read priority without starving the mailbox.
+			select {
+			case call := <-requests:
+				readRoom(call)
+			default:
+			}
+			if ctx.Err() != nil {
+				return
+			}
+			// The next snapshot covers every wake already queued, including
+			// one that arrived during the room read. Never drain after polling:
+			// a post may have arrived while history was in flight.
+			select {
+			case <-wakes:
+			default:
 			}
 			fresh, err := inbox.poll(ctx, bc, report)
 			if err != nil {

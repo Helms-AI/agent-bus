@@ -14,6 +14,8 @@ import (
 	"github.com/Helms-AI/agent-bus/internal/envelope"
 	buserr "github.com/Helms-AI/agent-bus/internal/errors"
 	"github.com/Helms-AI/agent-bus/internal/identity"
+	"github.com/Helms-AI/agent-bus/internal/natsutil"
+	"github.com/Helms-AI/agent-bus/internal/protocol"
 	"github.com/Helms-AI/agent-bus/internal/router"
 	"github.com/Helms-AI/agent-bus/internal/state"
 )
@@ -176,4 +178,68 @@ func TestInboxSubscriptionRequiresPersonalMailbox(t *testing.T) {
 	if !buserr.HasCode(err, "forbidden") || ctx.Err() == nil || ad.watching || len(ad.positions) != 0 {
 		t.Fatalf("viewer subscribed to a personal mailbox: %v, %v", err, ad.positions)
 	}
+}
+
+func TestInboxSubscriptionServesQueuedRoomBeforeTrailingPoll(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		bc, ad, post := syntheticInbox(t)
+		registry, err := protocol.OpenRegistry(protocol.RegistryOptions{
+			Root: t.TempDir(), Store: protocol.NewMemoryProtocolStore(protocol.NewMemoryStoreState()),
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		bc.Protocol = protocol.OpenRuntime(registry)
+		bc.Identity = &identity.Session{ActorKind: identity.ActorKindOperator}
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		in := roomUpdateRequest{Room: "review", After: natsutil.CursorFor(0), Limit: 10}
+		if _, err := ad.CreateRoom(ctx, adapters.CreateRoomInput{Name: in.Room, Private: true}); err != nil {
+			t.Fatal(err)
+		}
+		var notices int
+		manager := newSubManager(ctx, "", func(uri string) {
+			if uri != URIInboxUnread {
+				t.Errorf("unexpected notification: %s", uri)
+			}
+			notices++
+		}, func(_ string, err error) { t.Error(err) })
+		defer manager.CloseAll()
+		if err := manager.subscribeInbox(ctx, cancel, URIInboxUnread, bc, map[string]string{}); err != nil {
+			t.Fatal(err)
+		}
+		synctest.Wait()
+		for range 12 {
+			before, count := len(ad.positions), notices
+			started, resume := make(chan struct{}), make(chan struct{})
+			ad.afterRead = func(n int) {
+				if n == before+1 {
+					// A wake after the first history snapshot requires a trailing poll.
+					post("PROGRESS")
+					close(started)
+					<-resume
+				} else if ad.positions[n-1] == in.After {
+					// Both new arrivals are visible to the same trailing poll.
+					post("PROGRESS")
+				}
+			}
+			post("PROGRESS")
+			<-started
+			reply := make(chan roomUpdateResponse, 1)
+			go func() {
+				manager.feed.requests <- roomUpdateCall{Ctx: ctx, Input: in, Response: reply}
+			}()
+			synctest.Wait()
+			close(resume)
+			got := <-reply
+			synctest.Wait()
+			if got.Err != nil || got.Page.Reset || len(got.Page.Posts) != 0 || got.Page.Cursor != in.After {
+				t.Fatalf("unrelated inbox traffic changed the room read: %v", got.Err)
+			}
+			reads := ad.positions[before:]
+			if len(reads) != 3 || reads[1] != in.After || notices-count != 2 {
+				t.Fatalf("want poll, queued room read, one trailing poll and two notices, got %q and %d notices", reads, notices-count)
+			}
+		}
+	})
 }

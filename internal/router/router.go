@@ -447,6 +447,14 @@ func (r *Router) buildInboundPipeline() *interceptors.Pipeline {
 			if !r.addressedToMe(msg.Envelope) {
 				return map[string]any{"rejected": true, "reason": "not_for_me"}, nil
 			}
+			principal, _ := st["principal"].(string)
+			if grant, scoped := r.signedRoomGrant(msg.Envelope.From, principal); scoped {
+				if !grant.allows(msg.Envelope) {
+					return map[string]any{"rejected": true, "reason": "not_allowed"}, nil
+				}
+				st["chatGrant"] = grant
+				return next()
+			}
 			intake := (msg.Envelope.Marker == "ENROLL-REQUEST" && r.IsApprover())
 			if !intake && msg.Envelope.Marker == "ENROLL-GRANT" && r.State != nil {
 				if pend, err := r.State.HasEnrollPending(ctx, r.Self); err == nil && pend {
@@ -476,7 +484,12 @@ func (r *Router) buildInboundPipeline() *interceptors.Pipeline {
 				// Keep the post unread for the authenticated mailbox owner.
 				return map[string]any{"rejected": true, "reason": "verification_unavailable"}, nil
 			}
-			if r.Identity != nil && msg.Envelope.SessionAuth != nil {
+			if grant, scoped := st["chatGrant"].(signedRoomGrant); scoped {
+				room, _ := st["room"].(*inboxRoom)
+				if reason := r.verifyRoomChat(ctx, msg, grant, room); reason != "" {
+					return map[string]any{"rejected": true, "reason": reason}, nil
+				}
+			} else if r.Identity != nil && msg.Envelope.SessionAuth != nil {
 				if !r.Identity.VerifyEnvelope(msg.Envelope) {
 					return map[string]any{"rejected": true, "reason": "bad_signature"}, nil
 				}
@@ -1070,7 +1083,7 @@ func (r *Router) Receive(ctx context.Context, filter ReceiveFilter) (*ReceiveRes
 		canResume := filter.DryRun && filter.ExactID == "" && filter.Limit <= 0 && ad.Type() == "nats"
 		deferFloor := false
 		maxSafeCursor := since
-		checkedRooms := make(map[string]bool)
+		checkedRooms := make(map[string]*inboxRoom)
 		handledAt := func(i int) (string, error) {
 			if hist[i].Envelope == nil {
 				return "", nil
@@ -1112,11 +1125,14 @@ func (r *Router) Receive(ctx context.Context, filter ReceiveFilter) (*ReceiveRes
 
 			// Share only successful membership reads within this adapter's
 			// batch. A later wake or a failed read must check again.
-			if rawMsg.Envelope != nil && rawMsg.Envelope.Room != nil && !checkedRooms[*rawMsg.Envelope.Room] {
-				if rc, ok := ad.(adapters.RoomCapable); ok && ad.Capabilities().Rooms {
-					room := *rawMsg.Envelope.Room
-					if _, mErr := rc.Members(ctx, room); mErr == nil {
-						checkedRooms[room] = true
+			var room *inboxRoom
+			if rawMsg.Envelope != nil && rawMsg.Envelope.Room != nil {
+				name := *rawMsg.Envelope.Room
+				room = checkedRooms[name]
+				if rc, ok := ad.(adapters.RoomCapable); room == nil && ok && ad.Capabilities().Rooms {
+					if members, mErr := rc.Members(ctx, name); mErr == nil {
+						room = &inboxRoom{members: members}
+						checkedRooms[name] = room
 					} else if meta := errors.Classify(mErr); meta.Retryable {
 						canResume = false
 						out.Errors = append(out.Errors, RouteFailure{Adapter: adName, Code: meta.Code, Error: mErr.Error()})
@@ -1127,12 +1143,13 @@ func (r *Router) Receive(ctx context.Context, filter ReceiveFilter) (*ReceiveRes
 			}
 
 			kind := rawMsg.Kind
+			var principal string
 			if kind == "" {
 				kind = "agent"
 			}
 			// Cryptographically derive kind="person" from verified operator directory sessions
 			// (never from untrusted envelope payload fields).
-			if kind != "person" && r.Identity != nil && rawMsg.Envelope != nil {
+			if r.Identity != nil && rawMsg.Envelope != nil && (kind != "person" || ad.Type() == "nats") {
 				var sender *identity.SessionData
 				if rawMsg.Envelope.SessionAuth != nil && rawMsg.Envelope.SessionAuth.ID != "" {
 					sender, _ = r.Identity.Lookup(rawMsg.Envelope.SessionAuth.ID)
@@ -1140,8 +1157,11 @@ func (r *Router) Receive(ctx context.Context, filter ReceiveFilter) (*ReceiveRes
 				if sender == nil && rawMsg.Envelope.From != "" {
 					sender, _ = r.Identity.Lookup(rawMsg.Envelope.From)
 				}
-				if sender != nil && sender.ActorKind == identity.ActorKindOperator {
-					kind = "person"
+				if sender != nil {
+					principal = sender.Principal
+					if sender.ActorKind == identity.ActorKindOperator {
+						kind = "person"
+					}
 				}
 			}
 			item := InboxItem{
@@ -1151,7 +1171,7 @@ func (r *Router) Receive(ctx context.Context, filter ReceiveFilter) (*ReceiveRes
 				Envelope: rawMsg.Envelope,
 			}
 
-			res, pErr := r.InboundPipeline.Execute(ctx, map[string]any{"message": item}, func(_ context.Context, _ map[string]any) (map[string]any, error) {
+			res, pErr := r.InboundPipeline.Execute(ctx, map[string]any{"message": item, "room": room, "principal": principal}, func(_ context.Context, _ map[string]any) (map[string]any, error) {
 				return map[string]any{"accepted": true}, nil
 			})
 			if pErr != nil {
