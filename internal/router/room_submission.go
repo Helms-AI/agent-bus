@@ -124,11 +124,7 @@ func (r *Router) roomReceipt(ctx context.Context, route string, saved *submitted
 }
 
 func (r *Router) joinedOpenRoom(ctx context.Context, room adapters.RoomCapable, name string) bool {
-	visible, err := room.VisibleRoom(ctx, name)
-	if err != nil || visible == nil || visible.Name != name || visible.State != "open" {
-		return false
-	}
-	members, err := room.Members(ctx, name)
+	members, err := adapters.OpenRoomMembers(ctx, room, name)
 	return err == nil && slices.ContainsFunc(members, func(member adapters.RoomMember) bool {
 		return member.Address == r.Self && member.Status == "member"
 	})

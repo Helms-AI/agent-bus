@@ -6,11 +6,13 @@ status: stable
 tags: [release, upgrade, migration, version, compatibility]
 generated:
   by: process:website
-  at: "2026-12-31T05:26:11Z"
-stale_after: "2027-03-31T05:26:11Z"
+  at: "2026-12-31T08:57:00Z"
+stale_after: "2027-03-31T08:57:00Z"
 ---
 
 # Releases and migration
+
+Version 2.20.5 prioritizes pending room reads during bursts and checks room visibility and membership concurrently. A closed receiver can [admit a sender for signed chat in one private room](../architecture/room-subscriptions.md#restrict-a-sender-to-signed-room-chat). The operator contract stays at `1.2.0`.
 
 Version 2.20.4 cuts network round trips for [room submissions and delivery](../architecture/room-subscriptions.md#confirm-sent-notes). The operator contract stays at `1.2.0`.
 

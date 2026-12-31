@@ -164,11 +164,7 @@ func readRoomUpdates(ctx context.Context, bc *bus.Context, in roomUpdateRequest)
 	// Even an empty page must pass the live authority check. Never authorize a
 	// cached row from an earlier membership or an archived room.
 	source := bc.Router.Adapters["nats"].(adapters.RoomCapable)
-	visible, err := source.VisibleRoom(ctx, room)
-	if err != nil || visible == nil || visible.Name != room || visible.State != "open" {
-		return roomUpdatePage{}, buserr.New("forbidden", "room unavailable")
-	}
-	members, err := source.Members(ctx, room)
+	members, err := adapters.OpenRoomMembers(ctx, source, room)
 	if err != nil {
 		return roomUpdatePage{}, err
 	}
