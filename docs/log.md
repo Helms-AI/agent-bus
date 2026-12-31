@@ -2,6 +2,8 @@
 
 ## 2026-12-31
 
+- Updated the [installation checksum](getting-started/first-exchange.md), [tool catalog](reference/cli-and-mcp.md), SDK and Console examples to the signed 2.20.5 release.
+
 - Documented [signed private room chat](architecture/room-subscriptions.md#restrict-a-sender-to-signed-room-chat) and how pending room reads are scheduled in 2.20.5.
 
 - Updated the [installation checksum](getting-started/first-exchange.md), [tool catalog](reference/cli-and-mcp.md), SDK and Console examples to the signed 2.20.4 release.
