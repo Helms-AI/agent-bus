@@ -621,10 +621,12 @@ func (p *ConnectionPool) ActiveConnections() int {
 
 // BorrowConnected shares only already authenticated connections. The owner
 // retains their lifetime. Closing a borrowed pool must not close the owner.
-func (p *ConnectionPool) BorrowConnected() *ConnectionPool {
+// The caller supplies a new credential lookup for the current operation.
+// Never reuse the original lookup, which may cache an expired grant.
+func (p *ConnectionPool) BorrowConnected(lookup CredentialLookup) *ConnectionPool {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	return &ConnectionPool{owner: p, borrowed: maps.Clone(p.clients)}
+	return &ConnectionPool{owner: p, borrowed: maps.Clone(p.clients), lookup: lookup}
 }
 
 func (p *ConnectionPool) retain(key string, entry *poolEntry) (*JSClient, func(), error) {
@@ -637,16 +639,6 @@ func (p *ConnectionPool) Acquire(ctx context.Context, cfg ClientConfig, env map[
 	if err := ctx.Err(); err != nil {
 		return nil, nil, err
 	}
-	if owner := p.owner; owner != nil {
-		key := poolKey(cfg, env)
-		owner.mu.Lock()
-		defer owner.mu.Unlock()
-		ent := owner.clients[key]
-		if owner.lookup != nil || ent == nil || p.borrowed[key] != ent || ent.client == nil || ent.client.Conn == nil || !ent.client.Conn.IsConnected() {
-			return nil, nil, errors.New("network", "the authenticated connection is no longer active")
-		}
-		return owner.retain(key, ent)
-	}
 	if p.lookup != nil && cfg.Password == "" && envLookup(env, cfg.PasswordEnv) == "" {
 		pw, err := p.lookup(cfg)
 		if err != nil {
@@ -655,6 +647,15 @@ func (p *ConnectionPool) Acquire(ctx context.Context, cfg ClientConfig, env map[
 		cfg.Password = pw
 	}
 	key := poolKey(cfg, env)
+	if owner := p.owner; owner != nil {
+		owner.mu.Lock()
+		defer owner.mu.Unlock()
+		ent := owner.clients[key]
+		if (owner.lookup == nil) != (p.lookup == nil) || ent == nil || p.borrowed[key] != ent || ent.client == nil || ent.client.Conn == nil || !ent.client.Conn.IsConnected() {
+			return nil, nil, errors.New("network", "the authenticated connection is no longer active")
+		}
+		return owner.retain(key, ent)
+	}
 	p.mu.Lock()
 	if ent, ok := p.clients[key]; ok && ent.client != nil && ent.client.Conn != nil && !ent.client.Conn.IsClosed() {
 		defer p.mu.Unlock()

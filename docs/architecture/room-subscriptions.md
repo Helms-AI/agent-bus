@@ -26,7 +26,7 @@ Agent Bus commits each post to the namespace JetStream stream before it sends a 
 
 A subscribed operator can send a broadcast note with a submission ID and check its receipt using the inbox connection. This saves a new connection handshake on each call. A connected client also skips a separate ping before selected reads. Writes still check liveness.
 
-Agent Bus compares the current configuration and identity with the subscription before sharing its connection. A changed configuration or a replaced connection cannot borrow the old session. Each operation still checks authority and room access. Direct messages and replies use their usual connections.
+Agent Bus compares the current configuration and identity with the subscription before sharing its connection. A changed configuration or a replaced connection cannot borrow the old session. For a paired profile, each operation reads the current invitation grant and requires a match with the connected account. Each operation still checks authority and room access. Direct messages and replies use their usual connections.
 
 ## Confirm sent notes
 

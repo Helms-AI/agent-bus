@@ -18,6 +18,11 @@ import (
 )
 
 func TestRoomUpdatesFromSubscribedNATSMailbox(t *testing.T) {
+	t.Run("account", func(t *testing.T) { checkRoomSubscription(t, false) })
+	t.Run("paired", func(t *testing.T) { checkRoomSubscription(t, true) })
+}
+
+func checkRoomSubscription(t *testing.T, paired bool) {
 	broker, err := natsserver.NewServer(&natsserver.Options{Host: "127.0.0.1", Port: -1, JetStream: true, StoreDir: t.TempDir(), NoLog: true, NoSigs: true})
 	if err != nil {
 		t.Fatal(err)
@@ -61,6 +66,17 @@ func TestRoomUpdatesFromSubscribedNATSMailbox(t *testing.T) {
 			t.Fatal(err)
 		}
 		env := map[string]string{"HOME": home, "AGENT_BUS_CONFIG": path, "AGENT_BUS_ROOT": filepath.Join(home, "state"), "AGENT_BUS_HOST": "cli", "AGENT_BUS_SESSION_ID": "test-" + name, "AGENT_BUS_AGENT": name, "AGENT_BUS_ACTOR_KIND": "operator", "AGENT_BUS_OPERATOR_HANDLE": name, "AGENT_BUS_OPERATOR_NAME": name}
+		if paired && name == "reader" {
+			profiles := filepath.Join(home, "profiles")
+			if err := os.Mkdir(profiles, 0700); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(profiles, "paired.json"), []byte(`{"isolated":true,`+cfg[1:]), 0600); err != nil {
+				t.Fatal(err)
+			}
+			env["AGENT_BUS_PROFILE"] = "paired"
+			env["AGENT_BUS_INVITE_SERVER"] = broker.ClientURL()
+		}
 		return workflowTool{t: t, server: NewServer(ServerOptions{CWD: home, Env: env}), env: env}
 	}
 	owner, reader := participant("owner"), participant("reader")
@@ -195,11 +211,18 @@ func TestRoomUpdatesFromSubscribedNATSMailbox(t *testing.T) {
 			count = got
 		}
 	}
-	if err := os.WriteFile(filepath.Join(reader.env["HOME"], "registry.json"), []byte(`{"agents":{"other":{}}}`), 0600); err != nil {
+	registry := filepath.Join(reader.env["HOME"], "registry.json")
+	if paired {
+		registry = filepath.Join(reader.env["HOME"], "profiles", "registries", "paired.json")
+		if err := os.MkdirAll(filepath.Dir(registry), 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(registry, []byte(`{"agents":{"other":{}}}`), 0600); err != nil {
 		t.Fatal(err)
 	}
 	post("stale", false, false)
-	if err := os.Remove(filepath.Join(reader.env["HOME"], "registry.json")); err != nil {
+	if err := os.Remove(registry); err != nil {
 		t.Fatal(err)
 	}
 	reader.success("room_leave", room)

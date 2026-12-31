@@ -162,11 +162,11 @@ func Open(ctx context.Context, opts OpenOptions) (*Context, error) {
 	}
 	pool := natsutil.NewCredentialPool(lookup)
 	if source := opts.SessionTransport; source != nil {
-		if lookup != nil || source.Pool == nil || cwd != source.CWD || !maps.Equal(env, source.Env) ||
+		if source.Pool == nil || cwd != source.CWD || !maps.Equal(env, source.Env) ||
 			!reflect.DeepEqual(cfg, source.Config) || opts.Offline || opts.SkipIdentity {
 			return nil, buserr.New("forbidden", "room operation requires its original session")
 		}
-		pool = source.Pool.BorrowConnected()
+		pool = source.Pool.BorrowConnected(lookup)
 	}
 	var releases []func()
 	cleanupPartial := func(dir identity.Directory) {
