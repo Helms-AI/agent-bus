@@ -23,7 +23,7 @@
     "@helms-ai/tokens": "^0.15.2",
     "@helms-ai/ui": "^0.19.2",
     "@preact/signals": "^2.0.1",
-    "preact": "^10.26.4"
+    "preact": "^11.3.0"
   },
   "devDependencies": {
     "@preact/preset-vite": "^2.10.2",
